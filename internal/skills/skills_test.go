@@ -98,7 +98,7 @@ func TestBuiltInSkill(t *testing.T) {
 	}
 
 	// Emptied on disk, it comes back.
-	os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), []byte("\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), []byte(strings.Repeat(" \n", 5000)), 0o644)
 	if wrote, err := EnsureBuiltIn(ctx, v, "server"); err != nil || len(wrote) != 1 {
 		t.Fatalf("blank: %v %v", wrote, err)
 	}

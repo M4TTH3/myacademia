@@ -1,6 +1,6 @@
 ---
 name: using-the-vault
-description: Where things live in the MyAcademia vault, and how to read, link and change notes with its tools. Load it before working with files in the vault.
+description: Where things live in the myacademia vault, and how to read, link and change notes with its tools. Load it before working with files in the vault.
 ---
 
 # Using the vault

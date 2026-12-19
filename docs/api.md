@@ -1,4 +1,4 @@
-# MyAcademia HTTP API
+# myacademia HTTP API
 
 The JSON/HTTP API under `/api/`, and the MCP endpoint at `/mcp` (at the
 end). The web UI is built on the API. Claude uses `/mcp` for its tools and
@@ -719,9 +719,10 @@ course codes at most 32.
 `started`, `updated`, and `files`: each touched file's `path`, `alias`,
 `touch` and `at` (first touched). `touch` is the strongest thing done to
 it: `read`, `moved`, `edited` or `created`, in that order. Do not edit it
-by hand. A copy the server cannot read shows with a `problem`, and the
-session cannot be changed (409 `broken`) until it is fixed or restored
-from its history.
+by hand. A title, course or parent typed into it gets the same limits as
+one set in the app. A copy the server cannot read shows with a `problem`,
+and the session cannot be changed (409 `broken`) until it is fixed or
+restored from its history.
 
 The recap is an ordinary note, `Recap.md`. Its `###` headings are the
 **points** it keeps. A session is **active** when its `session.yaml` or
@@ -748,7 +749,9 @@ are recorded in it:
 
 Listings, searches, links, history, skills, schedule queries, deletes, and
 everything a read-only key does are not recorded, nor are a session's own
-`session.yaml` and `Recap.md`. A move made through the app is followed by
+`session.yaml` and `Recap.md`. A session records at most 1,000 files:
+after that, files it already lists still get their stronger touch, and new
+ones are left out. A move made through the app is followed by
 every session that lists the file, and renaming a session's folder within
 `Sessions/` keeps its children and anyone it is open for pointing at it.
 Moves made on disk outside the app are not followed: the file shows as no
@@ -814,9 +817,9 @@ no MCP sessions, every request stands alone, and responses are plain JSON,
 never an event stream. `GET` and `DELETE` get 405.
 
 **Auth.** Every request needs an API key, `Authorization: Bearer myac_…`.
-A missing, invalid or revoked key gets 401 with
-`WWW-Authenticate: Bearer error="invalid_token"`, and nothing else is
-checked. Cookies do not count. There is no OAuth, and nothing is served at
+A missing key gets a plain 401. An invalid or revoked key gets 401 with
+`WWW-Authenticate: Bearer error="invalid_token"`. Nothing else is checked
+first. Cookies do not count. There is no OAuth, and nothing is served at
 `/.well-known/`. Request bodies are capped at 4 MiB (413).
 
 **Read-only keys** get a server with the read tools only, and its
@@ -881,7 +884,9 @@ skill with a problem is left out until it is fixed.
 
 The SDK's own log is discarded, because its messages can quote request
 bodies. The request log records `/mcp` like every route: method, path,
-status, size, duration, IP and actor, never the key or the body.
+status, size, duration, IP and actor, never the key or the body. A panic
+in a handler is logged with its stack and answered as an internal error,
+so one bad request does not stop the server.
 
 ```bash
 claude mcp add --transport http --scope user myacademia https://academia.example.com/mcp \

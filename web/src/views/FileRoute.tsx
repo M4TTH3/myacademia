@@ -16,6 +16,9 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<{ status: number; why?: string } | null>(null);
   const seq = useRef(0);
+  // While a note is in the editor, the editor follows changes to it and Done fetches it again.
+  // Fetching on its own autosaves would only repeat what the editor already has.
+  const editing = useRef(false);
 
   const load = useCallback(() => {
     const id = ++seq.current;
@@ -34,7 +37,10 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
   useEffect(load, [load]);
 
   useVaultEvents((e) => {
-    if (e.type === "reconnect") return load();
+    if (e.type === "reconnect") {
+      if (!editing.current) load();
+      return;
+    }
     const c = e.change;
     // This item, or a folder holding it, moved: follow it.
     if (c.op === "move" && c.to && (c.path === path || (c.folder && path.startsWith(c.path + "/")))) {
@@ -46,6 +52,7 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
       setError({ status: 404, why: c.actor === "web" ? "It was moved to the trash." : `${actorName(c.actor)} moved it to the trash.` });
       return;
     }
+    if (editing.current) return;
     const folder = loaded?.type === "folder" || path === "";
     if (touches(c, path) || (folder && parents(c).includes(path))) load();
   });
@@ -54,7 +61,7 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
   if (!loaded) return <><Bar path={path} /><div className="page"><div className="loading" /></div></>;
   if (loaded.type === "folder") return <FolderView folder={loaded.data} reload={load} />;
   if (kindOf(path) === "markdown" && typeof loaded.data.text === "string") {
-    return <NoteView file={loaded.data} hash={hash} reload={load} />;
+    return <NoteView file={loaded.data} hash={hash} reload={load} onEditing={(on) => (editing.current = on)} />;
   }
   return <FileViewer file={loaded.data} hash={hash} />;
 }

@@ -506,7 +506,7 @@ func TestProtectedFile(t *testing.T) {
 	write(t, v, "Skills/session-recap/extra.md", "x", "")
 
 	// Never empty, never gone, never moved: not the file, its folder or Skills.
-	for _, body := range []string{"", " \n\t\n"} {
+	for _, body := range []string{"", " \n\t\n", strings.Repeat(" \n", 5000)} {
 		if _, err := v.Write(ctx, "web", p, strings.NewReader(body), w.Hash); !errors.Is(err, ErrProtected) {
 			t.Fatalf("empty write: %v", err)
 		}

@@ -42,8 +42,7 @@ RUN set -eu; \
 
 # ---- final image ----
 FROM alpine:${ALPINE_VERSION}
-# poppler-utils reads slide pages for the Claude tools (milestone 4).
-RUN apk add --no-cache ca-certificates tzdata poppler-utils \
+RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 10001 academia \
  && adduser -S -D -H -u 10001 -G academia academia \
  && mkdir -p /data \

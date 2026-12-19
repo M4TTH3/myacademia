@@ -11,6 +11,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+/.claude/
 
 # Go build and test output
 /academia

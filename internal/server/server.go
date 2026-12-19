@@ -1,4 +1,4 @@
-// Package server is the HTTP side of MyAcademia: the JSON API under /api/,
+// Package server is the HTTP side of myacademia: the JSON API under /api/,
 // sign-in, and the prebuilt frontend.
 //
 // Every route is listed once in the routes table with its access level.

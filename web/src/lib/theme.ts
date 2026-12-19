@@ -1,22 +1,15 @@
-// A choice is saved on this device only when it differs from the system theme.
+// A choice is saved on this device only when it differs from the system theme. theme.js applies it.
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
 
-function currentTheme(): "light" | "dark" {
-  const t = document.documentElement.dataset.theme;
-  if (t === "light" || t === "dark") return t;
-  return media.matches ? "dark" : "light";
-}
-
 export function toggleTheme() {
-  const next = currentTheme() === "dark" ? "light" : "dark";
-  const system = media.matches ? "dark" : "light";
+  const root = document.documentElement;
+  const next = root.dataset.theme === "dark" ? "light" : "dark";
   try {
-    if (next === system) localStorage.removeItem("theme");
+    if (next === (media.matches ? "dark" : "light")) localStorage.removeItem("theme");
     else localStorage.setItem("theme", next);
   } catch {
-    // storage may be off, then the choice lasts for this page
+    // storage may be off, then the choice lasts until the system theme changes or the page reloads
   }
-  if (next === system) delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = next;
+  root.dataset.theme = next;
 }

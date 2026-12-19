@@ -396,12 +396,12 @@ func EnsureBuiltIn(ctx context.Context, v *vault.Vault, actor string) ([]string,
 		def, _ := Default(name)
 		base := ""
 		if f, err := v.Read(p); err == nil {
-			b, rerr := io.ReadAll(io.LimitReader(f, 4096))
+			blank, rerr := vault.Blank(f)
 			f.Close()
 			if rerr != nil {
 				return wrote, rerr
 			}
-			if len(bytes.TrimSpace(b)) > 0 {
+			if !blank {
 				continue
 			}
 			base = f.Hash

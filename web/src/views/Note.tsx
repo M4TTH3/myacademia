@@ -22,12 +22,18 @@ const LEASE_RENEW_MS = 45_000;
 const AUTOSAVE_MS = 2_000;
 const editorLib = lazyModule(() => import("../components/Editor.tsx"));
 
-export function NoteView({ file, hash, reload }: { file: FileData; hash: string; reload: () => void }) {
+export function NoteView({ file, hash, reload, onEditing }: {
+  file: FileData; hash: string; reload: () => void; onEditing: (on: boolean) => void;
+}) {
   // A note just made here opens in the editor, with the cursor after its heading.
   const [fresh] = useState(() => takeEditRequest(file.path));
   const [editing, setEditing] = useState(fresh);
   const [refused, setRefused] = useState("");
   const path = file.path;
+  useEffect(() => {
+    onEditing(editing);
+    return () => onEditing(false);
+  }, [editing]);
 
   const startEditing = async () => {
     setRefused("");
@@ -287,7 +293,12 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     }
   };
 
+  const [uploading, setUploading] = useState(false);
   const finish = async () => {
+    // A paste still uploading inserts its embed first, so the save includes it.
+    setUploading(true);
+    await editor.current?.settled();
+    setUploading(false);
     if (await save()) done(); // unmounting releases the lease
   };
 
@@ -339,7 +350,7 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
   return (
     <>
       <Bar path={path}>
-        {!conflict && <span className="bar-status" role="status">{words[status]}</span>}
+        {!conflict && <span className="bar-status" role="status">{uploading ? "Uploading…" : words[status]}</span>}
         <button className="btn btn-primary" type="button" onClick={finish}>Done</button>
       </Bar>
       <div className="page">

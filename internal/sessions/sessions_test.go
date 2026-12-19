@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -193,6 +194,20 @@ func TestTouchesAreRecorded(t *testing.T) {
 	}
 	if ts, _ := f.s.Touching(ctx, "Fall 2026/CS451/Slides/05 - Graphs.pdf"); len(ts) != 1 || ts[0].ID != s.ID {
 		t.Fatalf("touching: %+v", ts)
+	}
+
+	// A session stops recording new files at the cap.
+	f.at = f.at.Add(time.Minute)
+	full := f.open("key:claude", "Full", "", "")
+	m := Meta{Title: "Full", Status: StatusOpen, Started: f.at, Updated: f.at}
+	for i := range maxFiles {
+		m.Files = append(m.Files, File{Path: fmt.Sprintf("Many/%d.md", i), Touch: Read, At: f.at})
+	}
+	f.write(full.Folder+"/session.yaml", string(format(m)))
+	f.s.Touch(ctx, "key:claude", "Many/one more.md", Read)
+	f.s.Touch(ctx, "key:claude", "Many/0.md", Edited) // a known file still gets its stronger touch
+	if d := f.detail(full.ID); len(d.Files) != maxFiles || d.Files[0].Touch != Edited {
+		t.Fatalf("%d files, first %+v", len(d.Files), d.Files[0])
 	}
 
 	// An idle key loses its session, which stays open for a later resume.
@@ -418,5 +433,11 @@ func TestFormatRoundTrips(t *testing.T) {
 	got, _ = parse([]byte("title: '  A   b '\nstatus: done\nfiles:\n  - path: ../x\n  - path: a.md\n    touch: poked\n  - path: a.md\n    touch: edited\n"))
 	if got.Title != "A b" || got.Status != StatusOpen || len(got.Files) != 1 || got.Files[0].Touch != Read {
 		t.Fatalf("%+v", got)
+	}
+	// A typed title, course or parent gets the limits of one made in the app.
+	long := strings.Repeat("x", 5000)
+	got, _ = parse([]byte("title: \"a\\x1bb\\u0000c " + long + "\"\ncourse: " + long + "\nparent: a/b\n"))
+	if !strings.HasPrefix(got.Title, "abc x") || len([]rune(got.Title)) != maxTitle || got.Course != "" || got.Parent != "" {
+		t.Fatalf("%q %q %q", got.Title, got.Course, got.Parent)
 	}
 }

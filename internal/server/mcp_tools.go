@@ -536,6 +536,15 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 	case n > 1 && !in.ReplaceAll:
 		return nil, nil, fmt.Errorf("ambiguous: oldText appears %d times. Add surrounding text to make it unique, or set replaceAll", n)
 	}
+	// The new size is checked before the text is built: a short oldText
+	// replaced often by a long newText could ask for terabytes.
+	times := int64(1)
+	if in.ReplaceAll {
+		times = int64(n)
+	}
+	if int64(len(text))+times*(int64(len(newText))-int64(len(oldText))) > s.vault.MaxFileSize() {
+		return nil, nil, s.toolError("edit_file", vault.ErrTooLarge)
+	}
 	if in.ReplaceAll {
 		text = strings.ReplaceAll(text, oldText, newText)
 	} else {

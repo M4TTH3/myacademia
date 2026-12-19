@@ -14,6 +14,7 @@ export function lazyModule<T>(fetch: () => Promise<T>): LazyModule<T> {
       (v) => (m.value = v),
       (e) => {
         m.failed = true;
+        reloadForUpgrade();
         throw e;
       },
     )),
@@ -21,11 +22,24 @@ export function lazyModule<T>(fetch: () => Promise<T>): LazyModule<T> {
   return m;
 }
 
-/** The module: undefined while it loads, null if it could not be fetched (say after an upgrade). */
+/** The module: undefined while it loads, null if it could not be fetched. */
 export function useModule<T>(m: LazyModule<T>): T | null | undefined {
   const [, loaded] = useState(0);
   useEffect(() => {
     if (m.value === undefined && !m.failed) m.load().then(() => loaded(1), () => loaded(2));
   }, [m]);
   return m.failed ? null : m.value;
+}
+
+// A tab opened before an upgrade asks for chunks the new build no longer has. Loading the page again
+// gets the new build. At most once a minute, so a server that keeps failing does not loop.
+function reloadForUpgrade() {
+  if (!navigator.onLine) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem("reloaded-at")) < 60_000) return;
+    sessionStorage.setItem("reloaded-at", String(Date.now()));
+  } catch {
+    return;
+  }
+  location.reload();
 }

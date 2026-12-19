@@ -12,6 +12,8 @@ export interface EditorHandle {
   /** The text, joined with the file's own line endings. */
   value(): string;
   reset(text: string): void;
+  /** Resolves once pasted or dropped files are uploaded and their embeds inserted. */
+  settled(): Promise<unknown>;
 }
 
 interface Props {
@@ -29,7 +31,7 @@ interface Props {
 
 // Its look is set here, not in app.css, because of the shadow root. The colour variables still reach it.
 const look = EditorView.theme({
-  "&": { backgroundColor: "transparent", color: "var(--ink)", fontSize: ".875rem" },
+  "&": { backgroundColor: "transparent", color: "var(--ink)", fontSize: "var(--editor-size, .875rem)" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7", overflow: "visible" },
   ".cm-content": { padding: "0 0 30vh", caretColor: "var(--ink)", minHeight: "70vh" },
@@ -59,11 +61,16 @@ export function Editor({ handle, initial, atEnd, onChange, onSave, onFiles, labe
 
   // Made once. Later text comes in through reset().
   useEffect(() => {
+    let destroyed = false;
+    const uploads = new Set<Promise<void>>();
     const upload = (e: Event, v: EditorView, list: FileList | null | undefined, at: number) => {
       const files = [...(list ?? [])];
       if (!files.length) return false;
       e.preventDefault();
-      props.current.onFiles(files).then((t) => t && insertAt(v, t, at));
+      const p: Promise<void> = props.current.onFiles(files)
+        .then((t) => { if (t && !destroyed) insertAt(v, t, at); })
+        .finally(() => uploads.delete(p));
+      uploads.add(p);
       return true;
     };
     const state = (text: string) => EditorState.create({
@@ -96,8 +103,15 @@ export function Editor({ handle, initial, atEnd, onChange, onSave, onFiles, labe
     const v = new EditorView({ state: state(initial), parent: shadow, root: shadow });
     if (atEnd) v.dispatch({ selection: { anchor: v.state.doc.length } });
     v.focus();
-    handle.current = { value: () => v.state.sliceDoc(), reset: (text) => v.setState(state(text)) };
-    return () => v.destroy();
+    handle.current = {
+      value: () => v.state.sliceDoc(),
+      reset: (text) => v.setState(state(text)),
+      settled: () => Promise.all(uploads),
+    };
+    return () => {
+      destroyed = true;
+      v.destroy();
+    };
   }, []);
 
   return <div className="editor-host" ref={host} />;

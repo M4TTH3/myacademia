@@ -72,8 +72,8 @@ export function Dashboard() {
   } else {
     body = (
       <>
-        <h2 className="sec">
-          <span>{view === "list" ? "Next up" : "This week"}</span>
+        <div className="sec">
+          <h2>{view === "list" ? "Next up" : "This week"}</h2>
           <span className="seg" role="group" aria-label="Show what is due as">
             {(["week", "list"] as const).map((v) => (
               <button key={v} type="button" className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => show(v)}>
@@ -81,15 +81,15 @@ export function Dashboard() {
               </button>
             ))}
           </span>
-        </h2>
+        </div>
         {view === "week" ? <Week items={items} today={today} cls={cls} /> : <NextUp items={items} today={today} cls={cls} />}
 
-        <h2 className="sec">
-          Courses
+        <div className="sec">
+          <h2>Courses</h2>
           {current.map((f) => (
             <a key={f.path} href={fileUrl(f.path)}>{current.length > 1 ? `Open ${f.term || "the"} schedule` : "Open Schedule.md"}</a>
           ))}
-        </h2>
+        </div>
         <div className="courses">
           {current.flatMap((f) => f.courses.map((c) => (
             <CourseCard key={f.path + "\n" + c.code} file={f} course={c} cls={cls(f.term, c.code)}

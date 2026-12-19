@@ -23,6 +23,7 @@
   --add:oklch(62% .15 160 / .14); --del:oklch(62% .17 25 / .12); --add-ink:oklch(45% .12 160); --del-ink:oklch(50% .15 25);
   color-scheme:light;
 }
+/* theme.js sets data-theme before the first paint: the choice saved on this device, else the system's. */
 [data-theme="dark"]{
   --canvas:#0f0f11; --paper:#17171a; --soft:#1e1e22;
   --ink:#ededf0; --ink-2:#a3a4ad; --ink-3:#74757f;
@@ -34,21 +35,6 @@
   --code-kw:#ededf0; --code-str:oklch(78% .09 160); --code-num:oklch(78% .1 255); --code-fn:oklch(80% .09 305); --code-com:#74757f;
   --add:oklch(74% .13 160 / .14); --del:oklch(70% .15 25 / .16); --add-ink:oklch(80% .11 160); --del-ink:oklch(78% .12 25);
   color-scheme:dark;
-}
-/* With no choice saved on this device, follow the system. */
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
-    --canvas:#0f0f11; --paper:#17171a; --soft:#1e1e22;
-    --ink:#ededf0; --ink-2:#a3a4ad; --ink-3:#74757f;
-    --line:#26262b; --line-2:#35353b;
-    --hover:rgb(255 255 255 / .06); --active:rgb(255 255 255 / .1);
-    --accent:#ededf0; --on-accent:#131316; --link:#ededf0;
-    --course-l:74%; --course-c:.13;
-    --pop:0 16px 48px -12px rgb(0 0 0 / .7), 0 4px 12px -4px rgb(0 0 0 / .5);
-    --code-kw:#ededf0; --code-str:oklch(78% .09 160); --code-num:oklch(78% .1 255); --code-fn:oklch(80% .09 305); --code-com:#74757f;
-    --add:oklch(74% .13 160 / .14); --del:oklch(70% .15 25 / .16); --add-ink:oklch(80% .11 160); --del-ink:oklch(78% .12 25);
-    color-scheme:dark;
-  }
 }
 /* prototype: course hues. c5 and c6 extend the set for a fifth and sixth course */
 .c1{--c:oklch(var(--course-l) var(--course-c) 255)}
@@ -258,6 +244,8 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .listing tbody tr:hover{background:var(--soft)}
 .listing td:last-child,.listing th:last-child{text-align:right;white-space:nowrap}
 .listing a{display:inline-flex;align-items:center;gap:.6rem;text-decoration:none;font-weight:500;color:var(--ink)}
+/* The name fills its cell, so a tap anywhere left of the actions opens it. */
+.listing td:first-child>a{display:flex;margin:-.55rem -.75rem;padding:.55rem .75rem}
 .listing a .i{color:var(--ink-3)}
 .listing a:hover{text-decoration:underline}
 .listing td:first-child{overflow-wrap:anywhere}
@@ -401,6 +389,8 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 
 /* prototype: dashboard */
 .sec{display:flex;align-items:baseline;gap:1rem;font-size:.9375rem;font-weight:600;margin:2.5rem 0 .75rem}
+/* A heading with controls beside it: the heading holds only its own name. */
+.sec h2{font:inherit;margin:0}
 .sec a{margin-left:auto;font-size:.8125rem;font-weight:400;color:var(--ink-2);text-decoration:none}
 .sec a+a{margin-left:0}
 .sec a:hover{color:var(--ink)}
@@ -557,6 +547,26 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
   .page:has(>.viewer-frame){padding:.5rem}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Touch screens: rows and small controls get a finger-sized target, about 40px. The look stays. */
+@media (pointer:coarse){
+  .nav-item,.tree a,.tree .tree-folder{min-height:2.5rem}
+  .tree .chev{width:2rem}
+  .search-btn{height:2.5rem}
+  .search-btn kbd{display:none}
+  .crumbs{align-self:stretch}
+  .crumbs a{padding-block:.75rem}
+  .seg button{height:2rem}
+  .items li{padding-block:.45rem}
+  .tick{position:relative}
+  .tick::after{content:"";position:absolute;inset:-.65rem -.75rem}
+  .sec a,.course-foot a,.fold>summary,.files summary{padding-block:.6rem;margin-block:-.6rem}
+  .alias-edit{width:2.25rem;height:2.25rem}
+  .check{min-height:2.5rem}
+  /* Under 16px, iOS zooms the page when a field gets focus. */
+  .field,.signin-box .field{font-size:1rem}
+  .editor-host{--editor-size:1rem}
+}
 
 /* crumbs: each folder and its separator travel together */
 .crumbs .crumb{display:inline-flex;gap:.4rem;align-items:center;min-width:0}

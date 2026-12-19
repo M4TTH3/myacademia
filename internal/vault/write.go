@@ -1,7 +1,7 @@
 package vault
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Op names a kind of change.
@@ -484,14 +485,31 @@ func (v *Vault) holdsProtected(p string) bool {
 
 // blank reports whether staged content is empty or only white space.
 func (v *Vault) blank(s *Staged) bool {
-	if s.Size == 0 {
-		return true
-	}
-	if s.Size > 4096 {
+	f, err := v.root.Open(s.tmp)
+	if err != nil {
 		return false
 	}
-	b, err := v.root.ReadFile(s.tmp)
-	return err == nil && len(bytes.TrimSpace(b)) == 0
+	defer f.Close()
+	ok, err := Blank(f)
+	return err == nil && ok
+}
+
+// Blank reports whether r holds only white space. It stops at the first
+// other character, so a long file costs little.
+func Blank(r io.Reader) (bool, error) {
+	br := bufio.NewReader(r)
+	for {
+		c, _, err := br.ReadRune()
+		if err == io.EOF {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !unicode.IsSpace(c) {
+			return false, nil
+		}
+	}
 }
 
 func (v *Vault) checkLeases(ctx context.Context, actor string, paths ...string) error {

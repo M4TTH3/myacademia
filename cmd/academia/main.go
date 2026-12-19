@@ -1,4 +1,4 @@
-// Command academia is the MyAcademia server. It serves the frontend, the
+// Command academia is the myacademia server. It serves the frontend, the
 // JSON API and sign-in, and keeps the vault's index and jj history.
 //
 // Usage:
@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// Child processes (jj, poppler) must not inherit or read the password.
+	// Child processes (jj) must not inherit or read the password.
 	os.Unsetenv(config.EnvPassword)
 	hideEnviron()
 

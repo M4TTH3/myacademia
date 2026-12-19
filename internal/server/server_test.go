@@ -484,9 +484,14 @@ func TestStatic(t *testing.T) {
 			t.Errorf("GET %s leaked a file", tc.path)
 		}
 	}
-	w := ts.do(req{method: "GET", path: "/"})
-	if w.Header().Get("Cache-Control") != "no-cache" {
-		t.Error("index.html is cacheable")
+	for p, want := range map[string]string{
+		"/":                 "no-cache",
+		"/app.js":           "no-cache",
+		"/assets/style.css": "public, max-age=31536000, immutable",
+	} {
+		if got := ts.do(req{method: "GET", path: p}).Header().Get("Cache-Control"); got != want {
+			t.Errorf("GET %s: Cache-Control %q, want %q", p, got, want)
+		}
 	}
 }
 

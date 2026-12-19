@@ -1,10 +1,10 @@
-# MyAcademia
+# myacademia
 
 A self-hosted, single-user study vault. Plain markdown files and course
 materials, a reader that works on a phone, and a door for Claude. See
 [PLAN.md](PLAN.md) for the plan and [docs/api.md](docs/api.md) for the API.
 
-Built so far: the server with sign-in and API keys, the vault API (files,
+It has the server with sign-in and API keys, the vault API (files,
 revisions, leases, uploads, zips, search, links, jj history), the web app
 (reader, editor, viewers, search, history, skills, settings, live refresh),
 the Claude door (MCP tools and served skills at `/mcp`), the schedule
@@ -40,7 +40,7 @@ cookie work without TLS. Never use it on a public server.
 
 The username and password come only from `ACADEMIA_USERNAME` and
 `ACADEMIA_PASSWORD`. Changing either signs out every browser. `TZ` (such as
-`America/Toronto`) sets the server's time zone, which decides the date a
+`America/New_York`) sets the server's time zone, which decides the date a
 deadline ticked off through the API or by Claude is marked done. API keys keep
 working until you revoke them in Settings. Cgo is never used, so `CGO_ENABLED=0` works on machines
 without a C compiler. The Makefile sets it.
@@ -217,6 +217,12 @@ Content-Security-Policy allows nothing else.
   `internal/index/links.go`. Keep the two in step.
 - The CSRF token lives in memory only. `localStorage` holds only the theme,
   the sidebar state and the dashboard's Week or List choice.
+- Browsers keep the files in `assets/`, which are named by their content,
+  for a year, and check everything else with the server on each use. A tab
+  left open across an upgrade asks for code the new build no longer has.
+  It then reloads once (`sessionStorage` keeps the time, so it never loops).
+- On touch screens small controls get larger tap targets, and the look is
+  otherwise the same.
 
 ## Test
 

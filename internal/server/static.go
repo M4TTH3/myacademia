@@ -40,8 +40,12 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, name string) 
 	if err != nil || !st.Mode().IsRegular() {
 		return false
 	}
-	if path.Ext(name) == ".html" {
-		// Revalidated every time, so a new build is picked up at once.
+	// Vite names the files in assets/ by their content, so they never change.
+	// The rest (index.html, theme.js, fonts) are checked again on every use,
+	// so a new build is picked up at once.
+	if strings.HasPrefix(name, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	http.ServeContent(w, r, name, st.ModTime(), f)

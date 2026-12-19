@@ -51,6 +51,9 @@ const (
 	maxCourse     = 32
 	maxAlias      = 200
 	maxFolderName = 80
+	// A session records at most this many files, which keeps session.yaml
+	// small and cheap to rewrite on each touch.
+	maxFiles = 1000
 )
 
 // Touch says what was done to a file in a session. A file keeps the
@@ -344,7 +347,25 @@ func parse(b []byte) (Meta, error) {
 	if err := yaml.Unmarshal(b, &m); err != nil {
 		return Meta{}, ErrBroken
 	}
-	m.Title = strings.Join(strings.Fields(m.Title), " ")
+	// The title goes into the MCP instructions, so it gets the same limits
+	// as one typed into the app.
+	m.Title = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(m.Title), " "))
+	if r := []rune(m.Title); len(r) > maxTitle {
+		m.Title = strings.TrimSpace(string(r[:maxTitle]))
+	}
+	if c, err := cleanCourse(m.Course); err == nil {
+		m.Course = c
+	} else {
+		m.Course = ""
+	}
+	if m.Parent != "" && !validID(m.Parent) {
+		m.Parent = ""
+	}
 	if m.Status != StatusClosed {
 		m.Status = StatusOpen
 	}
@@ -589,6 +610,9 @@ func (s *Store) touch(ctx context.Context, actor, p string, kind Touch) error {
 				return false, nil
 			}
 		}
+		if len(m.Files) >= maxFiles {
+			return false, nil
+		}
 		m.Files = append(m.Files, File{Path: p, Touch: kind, At: now})
 		return true, nil
 	})
@@ -673,7 +697,11 @@ func (s *Store) update(ctx context.Context, actor, id string, fn func(*Meta) (bo
 			return err
 		}
 		m.Updated = s.now().UTC().Truncate(time.Second)
-		_, err = s.v.Write(ctx, actor, p, bytes.NewReader(format(m)), f.Hash)
+		out := format(m)
+		if len(out) > maxMetaBytes {
+			return errors.New("session.yaml would pass 1 MiB")
+		}
+		_, err = s.v.Write(ctx, actor, p, bytes.NewReader(out), f.Hash)
 		var conflict *vault.ConflictError
 		if !errors.As(err, &conflict) {
 			return err

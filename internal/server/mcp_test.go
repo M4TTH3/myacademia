@@ -129,6 +129,21 @@ func TestMCPNeedsAKey(t *testing.T) {
 	}
 }
 
+func TestMCPRecoversPanics(t *testing.T) {
+	ts := newTestServer(t)
+	h := ts.s.recoverMiddleware(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		var m map[string]int
+		m["x"] = 1
+		return nil, nil
+	})
+	if _, err := h(context.Background(), "tools/call", nil); err != errInternal {
+		t.Fatalf("err %v", err)
+	}
+	if !strings.Contains(ts.logs.String(), `"msg":"panic"`) || !strings.Contains(ts.logs.String(), "nil map") {
+		t.Fatalf("log: %s", ts.logs)
+	}
+}
+
 func TestMCPInstructionsFit(t *testing.T) {
 	// Clients cut instructions at 4,096 characters, notes added at connect time included.
 	if n := len(mcpInstructions + mcpReadOnlyNote); n > 3000 {
@@ -181,6 +196,9 @@ func TestMCPFileTools(t *testing.T) {
 	var e struct{ Hash string }
 	ok(t, cs, "edit_file", map[string]any{"path": note, "oldText": "PageRank?", "newText": "PageRank?\nA. A random surfer's stationary distribution.", "baseHash": w.Hash}, &e)
 	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "missing", "newText": "x", "baseHash": e.Hash}, "not_found:")
+	// The size is checked before the replacement is built.
+	big := strings.Repeat("b", testMaxUpload/4)
+	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": " ", "newText": big, "baseHash": e.Hash, "replaceAll": true}, "too_large:")
 
 	// The web editor's lease makes the file busy for the key.
 	expect(t, ts.do(req{method: "PUT", path: api("leases", note), session: s}), http.StatusOK)

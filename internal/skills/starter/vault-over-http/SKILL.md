@@ -1,6 +1,6 @@
 ---
 name: vault-over-http
-description: Upload, download and bulk work in the MyAcademia vault over plain HTTP with curl, for PDFs, images, zips and many files at once. Use from a shell when the MCP tools cannot move a binary file.
+description: Upload, download and bulk work in the myacademia vault over plain HTTP with curl, for PDFs, images, zips and many files at once. Use from a shell when the MCP tools cannot move a binary file.
 ---
 
 # The vault over HTTP

@@ -3,8 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"unicode/utf8"
 
@@ -91,6 +94,8 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 	if !readOnly {
 		srv.AddReceivingMiddleware(s.connectMiddleware)
 	}
+	// Added last, so it wraps all the others.
+	srv.AddReceivingMiddleware(s.recoverMiddleware)
 
 	// Skill files are read as resources under skill://<name>/<path>.
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
@@ -106,6 +111,26 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 		panic(err) // only for missing handlers
 	}
 	return srv
+}
+
+// recoverMiddleware turns a panic in a handler, or in a vault observer a
+// tool's write ran, into an internal error. The SDK serves each request in a
+// goroutine the HTTP recovery in logRequests cannot reach.
+func (s *Server) recoverMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (res mcp.Result, err error) {
+		defer func() {
+			if v := recover(); v != nil {
+				// The value could hold request data: only its type is logged, or a runtime error.
+				what := fmt.Sprintf("%T", v)
+				if re, ok := v.(runtime.Error); ok {
+					what = re.Error()
+				}
+				s.log.Error("panic", "route", "/mcp", "method", method, "panic", what, "stack", string(debug.Stack()))
+				res, err = nil, errInternal
+			}
+		}()
+		return next(ctx, method, req)
+	}
 }
 
 func (s *Server) listSkillsMCP(ctx context.Context, _ *mcpskills.ListSkillsRequest) (*mcpskills.ListSkillsResult, error) {
