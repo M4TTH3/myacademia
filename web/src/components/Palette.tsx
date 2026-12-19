@@ -1,0 +1,98 @@
+// The quick switcher (Ctrl/Cmd-K): file names first, then full-text matches with a snippet.
+
+import { useEffect, useRef, useState } from "react";
+import { api, type SearchResult } from "../lib/api.ts";
+import { displayName, fileUrl, parentOf } from "../lib/paths.ts";
+import { navigate } from "../lib/router.ts";
+
+interface Item { path: string; title: string; snippet?: string; group: "name" | "text" }
+
+function where(p: string): string {
+  return parentOf(p).split("/").filter(Boolean).slice(-2).join(" / ");
+}
+
+export function Palette({ onClose }: { onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [sel, setSel] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const seq = useRef(0);
+
+  useEffect(() => input.current?.focus(), []);
+
+  useEffect(() => {
+    const query = q.trim();
+    const id = ++seq.current;
+    if (!query) {
+      setItems(null);
+      return;
+    }
+    const t = setTimeout(async () => {
+      const [names, texts] = await Promise.all([
+        api.search(query, "name", 8).catch(() => ({ results: [] as SearchResult[] })),
+        api.search(query, "text", 12).catch(() => ({ results: [] as SearchResult[] })),
+      ]);
+      if (id !== seq.current) return; // a newer query is on its way
+      const seen = new Set(names.results.map((r) => r.path));
+      setItems([
+        ...names.results.map((r): Item => ({ path: r.path, title: displayName(r.path), group: "name" })),
+        ...texts.results.filter((r) => !seen.has(r.path)).map((r): Item => ({ path: r.path, title: r.title || displayName(r.path), snippet: r.snippet, group: "text" })),
+      ]);
+      setSel(0);
+    }, 120);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    list.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  const open = (it: Item) => {
+    onClose();
+    navigate(fileUrl(it.path));
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    const n = items?.length ?? 0;
+    if (e.key === "ArrowDown" && n) { e.preventDefault(); setSel((s) => (s + 1) % n); }
+    else if (e.key === "ArrowUp" && n) { e.preventDefault(); setSel((s) => (s - 1 + n) % n); }
+    else if (e.key === "Enter" && items?.[sel]) { e.preventDefault(); open(items[sel]); }
+    else if (e.key === "Escape") { e.preventDefault(); onClose(); }
+  };
+
+  let firstText = -1;
+  return (
+    <div className="palette" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="palette-box" role="dialog" aria-modal="true" aria-label="Search">
+        <input ref={input} type="text" placeholder="Search notes and files" autoComplete="off" spellCheck={false}
+          value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
+          role="combobox" aria-expanded={!!items?.length} aria-controls="palette-list" aria-activedescendant={items?.length ? `pal-${sel}` : undefined} />
+        {items !== null && (
+          <ul id="palette-list" ref={list} role="listbox">
+            {items.length === 0 && <li className="none">No matches. Try a file name or a phrase from a note.</li>}
+            {items.map((it, i) => {
+              const heading = it.group === "text" && firstText < 0 && i > 0 ? (firstText = i, <li key="g" className="group" role="presentation">In notes</li>) : null;
+              return [heading,
+                <li key={it.group + it.path} role="option" id={`pal-${i}`} aria-selected={i === sel}>
+                  <a href={fileUrl(it.path)} className={(it.group === "text" ? "hit" : "") + (i === sel ? " is-selected" : "")}
+                    onMouseMove={() => setSel(i)}
+                    onClick={(e) => { e.preventDefault(); open(it); }}>
+                    {it.group === "text" ? (
+                      <>
+                        <span className="t">{it.title}</span>
+                        <span className="loc">{where(it.path)}</span>
+                        {it.snippet && <span className="snip">{it.snippet}</span>}
+                      </>
+                    ) : (
+                      <>{it.title}<span>{where(it.path)}</span></>
+                    )}
+                  </a>
+                </li>];
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

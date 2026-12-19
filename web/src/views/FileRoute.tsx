@@ -1,0 +1,89 @@
+// /files/<path>: a folder, a note or a file viewer, kept current and followed when it moves.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Bar } from "../components/Bar.tsx";
+import { api, ApiError, actorName, type FileData, type FolderData } from "../lib/api.ts";
+import { useVaultEvents, parents, touches } from "../lib/events.ts";
+import { fileUrl, kindOf } from "../lib/paths.ts";
+import { navigate } from "../lib/router.ts";
+import { FileViewer } from "./FileViewer.tsx";
+import { FolderView } from "./Folder.tsx";
+import { NoteView } from "./Note.tsx";
+
+type Loaded = { type: "folder"; data: FolderData } | { type: "file"; data: FileData };
+
+export function FileRoute({ path, hash }: { path: string; hash: string }) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<{ status: number; why?: string } | null>(null);
+  const seq = useRef(0);
+
+  const load = useCallback(() => {
+    const id = ++seq.current;
+    api.get(path).then(
+      (d) => {
+        if (id !== seq.current) return;
+        setLoaded("entries" in d ? { type: "folder", data: d } : { type: "file", data: d as FileData });
+        setError(null);
+      },
+      (e) => {
+        if (id !== seq.current) return;
+        setError({ status: e instanceof ApiError ? e.status : 0 });
+      },
+    );
+  }, [path]);
+  useEffect(load, [load]);
+
+  useVaultEvents((e) => {
+    if (e.type === "reconnect") return load();
+    const c = e.change;
+    // This item, or a folder holding it, moved: follow it.
+    if (c.op === "move" && c.to && (c.path === path || (c.folder && path.startsWith(c.path + "/")))) {
+      navigate(fileUrl(c.to + path.slice(c.path.length)), { replace: true });
+      return;
+    }
+    if (c.op === "delete" && (c.path === path || (c.folder && path.startsWith(c.path + "/")))) {
+      setLoaded(null);
+      setError({ status: 404, why: c.actor === "web" ? "It was moved to the trash." : `${actorName(c.actor)} moved it to the trash.` });
+      return;
+    }
+    const folder = loaded?.type === "folder" || path === "";
+    if (touches(c, path) || (folder && parents(c).includes(path))) load();
+  });
+
+  if (error) return <Missing path={path} status={error.status} why={error.why} />;
+  if (!loaded) return <><Bar path={path} /><div className="page"><div className="loading" /></div></>;
+  if (loaded.type === "folder") return <FolderView folder={loaded.data} reload={load} />;
+  if (kindOf(path) === "markdown" && typeof loaded.data.text === "string") {
+    return <NoteView file={loaded.data} hash={hash} reload={load} />;
+  }
+  return <FileViewer file={loaded.data} hash={hash} />;
+}
+
+function Missing({ path, status, why }: { path: string; status: number; why?: string }) {
+  return (
+    <>
+      <Bar path={path} />
+      <div className="page">
+        <div className="page-error">
+          {status === 404 ? (
+            <>
+              <h1>Nothing is here</h1>
+              <p>{why ?? "There is no file or folder at this address. It may have been renamed, moved or deleted."}</p>
+            </>
+          ) : status === 400 ? (
+            <>
+              <h1>This is not a vault path</h1>
+              <p>Check the address and try again.</p>
+            </>
+          ) : (
+            <>
+              <h1>This could not be opened</h1>
+              <p>The server did not answer. Check your connection and reload the page.</p>
+            </>
+          )}
+          <p><a href="/files/">Go to your files</a></p>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,503 @@
+# MyAcademia HTTP API
+
+The JSON/HTTP API under `/api/`. The web UI (milestone 3) and the MCP tools
+(milestone 4) are built on it. Agents can also call it directly with an API
+key ("the HTTP door").
+
+Routes are defined in one table in `internal/server/server.go`. This file
+describes them. If the two disagree, the table wins.
+
+## Conventions
+
+### Authentication and access levels
+
+Every route has one access level:
+
+| Level | Who |
+|---|---|
+| public | anyone |
+| signed in | a browser session (cookie) or an API key (`Authorization: Bearer myac_…`) |
+| session only | a browser session. API keys get 403 |
+
+- **Read-only API keys** may only use `GET` and `HEAD`. Every read in this
+  API is a `GET`, every change is `PUT`, `POST` or `DELETE`, so read-only
+  keys can read, search, download and see history, and change nothing (403
+  `"this API key is read-only"`).
+- **Cookie requests that change state** need the `X-CSRF-Token` header
+  (from sign-in or `GET /api/auth/me`). Cross-site browser requests are
+  refused (403).
+- An invalid or revoked key gets 401 even if a valid cookie is also sent.
+
+### Vault paths
+
+A vault path is relative to the vault root, `/`-separated, for example
+`Fall 2026/CS451/Q&A.md`. In URLs it is the rest of the path after the
+route prefix, **each segment percent-encoded** (`Fall%202026/CS451/Q%26A.md`).
+The root folder is the empty path (`/api/files/`).
+
+A path is refused with 400 `bad_path` if it is absolute, has an empty, `.`
+or `..` segment (so no trailing slash), contains a NUL, control character
+or backslash, is not valid UTF-8, has a segment over 255 bytes, or has a
+segment named `.jj` (any case) or starting with `.academia-tmp-`. `.jj` (the
+jj repository) is never listed, read, written, moved, zipped or indexed.
+Symlinks in the vault are not listed, read or zipped, and nothing can reach
+outside the vault.
+
+`.trash/` at the vault root holds deleted items (see `DELETE /api/files/`).
+It is listable and readable like any folder, is left out of `GET /api/tree`,
+and is never indexed: no search results, backlinks or link targets come from
+it. Any path with a segment starting with `.` is likewise not indexed.
+
+### Hashes and conflicts
+
+Every file has a **content hash**: the lower-case hex SHA-256 of its bytes.
+Every read returns it (`hash` in JSON, the `ETag` header on raw content).
+
+Every change to an existing file must send the hash it was based on as
+`baseHash`. If the file has changed since, the change is refused with 409
+`conflict` and the current hash, so nothing is ever silently overwritten.
+Creating a file sends no `baseHash` and fails with 409 `exists` if the file
+is already there. Folders have no hash, so moving or deleting a folder needs
+none.
+
+### Edit leases
+
+While a file is open in the editor, the UI holds a short **lease** on it
+(`PUT /api/leases/…`, renewed every 45 s, 2 minutes TTL). While another
+actor holds an unexpired lease on a file, changes to that file (or to a
+folder containing it) are refused with 423 `busy`, naming the holder. The
+holder itself writes normally. Leases are per actor: `web` for any browser
+session, `key:<name>` for an API key. `GET /api/files/…` shows an active
+lease, so an agent can check before editing.
+
+### Errors
+
+Errors are JSON. Messages are fixed strings and never echo request input.
+
+```json
+{"error": "the file has changed since the hash you sent", "code": "conflict", "currentHash": "9f86d0…"}
+```
+
+| Status | `code` | Meaning and extra fields |
+|---|---|---|
+| 400 | `bad_path` | invalid vault path or file name |
+| 400 | `bad_version` | a version id is not a commit id |
+| 400 | `not_text` | diff of a file that is not text |
+| 400 | | invalid JSON or form, missing field (`{"error": …}` only) |
+| 401 | | not signed in, or invalid API key |
+| 403 | | read-only key, key on a session-only route, missing CSRF token, cross-site |
+| 403 | `forbidden` | the operation is not allowed on that path (the vault root) |
+| 404 | `not_found` | no such file, folder or version |
+| 409 | `conflict` | `baseHash` is stale, missing for an existing file, or sent for a file that no longer exists. `currentHash`: the file's hash now (absent if it does not exist) |
+| 409 | `exists` | creating something that already exists. `currentHash` for files |
+| 409 | `is_folder` | a file operation on a folder |
+| 409 | `not_folder` | a folder on the way is a file |
+| 413 | `too_large` | a file over the upload limit. `maxBytes` |
+| 415 | | wrong `Content-Type` (JSON or multipart expected) |
+| 423 | `busy` | another actor holds an edit lease. `holder`, `expiresAt` |
+| 500 | | internal error (details only in the server log) |
+| 507 | `disk_full` | the server's disk (or its user's quota) is full. Nothing was changed: no partial file, the old one untouched. Logged as a failure |
+
+### Shapes
+
+**Entry** (a file or folder):
+
+```json
+{"path": "Fall 2026/CS451/Q&A.md", "name": "Q&A.md", "type": "file", "size": 1234, "modified": "2026-12-19T15:04:05.123Z"}
+```
+
+`type` is `file` or `folder`. `size` is 0 for folders. Times are RFC 3339 in UTC.
+
+**Written** (the result of a write): an Entry plus `"hash"` and
+`"created"` (true if the file did not exist before).
+
+**Kinds**, by extension only (content is never sniffed): `markdown` (`.md`,
+`.markdown`), `text` (`.txt`, `.csv`, `.json`, code and data formats),
+`html`, `svg`, `pdf`, `image` (png, jpg, gif, webp, avif), `audio`, `video`,
+`other`. Text kinds are markdown, text, html and svg.
+
+## Endpoints
+
+| Method and path | Access | |
+|---|---|---|
+| `GET /api/health` | public | liveness |
+| `POST /api/auth/signin` | public | sign in |
+| `POST /api/auth/signout` | session only | sign out |
+| `GET /api/auth/me` | signed in | who am I |
+| `GET /api/keys` | session only | list API keys |
+| `POST /api/keys` | session only | create an API key |
+| `DELETE /api/keys/{id}` | session only | revoke an API key |
+| `GET /api/files/{path}` | signed in | read a file (metadata, hash, text) or list a folder |
+| `PUT /api/files/{path}` | signed in | create or replace a file |
+| `DELETE /api/files/{path}` | signed in | delete (to the trash, or for good inside it) |
+| `POST /api/folders/{path}` | signed in | create a folder |
+| `POST /api/move` | signed in | rename or move |
+| `GET /api/tree` | signed in | every file and folder |
+| `GET /api/raw/{path}` | signed in | a file's bytes (Range, ETag) |
+| `GET /api/download/{path}` | signed in | a file as an attachment, a folder as a zip |
+| `GET /api/backup` | signed in | the whole vault as a zip |
+| `POST /api/upload/{folder}` | signed in | upload several files |
+| `PUT /api/leases/{path}` | signed in | take or renew an edit lease |
+| `DELETE /api/leases/{path}` | signed in | release it |
+| `GET /api/search` | signed in | full-text or file-name search |
+| `GET /api/links/{path}` | signed in | a note's links (resolved) and backlinks |
+| `POST /api/index/rebuild` | signed in | rebuild the index from the files |
+| `GET /api/history/{path}` | signed in | a file's versions |
+| `GET /api/versions/{id}/{path}` | signed in | a file as it was in a version |
+| `GET /api/diff/{path}` | signed in | diff of a text file between versions |
+| `POST /api/restore/{path}` | signed in | write an old version back |
+| `POST /api/checkpoint` | signed in | commit now with a message |
+| `GET /api/events` | signed in | every vault change, live (server-sent events) |
+
+### Sign-in and API keys
+
+#### `POST /api/auth/signin`
+
+Body `{"username": "…", "password": "…"}`. Response: `{"username": "…", "csrfToken": "…"}`
+and an HttpOnly session cookie that lasts 30 days. A wrong username or
+password gives 401. Failed sign-ins are rate limited per client address
+(IPv6 by /64) and overall. While locked out the answer is 429 with
+`Retry-After` and `{"error": "…", "retryAfterSeconds": 12}`, and the password
+is not checked. Sessions end when the username or password changes.
+
+#### `POST /api/auth/signout`
+
+Ends the session and clears the cookie. Response: 204.
+
+#### `GET /api/auth/me`
+
+`{"username": "…", "via": "session", "csrfToken": "…"}` for a browser, or
+`{"username": "…", "via": "key", "keyName": "claude", "readOnly": true}` for
+an API key. A reloaded page gets its CSRF token here.
+
+#### `GET /api/keys`, `POST /api/keys`, `DELETE /api/keys/{id}`
+
+`GET` lists keys: `{"keys": [{"id": 1, "name": "claude", "readOnly": false,
+"createdAt": "…", "lastUsedAt": null}]}`. `POST` with `{"name": "claude",
+"readOnly": false}` creates one and answers 201 with `{"key": {…}, "token":
+"myac_…"}`. The token is shown this once. Only its hash is kept. A name must
+be 1 to 64 printable characters (400 otherwise). `DELETE` revokes a key: 204,
+or 404 if there is no such key.
+
+### Files
+
+#### `GET /api/files/{path}`
+
+A **folder** (the root is `/api/files/`): the folder's Entry plus its
+entries, folders first, then by name.
+
+```json
+{"path": "Fall 2026", "name": "Fall 2026", "type": "folder", "size": 0, "modified": "…",
+ "entries": [{"path": "Fall 2026/CS451", "name": "CS451", "type": "folder", …}, …]}
+```
+
+A **file**: its Entry plus `hash`, `kind`, `contentType`, and for text kinds
+up to 4 MiB the content as `text` (otherwise absent, so use `/api/raw/`). If
+someone holds an edit lease on it, `lease` says who and until when.
+
+```json
+{"path": "Fall 2026/CS451/Q&A.md", "name": "Q&A.md", "type": "file", "size": 812, "modified": "…",
+ "hash": "9f86d0…", "kind": "markdown", "contentType": "text/markdown; charset=utf-8",
+ "text": "# CS451 Q&A\n…", "lease": {"holder": "web", "expiresAt": "…"}}
+```
+
+Errors: 400 `bad_path`, 404 `not_found`.
+
+#### `PUT /api/files/{path}`
+
+Create or replace a file with text content. Missing parent folders are
+created. Body (`Content-Type: application/json`, at most 16 MiB):
+
+```json
+{"content": "# New note\n", "baseHash": "9f86d0…"}
+```
+
+Leave out `baseHash` to create (fails with 409 `exists` if the file is
+there). Send the hash you read to replace. Writes are atomic: readers see the
+old file or the new one, never a mix. Writing the same content again changes
+nothing.
+
+Response: 201 (created) or 200 with a Written.
+Errors: 400 `bad_path`, 409 `conflict` / `exists` / `is_folder` /
+`not_folder`, 413 `too_large`, 423 `busy`, 507 `disk_full`.
+
+#### `DELETE /api/files/{path}?baseHash={hash}`
+
+Moves a file or folder into `.trash/`, keeping its path under it
+(`a/b.md` goes to `.trash/a/b.md`, or `.trash/a/b (2).md` if that is taken).
+A file needs `baseHash`, a folder none. Deleting something inside
+`.trash/` (or `.trash` itself) deletes it **for good** (committed versions
+stay in history).
+
+Response: `{"path": "a/b.md", "trashPath": ".trash/a/b.md"}`. `trashPath`
+is `""` for a permanent delete.
+Errors: 400, 403 `forbidden` (the root), 404, 409 `conflict`, 423 `busy`,
+507 `disk_full`.
+
+#### `POST /api/folders/{path}`
+
+Creates a folder and any missing parents. Response: 201 with its Entry.
+Errors: 400, 409 `exists` / `not_folder`, 507 `disk_full`.
+
+#### `POST /api/move`
+
+```json
+{"from": "Fall 2026/a.md", "to": "Fall 2026/Notes/b.md", "baseHash": "9f86d0…"}
+```
+
+Renames or moves a file (needs `baseHash`) or a folder (no hash). Missing
+parents of `to` are created, and `to` must not exist. Moving out of `.trash/`
+restores a deleted item. The trash folder itself cannot move, and a folder
+cannot move into itself.
+
+Response: 200 with the Entry at `to`.
+Errors: 400 `bad_path`, 404, 409 `conflict` / `exists` / `not_folder`, 423 `busy`,
+507 `disk_full`.
+
+#### `GET /api/tree`
+
+Every file and folder in the vault except `.trash/`, parents before
+children, in path order: `{"entries": [Entry, …]}`. For the sidebar and the
+quick switcher's offline fallback.
+
+#### `GET /api/raw/{path}` (and `HEAD`)
+
+The file's bytes, with:
+
+- `Content-Type` from a fixed allowlist by extension (see Kinds). Anything
+  else is `application/octet-stream` with `Content-Disposition: attachment`.
+- `ETag: "<hash>"`, and `If-None-Match` gives 304. `Cache-Control: private, no-cache`.
+- `Range` requests (206), so PDF viewers can page through a deck.
+- HTML and SVG are served with a sandboxing `Content-Security-Policy`
+  (`sandbox; default-src 'none'; …; frame-ancestors 'self'`) and
+  `X-Frame-Options: SAMEORIGIN`: no scripts, an opaque origin, so a note
+  cannot read the session or call the API. Show them in an `<iframe>`.
+
+`![[deck.pdf#page=3]]` links resolve (via `/api/links/`) to the PDF's path.
+The page number is the link's `fragment`.
+
+#### `GET /api/download/{path}`
+
+A file: its bytes as an attachment (same headers as raw otherwise). A
+folder: a zip, streamed, with entries under the folder's name
+(`CS451/Lectures.md`, …) including empty folders. The root has no download.
+Use the backup.
+
+#### `GET /api/backup`
+
+The whole vault as a zip, streamed, named
+`myacademia-backup-YYYY-MM-DD-HHMMSS.zip`, entries under `vault/`: every
+file and folder including `.trash/`, without `.jj`, without anything from
+`state/` (no database, keys or sessions). Unzip it into a data directory to
+restore the files. The server reindexes and commits them at its next start.
+
+#### `POST /api/upload/{folder}`
+
+`multipart/form-data` with one or more file parts (any field name, the
+part's file name is used) and optionally a `baseHashes` field: a JSON
+object from file name to the hash of the file it replaces. The folder is
+created if missing (`/api/upload/` is the root). Up to 100 files, each at
+most the server's `-max-upload-mb`. Files are streamed to disk as they
+arrive, never held in memory.
+
+All or nothing: every file is checked (name, lease, existing file and base
+hash) before any is written.
+
+```bash
+curl -H "Authorization: Bearer $KEY" \
+  -F "file=@05 - Graphs.pdf" -F "file=@frontier.png" \
+  "https://academia.example.com/api/upload/Fall%202026/CS451/Slides"
+```
+
+Response: 200 `{"files": [Written, …]}`.
+
+If any file is refused, nothing is written and the response is 409 (or 423
+if the first refusal is a lease) with the refused files:
+
+```json
+{"error": "some files were refused; nothing was written", "code": "upload_refused",
+ "files": [{"name": "05 - Graphs.pdf", "path": "Fall 2026/CS451/Slides/05 - Graphs.pdf",
+            "error": "the file already exists; send its hash as baseHash to replace it",
+            "code": "exists", "currentHash": "9f86d0…"}]}
+```
+
+Other errors: 400 (bad or repeated name, no files, too many), 413
+`too_large`, 415 (not multipart), 507 `disk_full` (nothing was written).
+
+#### `PUT /api/leases/{path}` and `DELETE /api/leases/{path}`
+
+`PUT` takes or renews the caller's edit lease on a file:
+
+```json
+{"path": "Fall 2026/CS451/Q&A.md", "holder": "web", "expiresAt": "…", "ttlSeconds": 120}
+```
+
+`DELETE` releases it (204, also when no lease is held).
+Both give 423 `busy` if another actor holds it. The UI takes the lease on
+entering edit mode, renews it while the editor is open and releases it on
+leaving. If the tab dies, the lease expires on its own.
+
+### Index
+
+The index is a cache of the files in SQLite. Changes through the API update
+it at once. Changes made on disk outside the server are picked up at
+startup and on every sync tick.
+
+#### `GET /api/search?q={text}&kind={text|name}&limit={n}`
+
+- `kind=text` (default): full-text search over markdown and other text
+  files (HTML and SVG by their text), and over every file's path and title.
+  PDFs and other binary files are found by name only. Every word must match,
+  each as a word prefix (`graph` finds "graphs"). FTS operators in the query
+  are taken literally.
+- `kind=name`: the quick switcher. Files whose path contains every word
+  (ignoring case). Matches in the file name come first, then shorter paths.
+
+`limit` defaults to 20, at most 100. The query is never logged.
+
+```json
+{"results": [{"path": "Fall 2026/CS451/Rewritten notes/05 - Graphs.md", "title": "05 - Graphs",
+              "snippet": "…with damping factor d = 0.85…"}]}
+```
+
+`title` is a note's first `# heading`, or the file name without extension.
+`snippet` is plain text (absent for name search).
+
+#### `GET /api/links/{path}`
+
+The `[[wikilinks]]` and `![[embeds]]` in a note, each resolved to a vault
+path, and the notes that link to (or embed) this file.
+
+```json
+{"path": "Fall 2026/CS451/Rewritten notes/05 - Graphs.md",
+ "links": [{"target": "05 - Graphs.pdf", "fragment": "page=3", "embed": true,
+            "resolved": "Fall 2026/CS451/Slides/05 - Graphs.pdf"},
+           {"target": "Missing note", "fragment": "", "embed": false, "resolved": ""}],
+ "backlinks": [{"path": "Fall 2026/CS451/Q&A.md", "title": "CS451 Q&A"}]}
+```
+
+Links are listed in order of appearance. Links inside code blocks and inline
+code are ignored. `target` is as written, without `#fragment` and `|alias`
+or `|width`. `fragment` is the part after `#` (a heading, `^block` or
+`page=N`). `resolved` is `""` if nothing matches. Resolution follows
+Obsidian: case-insensitive, `.md` optional, and `[[Name]]` matches any file
+whose path ends with it. `./` and `../` are relative to the note. Among
+several matches an exact vault path wins, then one in the note's folder,
+then the shortest path. Backlinks are resolved the same way at query time,
+so they stay right after renames.
+
+#### `POST /api/index/rebuild`
+
+Throws the index away and builds it again from the files (API keys and
+other state are untouched). Response: `{"files": 120, "added": 120, "updated": 0, "removed": 0}`.
+
+### History
+
+The vault is a jj repository (non-colocated: `.jj/` inside the vault). The
+server commits it every `-sync-interval` when something changed, on clean
+shutdown, and on checkpoint. A version id is a full commit id (40 lower-case
+hex characters, 12 or more are accepted). Only committed versions are
+listed. The file on disk is the current version.
+
+Commit messages name who changed what:
+
+```
+Sync: web, key:claude
+
+web: edited Fall 2026/CS451/Q&A.md
+key:claude: created Fall 2026/CS451/Rewritten notes/06 - Trees.md
+outside the app: changed Fall 2026/Schedule.md
+```
+
+#### `GET /api/history/{path}`
+
+Committed versions in which the file changed, newest first (at most 500):
+
+```json
+{"path": "Fall 2026/CS451/Q&A.md",
+ "versions": [{"id": "a297caf3f637…", "time": "2026-12-19T15:00:00Z", "message": "Sync: web\n\nweb: edited …"}]}
+```
+
+A deleted file keeps its history under its old path.
+
+#### `GET /api/versions/{id}/{path}`
+
+The file's bytes as they were in that version, served like `/api/raw/`
+(content type, sandbox for HTML and SVG, Range, `ETag` of that content).
+`?download=1` makes it an attachment. Errors: 400 `bad_version`, 404 (no
+such version, or the file is not in it).
+
+#### `GET /api/diff/{path}?from={id}&to={id}`
+
+A git-style unified diff of a text file between two versions. Leave out
+`to` to compare with the file as it is now. Response:
+`{"path": …, "from": …, "to": …, "diff": "diff --git a/… b/…\n…"}`. An
+unchanged file gives an empty diff. Errors: 400 `bad_version` / `not_text`,
+404.
+
+#### `POST /api/restore/{path}`
+
+```json
+{"version": "a297caf3f637…", "baseHash": "9f86d0…"}
+```
+
+Writes the file's content from that version back as a new change, through
+the normal write path: `baseHash` is the current file's hash (leave it out
+only if the file no longer exists), leases apply, and the next commit says
+`restored … to version …`. History is never rewritten.
+
+Response: `{"file": Written, "restoredFrom": "<id>"}`.
+Errors: 400, 404, 409 `conflict`, 423 `busy`, 507 `disk_full`.
+
+#### `POST /api/checkpoint`
+
+```json
+{"message": "Before the midterm"}
+```
+
+Commits now, with the message (1 to 2000 characters, no control characters
+other than newline and tab) as the first line and the list of changes
+below. If nothing changed since the last commit, nothing is committed.
+Response: `{"committed": true, "id": "<commit id>"}` or
+`{"committed": false, "id": ""}`.
+
+### Live changes
+
+#### `GET /api/events`
+
+A [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+stream (`text/event-stream`) of every change made through the vault, by
+anyone: the web app, any API key. The web app uses it to refresh open
+notes, folders and the file tree. Like every route it takes a session cookie
+or an API key in the `Authorization` header (read-only keys included), never
+a credential in the URL. A browser's `EventSource` sends the cookie.
+
+The stream starts with `retry: 3000` and a comment, then one event per
+change, in the order they happened:
+
+```
+id: 7
+event: change
+data: {"op":"write","path":"Fall 2026/CS451/Q&A.md","folder":false,"hash":"9f86d0…","actor":"key:claude"}
+```
+
+| Field | |
+|---|---|
+| `op` | `create`, `write`, `restore`, `mkdir`, `move` or `delete` |
+| `path` | the file or folder changed (for `move` and `delete`: where it was) |
+| `to` | `move`: where it went. `delete`: where it went in the trash (absent when an item inside the trash is removed for good) |
+| `folder` | whether `path` is a folder |
+| `hash` | the file's new content hash (`create`, `write`, `restore`) |
+| `actor` | `web` for the web app, `key:<name>` for an API key |
+
+A `: ping` comment comes every 25 seconds so proxies keep the connection
+open. There is no replay: `id` only counts events on this connection, and a
+client that reconnects should reload what it shows. A client that reads too
+slowly (256 events behind) is disconnected. At most 64 streams are open at a
+time. Past that, and while the server shuts down, the answer is 503 with
+`Retry-After`. Changes made to the files on disk outside the app are not
+sent (the index notices them at the next sync tick).
+
+```bash
+curl -N -H "Authorization: Bearer $KEY" https://academia.example.com/api/events
+```

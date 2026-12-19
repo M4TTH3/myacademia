@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CS451 cheat sheet</title>
+<style>
+  @page { size: letter; margin: 0.4in; }
+  body { font: 9pt/1.3 sans-serif; columns: 2; column-gap: 0.3in; margin: 0; }
+  h1 { font-size: 12pt; column-span: all; margin: 0 0 4pt; }
+  h2 { font-size: 10pt; margin: 6pt 0 2pt; border-bottom: 1px solid #999; }
+  code { font-size: 8pt; }
+  ul { margin: 0; padding-left: 12pt; }
+</style>
+</head>
+<body>
+<h1>CS451 midterm cheat sheet</h1>
+<h2>MapReduce</h2>
+<ul>
+  <li>map: (k1, v1) → list(k2, v2); reduce: (k2, list(v2)) → list(k3, v3)</li>
+  <li>Combiners run on map output; must be associative and commutative</li>
+  <li>Partitioner decides the reducer: <code>hash(k) mod R</code></li>
+</ul>
+<h2>Pairs vs stripes</h2>
+<ul>
+  <li>Pairs: emit ((a, b), 1); simple, many keys</li>
+  <li>Stripes: emit (a, {b: n}); fewer keys, bigger values</li>
+</ul>
+<h2>Graphs</h2>
+<ul>
+  <li>Parallel BFS: one job per hop; re-emit the adjacency list</li>
+  <li>PageRank: PR(v) = (1 − d)/N + d Σ PR(u)/out(u), d = 0.85</li>
+  <li>Dangling nodes: spread their mass evenly over all nodes</li>
+</ul>
+</body>
+</html>

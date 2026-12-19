@@ -1,0 +1,368 @@
+// A note opens in read mode. Edit mode holds the edit lease, saves on a pause, Ctrl/Cmd-S and Done,
+// and never writes over someone else's change without asking.
+
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ScrollRoot, useApp } from "../app/context.tsx";
+import { Bar } from "../components/Bar.tsx";
+import type { EditorHandle } from "../components/Editor.tsx";
+import { FileMenu } from "../components/Menu.tsx";
+import { toast } from "../components/Toasts.tsx";
+import { takeEditRequest } from "../lib/actions.ts";
+import { api, ApiError, actorName, diskFull, upload, why, type Backlink, type FileData } from "../lib/api.ts";
+import { useVaultEvents } from "../lib/events.ts";
+import { lazyModule, useModule } from "../lib/lazy.ts";
+import { baseName, fileUrl, joinPath, kindOf, parentOf, slugify } from "../lib/paths.ts";
+import type { TaskInfo } from "../markdown/obsidian.ts";
+import { parse } from "../markdown/parse.ts";
+import { Markdown, type RenderOptions } from "../markdown/render.tsx";
+import { setTask, today } from "../markdown/tasks.ts";
+
+const LEASE_RENEW_MS = 45_000;
+const AUTOSAVE_MS = 2_000;
+const editorLib = lazyModule(() => import("../components/Editor.tsx"));
+
+export function NoteView({ file, hash, reload }: { file: FileData; hash: string; reload: () => void }) {
+  // A note just made here opens in the editor, with the cursor after its heading.
+  const [fresh] = useState(() => takeEditRequest(file.path));
+  const [editing, setEditing] = useState(fresh);
+  const [refused, setRefused] = useState("");
+  const path = file.path;
+
+  const startEditing = async () => {
+    setRefused("");
+    try {
+      await api.lease(path);
+      setEditing(true);
+    } catch (e) {
+      setRefused(e instanceof ApiError && e.code === "busy"
+        ? `${actorName(String(e.body.holder))} is editing this note. You can edit it when they are done.`
+        : why(e));
+    }
+  };
+
+  // A new note opened in edit mode still needs the lease.
+  useEffect(() => {
+    if (editing) api.lease(path).catch((e) => {
+      setEditing(false);
+      setRefused(why(e));
+    });
+  }, []);
+
+  if (editing) {
+    return <EditNote file={file} fresh={fresh} done={() => { setEditing(false); reload(); }} />;
+  }
+  return <ReadNote file={file} hash={hash} reload={reload} edit={startEditing} refused={refused} />;
+}
+
+function ReadNote({ file, hash, reload, edit, refused }: {
+  file: FileData; hash: string; reload: () => void; edit: () => void; refused: string;
+}) {
+  const app = useApp();
+  const scroller = useContext(ScrollRoot);
+  const path = file.path;
+  const text = file.text ?? "";
+  const parsed = useMemo(() => parse(text), [text]);
+  const [backlinks, setBacklinks] = useState<Backlink[]>([]);
+
+  const loadBacklinks = useCallback(() => {
+    api.links(path).then((r) => setBacklinks(r.backlinks ?? []), () => setBacklinks([]));
+  }, [path]);
+  useEffect(loadBacklinks, [loadBacklinks]);
+
+  // Another note's links may have changed: refresh "Mentioned in" shortly after.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useVaultEvents((e) => {
+    if (e.type === "change" && kindOf(e.change.to ?? e.change.path) !== "markdown" && !e.change.folder) return;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(loadBacklinks, 800);
+  });
+
+  // Open at the heading the address names, once the note is on the page.
+  useLayoutEffect(() => {
+    if (!hash || !scroller) return;
+    const el = document.getElementById(hash) ?? document.getElementById(slugify(hash));
+    el?.scrollIntoView({ block: "start" });
+  }, [hash, scroller]);
+
+  const onTask = useCallback(async (task: TaskInfo, done: boolean) => {
+    const next = setTask(text, task.line, done, today());
+    if (next === null) return toast("That task is no longer in the note.");
+    try {
+      await api.write(path, next, file.hash);
+    } catch (e) {
+      toast(e instanceof ApiError && e.code === "conflict" ? "The note had changed. It is up to date now: tick it again." : why(e));
+    }
+    reload();
+  }, [text, path, file.hash, reload]);
+
+  // Stable, so the note only draws again when it or the file tree changes.
+  const opts = useMemo<RenderOptions>(
+    () => ({ notePath: path, links: app.links, onTask, openSource: app.openSource, ancestors: [path] }),
+    [path, app.links, onTask, app.openSource],
+  );
+
+  const outline = (parsed.env.headings ?? []).filter((h) => h.level >= 2 && h.level <= 3);
+  const holder = file.lease && file.lease.holder !== "web" ? actorName(file.lease.holder) : "";
+
+  return (
+    <>
+      <Bar path={path}>
+        <button className="btn" type="button" onClick={edit}>Edit</button>
+        <FileMenu path={path} download />
+      </Bar>
+      <div className="page">
+        <div className="read">
+          {(holder || refused) && (
+            <div className="read-top">
+              {holder && <p className="lease">{holder} is editing this note. It updates here as they save.</p>}
+              {refused && <div className="notice is-strong" role="alert"><span>{refused}</span></div>}
+            </div>
+          )}
+          <article className="prose">
+            <Markdown tokens={parsed.tokens} opts={opts} />
+          </article>
+          {(outline.length > 0 || backlinks.length > 0) && (
+            <aside className="rail" aria-label="About this note">
+              {outline.length > 0 && (
+                <div>
+                  <h2>On this page</h2>
+                  <ul>{outline.map((h) => <li key={h.id} className={"lvl-" + h.level}><a href={"#" + h.id}>{h.text}</a></li>)}</ul>
+                </div>
+              )}
+              {backlinks.length > 0 && (
+                <div>
+                  <h2>Mentioned in</h2>
+                  <ul>{backlinks.map((b) => <li key={b.path}><a href={fileUrl(b.path)}>{b.title}</a></li>)}</ul>
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+type Status = "saved" | "unsaved" | "saving" | "failed";
+
+interface Conflict {
+  actor: string;
+  hash?: string;
+}
+
+function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean; done: () => void }) {
+  const app = useApp();
+  const path = file.path;
+  const cm = useModule(editorLib);
+  const editor = useRef<EditorHandle | null>(null);
+  const base = useRef(file.hash); // the version the next save replaces
+  const saved = useRef(file.text ?? "");
+  const saving = useRef<Promise<boolean> | null>(null);
+  // Versions this editor wrote or accepted. The event for our own save can arrive before the save's
+  // answer, so events are judged after the save in flight.
+  const known = useRef(new Set([file.hash]));
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [status, setStatus] = useState<Status>("saved");
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [problem, setProblem] = useState("");
+  const conflictRef = useRef<Conflict | null>(null);
+  conflictRef.current = conflict;
+  // A failed save keeps the text in the editor, so say that it is still here.
+  const report = (e: unknown) => setProblem(diskFull(e)
+    ? "The server's disk is full, so your latest changes were not saved. They are still here in the editor. Free some space on the server, then try again."
+    : why(e));
+
+  /** Saves the editor's text over base, or over the version over names ("Keep yours"). */
+  const save = useCallback(async (over?: string): Promise<boolean> => {
+    clearTimeout(timer.current);
+    while (saving.current) await saving.current;
+    const ed = editor.current;
+    if (!ed) return true;
+    const text = ed.value();
+    if (over === undefined) {
+      if (text === saved.current) {
+        setStatus("saved");
+        return true;
+      }
+      if (conflictRef.current) return false; // the person decides first
+    }
+    setStatus("saving");
+    const run = (async () => {
+      try {
+        const w = await api.write(path, text, over ?? base.current);
+        known.current.add(w.hash);
+        base.current = w.hash;
+        saved.current = text;
+        conflictRef.current = null;
+        setConflict(null);
+        setProblem("");
+        setStatus(ed.value() === text ? "saved" : "unsaved");
+        return true;
+      } catch (e) {
+        setStatus("failed");
+        if (e instanceof ApiError && e.code === "conflict") setConflict({ actor: "", hash: e.body.currentHash as string | undefined });
+        else report(e);
+        return false;
+      }
+    })();
+    saving.current = run;
+    try {
+      return await run;
+    } finally {
+      saving.current = null;
+    }
+  }, [path]);
+
+  const changed = () => {
+    setStatus("unsaved");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, AUTOSAVE_MS);
+  };
+
+  // Hold the lease while editing, and let it go on leaving.
+  useEffect(() => {
+    const renew = setInterval(() => {
+      api.lease(path).catch((e) => setProblem(
+        e instanceof ApiError && e.code === "busy"
+          ? `${actorName(String(e.body.holder))} took over this note. Your changes since the last save are not saved.`
+          : "The edit lease could not be renewed. Check your connection.",
+      ));
+    }, LEASE_RENEW_MS);
+    const leave = () => api.release(path, true).catch(() => {});
+    const warn = (e: BeforeUnloadEvent) => {
+      if (editor.current && editor.current.value() !== saved.current) e.preventDefault();
+    };
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      clearInterval(renew);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("beforeunload", warn);
+      // Leaving inside the app: save what is left, then let the lease go.
+      save().finally(() => api.release(path).catch(() => {}));
+    };
+  }, [path, save]);
+
+  // Someone else changed the file: say so, never replace the text in the editor.
+  useVaultEvents((e) => {
+    if (e.type !== "change" || e.change.path !== path || !e.change.hash) return;
+    const c = e.change;
+    const judge = () => {
+      if (!known.current.has(c.hash!)) setConflict({ actor: c.actor, hash: c.hash });
+    };
+    if (saving.current) saving.current.then(judge);
+    else judge();
+  });
+
+  const reloadTheirs = async () => {
+    try {
+      const f = (await api.get(path)) as FileData;
+      editor.current?.reset(f.text ?? "");
+      known.current.add(f.hash);
+      base.current = f.hash;
+      saved.current = f.text ?? "";
+      conflictRef.current = null;
+      setConflict(null);
+      setProblem("");
+      setStatus("saved");
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const keepMine = async () => {
+    try {
+      await save(conflict?.hash ?? (await api.hashOf(path)));
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const finish = async () => {
+    if (await save()) done(); // unmounting releases the lease
+  };
+
+  // Pasted and dropped files go to the nearest Attachments folder up the tree, or a new one beside the note.
+  const onFiles = async (files: File[]): Promise<string> => {
+    let target = joinPath(parentOf(path), "Attachments");
+    for (let dir = parentOf(path); ; dir = parentOf(dir)) {
+      if (app.folders.has(joinPath(dir, "Attachments"))) {
+        target = joinPath(dir, "Attachments");
+        break;
+      }
+      if (!dir) break;
+    }
+    let taken = new Set<string>();
+    try {
+      const listing = await api.get(target);
+      if ("entries" in listing) taken = new Set(listing.entries.map((e) => e.name.toLowerCase()));
+    } catch {
+      // the folder is new
+    }
+    // Obsidian's name for a pasted image: the local time, to the second.
+    const d = new Date();
+    const two = (n: number) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+    const named = files.map((f) => {
+      const ext = f.name.includes(".") ? f.name.slice(f.name.lastIndexOf(".")) : f.type === "image/png" ? ".png" : "";
+      let name = /^image\.\w+$/i.test(f.name) || !f.name ? `Pasted image ${stamp}${ext}` : f.name;
+      const stem = name.slice(0, name.length - ext.length);
+      for (let n = 1; taken.has(name.toLowerCase()); n++) name = `${stem} ${n}${ext}`;
+      taken.add(name.toLowerCase());
+      return name === f.name ? f : new File([f], name, { type: f.type });
+    });
+    toast(named.length === 1 ? `Uploading ${named[0].name}…` : `Uploading ${named.length} files…`);
+    try {
+      const res = await upload(target, named, () => {});
+      // A bare name would resolve to another file of the same name, so use the full path then.
+      return res.files.map((w) => {
+        const clash = app.tree.some((e) => e.type === "file" && e.path !== w.path && baseName(e.path).toLowerCase() === w.name.toLowerCase());
+        return `![[${clash ? w.path : w.name}]]`;
+      }).join("\n");
+    } catch (e) {
+      toast(diskFull(e) ? "The server's disk is full, so the image was not uploaded." : `Not uploaded: ${why(e)}`);
+      return "";
+    }
+  };
+
+  const words: Record<Status, string> = { saved: "Saved", unsaved: "Not saved yet", saving: "Saving…", failed: "Not saved" };
+  const notice = problem || (cm === null ? "The editor could not be loaded. Reload the page, then try again." : "");
+  return (
+    <>
+      <Bar path={path}>
+        {!conflict && <span className="bar-status" role="status">{words[status]}</span>}
+        <button className="btn btn-primary" type="button" onClick={finish}>Done</button>
+      </Bar>
+      <div className="page">
+        <div className="editor">
+          {conflict ? (
+            <div className="notice is-strong" role="alert">
+              <span>
+                <b>
+                  {!conflict.actor ? "This note changed while you were editing."
+                    : conflict.actor === "web" ? "This note was changed in another window."
+                    : `${actorName(conflict.actor)} changed this note while you were editing.`}
+                </b>{" "}
+                Reload their version to see it (your text here is dropped), or keep yours to save it over theirs.
+              </span>
+              <span className="notice-actions">
+                <button className="btn" type="button" onClick={reloadTheirs}>Reload their version</button>
+                <button className="btn" type="button" onClick={keepMine}>Keep yours</button>
+              </span>
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="notice is-strong" role="alert">
+              <span>{notice}</span>
+              {!conflict && problem && <span className="notice-actions"><button className="btn" type="button" onClick={() => save()}>Try again</button></span>}
+            </div>
+          ) : !conflict && <p className="lease">You have this note open for editing. Claude will wait until you are done.</p>}
+          {cm ? (
+            <cm.Editor handle={editor} initial={file.text ?? ""} atEnd={fresh} onChange={changed} onSave={save} onFiles={onFiles} label="Markdown source" />
+          ) : <div className="editor-host" />}
+        </div>
+      </div>
+    </>
+  );
+}

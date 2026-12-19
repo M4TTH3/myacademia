@@ -1,0 +1,198 @@
+// Command academia is the MyAcademia server. It serves the frontend, the
+// JSON API and sign-in, and keeps the vault's index and jj history.
+//
+// Usage:
+//
+//	ACADEMIA_USERNAME=me ACADEMIA_PASSWORD=... academia -data ./data -frontend ./web/dist
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"myacademia/internal/auth"
+	"myacademia/internal/config"
+	"myacademia/internal/history"
+	"myacademia/internal/index"
+	"myacademia/internal/lease"
+	"myacademia/internal/server"
+	"myacademia/internal/store"
+	"myacademia/internal/vault"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stderr); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		fmt.Fprintln(os.Stderr, "academia:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, stderr io.Writer) error {
+	cfg, err := config.Load(args, os.Getenv, stderr)
+	if err != nil {
+		return err
+	}
+	// Child processes (jj, poppler) must not inherit or read the password.
+	os.Unsetenv(config.EnvPassword)
+	hideEnviron()
+
+	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	if cfg.PlainHTTP {
+		log.Warn("plain-HTTP mode: the session cookie is not Secure; use only for local development")
+	}
+	if len(cfg.Password.Reveal()) < 12 {
+		log.Warn("the password is shorter than 12 characters; use a long passphrase on a public server")
+	}
+
+	jjPath, err := history.LookJJ()
+	if err != nil {
+		return err
+	}
+
+	data, err := store.Open(ctx, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+
+	maxUpload := cfg.MaxUploadMB << 20
+	leases := lease.New(data.DB, lease.DefaultTTL)
+	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: maxUpload, Leases: leases})
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	repo, err := history.Open(ctx, jjPath, data.Vault, maxUpload)
+	if err != nil {
+		return err
+	}
+	idx := index.New(data.DB, v, log)
+	hist := history.New(repo, data.DB, v, log)
+	// Changes update the index and are journalled for the next commit message.
+	v.Observe(idx.Apply)
+	v.Observe(hist.Record)
+
+	// Catch up with anything changed on disk while the server was down.
+	st, err := idx.Reconcile(ctx)
+	if err != nil {
+		return fmt.Errorf("index the vault: %w", err)
+	}
+	log.Info("index reconciled", "files", st.Files, "added", st.Added, "updated", st.Updated, "removed", st.Removed)
+
+	creds := auth.NewCredentials(cfg.Username, cfg.Password.Reveal())
+	srv, err := server.New(server.Options{
+		Logger:         log,
+		Username:       cfg.Username,
+		Credentials:    creds,
+		Sessions:       auth.NewSessions(data.DB, auth.DefaultSessionTTL, creds.SessionKey()),
+		Keys:           auth.NewKeys(data.DB),
+		Limiter:        auth.NewSignInLimiter(),
+		FrontendDir:    cfg.FrontendDir,
+		Vault:          v,
+		Index:          idx,
+		History:        hist,
+		Leases:         leases,
+		TempDir:        data.Temp,
+		PlainHTTP:      cfg.PlainHTTP,
+		TrustedProxies: cfg.TrustedProxies,
+	})
+	if err != nil {
+		return err
+	}
+	defer srv.Close()
+
+	httpSrv := &http.Server{
+		Handler:           srv,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	// Event streams never go idle, so end them or Shutdown would wait.
+	httpSrv.RegisterOnShutdown(srv.EndStreams)
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	log.Info("listening",
+		"addr", ln.Addr().String(),
+		"data", data.Path,
+		"frontend", cfg.FrontendDir,
+		"sync_interval", cfg.SyncInterval.String(),
+		"max_upload_mb", cfg.MaxUploadMB,
+		"plain_http", cfg.PlainHTTP,
+	)
+
+	syncCtx, stopSync := context.WithCancel(context.Background())
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		t := time.NewTicker(cfg.SyncInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-syncCtx.Done():
+				return
+			case <-t.C:
+				syncVault(syncCtx, log, idx, hist, "timer")
+			}
+		}
+	}()
+
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.Serve(ln) }()
+
+	var serveErr error
+	select {
+	case serveErr = <-errc:
+	case <-ctx.Done():
+		log.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		serveErr = httpSrv.Shutdown(shutdownCtx)
+		cancel()
+	}
+	stopSync()
+	<-syncDone
+	// Commit what changed since the last tick. The signal context is done,
+	// so this gets its own.
+	finalCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	syncVault(finalCtx, log, idx, hist, "shutdown")
+	if serveErr != nil {
+		return serveErr
+	}
+	log.Info("stopped")
+	return nil
+}
+
+// syncVault reconciles the index with the files and commits the vault to jj.
+func syncVault(ctx context.Context, log *slog.Logger, idx *index.Index, hist *history.History, why string) {
+	if st, err := idx.Reconcile(ctx); err != nil {
+		log.Error("index reconcile failed", "err", err.Error())
+	} else if st.Added+st.Updated+st.Removed > 0 {
+		log.Info("index reconciled", "files", st.Files, "added", st.Added, "updated", st.Updated, "removed", st.Removed)
+	}
+	id, err := hist.Commit(ctx, "")
+	if err != nil {
+		log.Error("commit failed", "reason", why, "err", err.Error())
+		return
+	}
+	if id != "" {
+		log.Info("committed", "reason", why, "commit", id)
+	}
+}

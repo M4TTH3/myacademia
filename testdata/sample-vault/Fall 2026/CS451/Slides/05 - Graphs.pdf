@@ -1,0 +1,132 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+3 0 obj
+<< /Length 375 >>
+stream
+0.16 0.18 0.21 rg 0 349 720 56 re f
+BT /F2 24 Tf 1 1 1 rg 36 367 Td (05 - Graphs) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 295 Td (- CS451 - Data-Intensive Distributed Computing) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 261 Td (- Fall 2026, lecture 5) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 227 Td (- Graph algorithms at scale) Tj ET
+BT /F1 10 Tf 0.5 0.5 0.5 rg 650 16 Td (1 / 6) Tj ET
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 15 0 R /MediaBox [0 0 720 405] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 3 0 R >>
+endobj
+5 0 obj
+<< /Length 415 >>
+stream
+0.16 0.18 0.21 rg 0 349 720 56 re f
+BT /F2 24 Tf 1 1 1 rg 36 367 Td (Representing graphs) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 295 Td (- Adjacency matrix: n x n, mostly zeros at web scale) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 261 Td (- Adjacency list: node -> [neighbours]) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 227 Td (- Edges as \(src, dst\) pairs in HDFS) Tj ET
+BT /F1 10 Tf 0.5 0.5 0.5 rg 650 16 Td (2 / 6) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 15 0 R /MediaBox [0 0 720 405] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 1176 >>
+stream
+0.16 0.18 0.21 rg 0 349 720 56 re f
+BT /F2 24 Tf 1 1 1 rg 36 367 Td (Breadth-first search) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 295 Td (- Frontier: nodes discovered in the last round) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 261 Td (- Each round expands the frontier by one hop) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 227 Td (- Stop when the frontier is empty) Tj ET
+0.3 0.4 0.6 rg 482 120 m 482 127 477 132 470 132 c 463 132 458 127 458 120 c 458 113 463 108 470 108 c 477 108 482 113 482 120 c f
+0.85 0.35 0.2 rg 552 160 m 552 167 547 172 540 172 c 533 172 528 167 528 160 c 528 153 533 148 540 148 c 547 148 552 153 552 160 c f
+0.85 0.35 0.2 rg 552 80 m 552 87 547 92 540 92 c 533 92 528 87 528 80 c 528 73 533 68 540 68 c 547 68 552 73 552 80 c f
+0.3 0.4 0.6 rg 622 200 m 622 207 617 212 610 212 c 603 212 598 207 598 200 c 598 193 603 188 610 188 c 617 188 622 193 622 200 c f
+0.3 0.4 0.6 rg 622 120 m 622 127 617 132 610 132 c 603 132 598 127 598 120 c 598 113 603 108 610 108 c 617 108 622 113 622 120 c f
+0.3 0.4 0.6 rg 622 40 m 622 47 617 52 610 52 c 603 52 598 47 598 40 c 598 33 603 28 610 28 c 617 28 622 33 622 40 c f
+BT /F1 10 Tf 0.5 0.5 0.5 rg 650 16 Td (3 / 6) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 15 0 R /MediaBox [0 0 720 405] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 455 >>
+stream
+0.16 0.18 0.21 rg 0 349 720 56 re f
+BT /F2 24 Tf 1 1 1 rg 36 367 Td (Parallel BFS in MapReduce) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 295 Td (- map: emit \(neighbour, d + 1\) for each frontier node) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 261 Td (- reduce: keep the minimum distance per node) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 227 Td (- One MapReduce job per hop; the graph structure is re-emitted) Tj ET
+BT /F1 10 Tf 0.5 0.5 0.5 rg 650 16 Td (4 / 6) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 15 0 R /MediaBox [0 0 720 405] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Length 395 >>
+stream
+0.16 0.18 0.21 rg 0 349 720 56 re f
+BT /F2 24 Tf 1 1 1 rg 36 367 Td (PageRank) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 295 Td (- PR\(v\) = \(1 - d\) / N + d * sum PR\(u\) / out\(u\)) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 261 Td (- Damping factor d = 0.85) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 227 Td (- Iterate until the ranks stop changing) Tj ET
+BT /F1 10 Tf 0.5 0.5 0.5 rg 650 16 Td (5 / 6) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 15 0 R /MediaBox [0 0 720 405] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 11 0 R >>
+endobj
+13 0 obj
+<< /Length 405 >>
+stream
+0.16 0.18 0.21 rg 0 349 720 56 re f
+BT /F2 24 Tf 1 1 1 rg 36 367 Td (Summary) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 295 Td (- Graphs are passed around as adjacency lists) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 261 Td (- Iterative algorithms = a chain of jobs) Tj ET
+BT /F1 16 Tf 0.1 0.1 0.1 rg 48 227 Td (- Next week: Spark keeps the graph in memory) Tj ET
+BT /F1 10 Tf 0.5 0.5 0.5 rg 650 16 Td (6 / 6) Tj ET
+endstream
+endobj
+14 0 obj
+<< /Type /Page /Parent 15 0 R /MediaBox [0 0 720 405] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 13 0 R >>
+endobj
+15 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R 12 0 R 14 0 R] /Count 6 >>
+endobj
+16 0 obj
+<< /Type /Catalog /Pages 15 0 R >>
+endobj
+17 0 obj
+<< /Title (05 - Graphs) /Producer (MyAcademia sample vault) >>
+endobj
+xref
+0 18
+0000000000 65535 f 
+0000000015 00000 n 
+0000000112 00000 n 
+0000000214 00000 n 
+0000000640 00000 n 
+0000000777 00000 n 
+0000001243 00000 n 
+0000001380 00000 n 
+0000002608 00000 n 
+0000002745 00000 n 
+0000003251 00000 n 
+0000003389 00000 n 
+0000003836 00000 n 
+0000003975 00000 n 
+0000004432 00000 n 
+0000004571 00000 n 
+0000004662 00000 n 
+0000004713 00000 n 
+trailer
+<< /Size 18 /Root 16 0 R /Info 17 0 R >>
+startxref
+4792
+%%EOF

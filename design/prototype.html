@@ -1,0 +1,984 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyAcademia prototype</title>
+<style>
+/* Typefaces are served from this folder, never from a third party. All are under the SIL Open Font License. */
+@font-face{font-family:"Geist";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/geist-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Geist";font-style:italic;font-weight:100 900;font-display:swap;src:url(fonts/geist-latin-wght-italic.woff2) format("woff2")}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/geist-mono-latin-wght-normal.woff2) format("woff2")}
+
+/* Agreed 2026-12-19: Geist, a neutral graphite interface, and colour that belongs to the courses. */
+:root{
+  --canvas:#f3f3f5; --paper:#ffffff; --soft:#f6f6f8;
+  --ink:#19191c; --ink-2:#5c5d66; --ink-3:#8d8e97;
+  --line:#eaeaed; --line-2:#dbdbe0;
+  --hover:rgb(25 25 28 / .05); --active:rgb(25 25 28 / .08);
+  --accent:#19191c; --on-accent:#ffffff; --link:#19191c;
+  --course-l:62%; --course-c:.15;
+  --pop:0 16px 48px -12px rgb(20 20 24 / .28), 0 4px 12px -4px rgb(20 20 24 / .1);
+  --fallback:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --sans:"Geist",var(--fallback);
+  --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+[data-theme="dark"]{
+  --canvas:#0f0f11; --paper:#17171a; --soft:#1e1e22;
+  --ink:#ededf0; --ink-2:#a3a4ad; --ink-3:#74757f;
+  --line:#26262b; --line-2:#35353b;
+  --hover:rgb(255 255 255 / .06); --active:rgb(255 255 255 / .1);
+  --accent:#ededf0; --on-accent:#131316; --link:#ededf0;
+  --course-l:74%; --course-c:.13;
+  --pop:0 16px 48px -12px rgb(0 0 0 / .7), 0 4px 12px -4px rgb(0 0 0 / .5);
+  color-scheme:dark;
+}
+.c1{--c:oklch(var(--course-l) var(--course-c) 255)}
+.c2{--c:oklch(var(--course-l) var(--course-c) 160)}
+.c3{--c:oklch(var(--course-l) var(--course-c) 305)}
+.c4{--c:oklch(var(--course-l) var(--course-c) 55)}
+
+*{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--sans);font-size:.9375rem;line-height:1.5;color:var(--ink);background:var(--canvas);-webkit-font-smoothing:antialiased}
+a{color:var(--link);text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em}
+a:hover{text-decoration-color:currentColor}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+summary{list-style:none;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+.i{width:1rem;height:1rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--ink-2)}
+.faint{color:var(--ink-3)}
+.small{font-size:.8125rem}
+.dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--c,var(--ink-3));flex:none}
+
+/* shell: sidebar on the canvas, the page as a sheet */
+.app{display:grid;grid-template-columns:16.25rem minmax(0,1fr);height:100dvh}
+.app.is-collapsed{grid-template-columns:0 minmax(0,1fr)}
+.side{height:100dvh;overflow-y:auto;padding:.75rem .625rem;display:flex;flex-direction:column;scrollbar-width:thin}
+.app.is-collapsed .side{visibility:hidden;padding:0}
+.brand{display:flex;align-items:center;gap:.55rem;padding:.3rem .5rem .85rem;font-weight:650;letter-spacing:-.01em;color:var(--ink);text-decoration:none}
+.brand-mark{width:1.375rem;height:1.375rem;border-radius:6px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-size:.8125rem;font-weight:700}
+.search-btn{display:flex;align-items:center;gap:.5rem;width:100%;height:2rem;padding:0 .5rem;border:1px solid var(--line-2);border-radius:8px;background:var(--paper);color:var(--ink-3);cursor:pointer;font-size:.875rem;margin-bottom:.6rem}
+.search-btn:hover{border-color:var(--ink-3)}
+kbd{margin-left:auto;font-family:var(--sans);font-size:.6875rem;color:var(--ink-3);border:1px solid var(--line-2);border-radius:4px;padding:0 .3rem;line-height:1.5}
+.nav-item,.tree a,.tree summary{display:flex;align-items:center;gap:.5rem;min-height:1.875rem;padding:0 .5rem;border-radius:7px;font-size:.875rem;color:var(--ink);text-decoration:none;cursor:pointer}
+.nav-item:hover,.tree a:hover,.tree summary:hover{background:var(--hover)}
+.nav-item .i{color:var(--ink-2)}
+.side .is-current{background:var(--active);font-weight:550}
+.nav-label{font-size:.75rem;font-weight:500;color:var(--ink-3);padding:1.1rem .5rem .3rem}
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{margin-left:.9rem;padding-left:.3rem;border-left:1px solid var(--line-2)}
+.tree summary::before{content:"";flex:none;width:.35rem;height:.35rem;border:solid var(--ink-3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 .1rem 0 .05rem;transition:transform .15s}
+.tree details[open]>summary::before{transform:rotate(45deg)}
+.tree .ext{color:var(--ink-3);font-size:.75rem;margin-left:auto}
+.side-foot{margin-top:auto;padding-top:.75rem;display:grid;gap:1px}
+.side-foot .row{display:flex;align-items:center;gap:.25rem}
+.side-foot .nav-item{flex:1}
+
+.main{min-width:0;margin:.5rem .5rem .5rem 0;height:calc(100dvh - 1rem);overflow-y:auto;background:var(--paper);border:1px solid var(--line);border-radius:14px;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+.app.is-collapsed .main{margin-left:.5rem}
+.view[hidden]{display:none}
+.bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:.5rem;height:3rem;padding:0 .75rem;background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.crumbs{display:flex;gap:.4rem;align-items:center;font-size:.875rem;color:var(--ink-2);min-width:0;white-space:nowrap;overflow:hidden}
+.crumbs a{color:inherit;text-decoration:none}
+.crumbs a:hover{color:var(--ink)}
+.crumbs .sep{color:var(--line-2)}
+.crumbs .here{color:var(--ink);font-weight:550;overflow:hidden;text-overflow:ellipsis}
+.bar-actions{margin-left:auto;display:flex;gap:.35rem;align-items:center}
+.page{padding:2.5rem 2.5rem 5rem;max-width:74rem;margin:0 auto;container-type:inline-size}
+
+.btn{display:inline-flex;align-items:center;gap:.4rem;height:2rem;padding:0 .75rem;border-radius:8px;border:1px solid var(--line-2);background:var(--paper);font-size:.875rem;font-weight:500;color:var(--ink);white-space:nowrap;text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--soft)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn-primary:hover{background:var(--accent);opacity:.88}
+.btn-quiet{border-color:transparent;background:transparent;color:var(--ink-2)}
+.btn-quiet:hover{background:var(--hover);color:var(--ink)}
+.icon-btn{width:2rem;padding:0;justify-content:center;border-color:transparent;background:transparent;color:var(--ink-2)}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+
+.page-title{font-size:1.75rem;line-height:1.2;font-weight:650;letter-spacing:-.022em;margin:0}
+.page-sub{color:var(--ink-2);margin:.4rem 0 0;font-size:1rem}
+.sec{display:flex;align-items:baseline;gap:1rem;font-size:.9375rem;font-weight:600;margin:2.5rem 0 .75rem}
+.sec a{margin-left:auto;font-size:.8125rem;font-weight:400;color:var(--ink-2);text-decoration:none}
+.sec a:hover{color:var(--ink)}
+.sec .seg{margin-left:auto}
+.seg{display:inline-grid;grid-auto-flow:column;gap:2px;background:var(--active);border-radius:8px;padding:2px}
+.seg button{height:1.5rem;padding:0 .65rem;border:0;border-radius:6px;background:transparent;font-size:.8125rem;font-weight:500;color:var(--ink-2);cursor:pointer}
+.seg .is-on{background:var(--paper);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0 / .14)}
+
+/* dashboard: this week */
+.week{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.day{padding:.7rem .75rem .9rem;min-height:7.25rem;border-left:1px solid var(--line)}
+.day:first-child{border-left:0}
+.day.is-today{background:var(--soft)}
+.day-head{display:flex;align-items:center;justify-content:space-between;font-size:.8125rem;color:var(--ink-3);margin-bottom:.55rem;height:1.5rem}
+.dom{font-weight:600;color:var(--ink-2);min-width:1.5rem;height:1.5rem;display:grid;place-items:center;border-radius:50%}
+.is-today .day-head{color:var(--ink)}
+.is-today .dom{background:var(--accent);color:var(--on-accent)}
+.day-items{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.due{display:grid;grid-template-columns:.5rem minmax(0,1fr);gap:0 .45rem;font-size:.8125rem;line-height:1.35}
+.due .dot{margin-top:.35rem}
+.due>span:last-child{min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.due b{display:block;font-weight:600}
+.due .faint{display:block}
+.due.is-done{color:var(--ink-3)}
+.due.is-done .dot{background:var(--line-2)}
+
+/* dashboard: what is due, as one list across every course */
+.week[hidden],.tasks[hidden]{display:none}
+.tasks li{display:grid;grid-template-columns:1rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.6rem .9rem}
+.tasks .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tasks .t b{font-weight:600;margin-right:.5rem}
+.tasks .when{display:flex;align-items:baseline;gap:.9rem;font-size:.8125rem;white-space:nowrap}
+.tasks .rel{color:var(--ink-2)}
+.tasks .is-soon .rel{color:var(--ink);font-weight:550}
+.tasks .d{color:var(--ink-3);min-width:5.25rem;text-align:right}
+.tasks .none{display:block;color:var(--ink-2)}
+
+/* dashboard: course overview */
+.courses{display:grid;grid-template-columns:repeat(auto-fit,minmax(15.5rem,1fr));gap:.875rem}
+.course{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px;padding:1rem 1rem .85rem}
+.course-head{display:flex;align-items:center;gap:.5rem}
+.course-code{font-weight:650;letter-spacing:-.01em}
+.course-count{margin-left:auto;font-size:.8125rem;color:var(--ink-3)}
+.course-name{font-size:.8125rem;line-height:1.4;color:var(--ink-2);margin:.2rem 0 .7rem;min-height:2.8em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.progress{height:4px;border-radius:2px;background:var(--active);overflow:hidden}
+.progress span{display:block;height:100%;border-radius:2px;background:var(--c);transition:width .25s}
+.items{list-style:none;margin:.7rem -.4rem .9rem;padding:0}
+.items li{display:grid;grid-template-columns:1rem minmax(0,1fr) auto;gap:.5rem;align-items:center;padding:.28rem .4rem;border-radius:7px;font-size:.875rem}
+.items .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.items .d{font-size:.8125rem;color:var(--ink-3)}
+.tick{width:1rem;height:1rem;padding:0;border:1.5px solid var(--c);border-radius:50%;background:transparent;cursor:pointer;display:grid;place-items:center}
+.tick .i{width:.7rem;height:.7rem;stroke-width:2;opacity:0}
+.tick:hover{background:color-mix(in oklch,var(--c) 18%,transparent)}
+.is-done .tick{border-color:transparent;color:var(--ink-3)}
+.is-done .tick .i{opacity:1}
+.items .is-done{color:var(--ink-3)}
+.items .is-next{background:color-mix(in oklch,var(--c) 11%,transparent)}
+.items .is-next .t{font-weight:550}
+.items .is-next .d{color:var(--ink)}
+.weights{margin:auto 0 0;padding:.7rem 0 0;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2rem .75rem;font-size:.8125rem}
+.weights dt{color:var(--ink-2)}
+.weights dd{margin:0;text-align:right}
+.course-foot{display:flex;flex-wrap:wrap;gap:.2rem .8rem;align-items:center;margin-top:.7rem;font-size:.8125rem}
+.course-foot a{color:var(--ink-2)}
+.fold>summary{color:var(--ink-2);display:inline-flex;align-items:center;gap:.3rem}
+.fold>summary:hover{color:var(--ink)}
+.fold>summary::after{content:"";width:.3rem;height:.3rem;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px);transition:transform .15s}
+.fold[open]>summary::after{transform:rotate(-135deg) translateY(-2px)}
+.course-foot .fold{flex-basis:100%}
+.course-foot .fold p{margin:.35rem 0 0;color:var(--ink-2);line-height:1.5}
+
+/* lists */
+.list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.list>li+li{border-top:1px solid var(--line)}
+.list a.row{display:flex;align-items:center;gap:.75rem;padding:.7rem .9rem;text-decoration:none;color:var(--ink)}
+.list a.row:hover{background:var(--soft)}
+.row .i{color:var(--ink-3)}
+.row .what{flex:1;min-width:0}
+.row .what b{display:block;font-weight:550}
+.row .what span{display:flex;align-items:center;gap:.4rem;font-size:.8125rem;color:var(--ink-2)}
+.row .when{font-size:.8125rem;color:var(--ink-3);white-space:nowrap}
+
+/* reading surface */
+.read{display:grid;grid-template-columns:minmax(0,42rem) 14.5rem;gap:0 3.5rem;justify-content:center}
+.read>.prose{grid-column:1}
+.read>.rail{grid-column:2;grid-row:1/span 2}
+.read-head+.prose>h2:first-child{margin-top:0}
+.prose{font-size:1.0625rem;line-height:1.7}
+.prose h1{font-size:2rem;line-height:1.18;font-weight:650;letter-spacing:-.024em;margin:0 0 1.5rem}
+.prose h2{font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.015em;margin:2.4em 0 .6em}
+.prose h3{font-size:1.0625rem;line-height:1.45;font-weight:650;margin:1.9em 0 .35em}
+.prose p{margin:0 0 1.1em}
+.prose strong{font-weight:650}
+.prose .math{font-family:"STIX Two Math","Cambria Math","Latin Modern Math","Times New Roman",serif;font-style:italic;font-size:1.06em;white-space:nowrap}
+.prose code{font-family:var(--mono);font-size:.85em;background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:.08em .32em}
+.prose pre{font-family:var(--mono);font-size:.8438rem;line-height:1.65;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;overflow-x:auto;margin:0 0 1.3em}
+.prose pre code{background:none;border:0;padding:0;font-size:inherit}
+.prose blockquote{font-size:.9688rem;line-height:1.6;color:var(--ink-2);border-left:2px solid var(--line-2);margin:0 0 1.1em;padding:.05em 0 .05em 1rem}
+.prose figure{margin:1.9em 0 1.1em}
+.prose h1+figure{margin-top:0}
+.prose table{border-collapse:collapse;width:100%;font-size:.9375rem;line-height:1.45;margin:0 0 1.5em}
+.prose th,.prose td{text-align:left;padding:.55rem .75rem .55rem 0;border-bottom:1px solid var(--line);vertical-align:top}
+.prose th{font-weight:500;font-size:.8125rem;color:var(--ink-3)}
+.callout{background:var(--soft);border-radius:10px;padding:.8rem 1rem;margin:0 0 1.3em;font-size:.9688rem;line-height:1.6}
+.callout b{font-weight:650}
+.callout p{margin:0}
+.rail{position:sticky;top:5rem;align-self:start;min-width:0;font-size:.8125rem;display:grid;gap:1.75rem}
+.rail h2{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:0 0 .45rem}
+.rail ul{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.rail a{color:var(--ink-2);text-decoration:none}
+.rail a:hover{color:var(--ink)}
+
+/* a slide, standing in for an embedded PDF page */
+.slide-frame{container-type:inline-size;display:block;width:100%;aspect-ratio:16/9;padding:0;background:#fff;color:#1d2433;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;text-align:left;cursor:zoom-in}
+.slide-frame:hover{border-color:var(--ink-3)}
+.deck{display:grid;grid-template-rows:auto 1fr;height:100%}
+.deck-title{display:block;font-size:4.6cqw;font-weight:700;color:#1c3d5a;padding:4.2cqw 0 1.4cqw;margin:0 5cqw;border-bottom:.4cqw solid #1c3d5a}
+.deck-body{display:grid;grid-template-columns:1.15fr 1fr;gap:3cqw;align-items:center;padding:2cqw 5cqw 3cqw;font-size:2.9cqw;line-height:1.55}
+.deck-body>span{display:block}
+.deck-body i{display:block;font-style:normal}
+.deck-big{font-size:5cqw;font-weight:700;margin-bottom:1.5cqw}
+.mx{display:grid!important;grid-template-columns:repeat(5,1fr);font-size:3cqw;text-align:center;line-height:1.9}
+.mx b{color:#1c3d5a}
+.mx span{border:.15cqw solid #c9d3de;margin:-.075cqw}
+.mx em{font-style:normal}
+
+/* editor */
+.editor{display:none}
+.is-editing .editor{display:block}
+.is-editing .prose,.is-editing .rail{display:none}
+.is-editing .read{grid-template-columns:minmax(0,46rem)}
+.lease{font-size:.8125rem;color:var(--ink-2);margin:0 0 1rem}
+.editor textarea{width:100%;min-height:70vh;border:0;outline:0;resize:none;background:transparent;font-family:var(--mono);font-size:.875rem;line-height:1.7;padding:0}
+
+/* session: a digest, with the files it touched */
+.session-meta{color:var(--ink-2);margin:-.9rem 0 2rem;font-size:.9375rem;line-height:1.5}
+.session-meta .dot{display:inline-block;margin-right:.45rem;vertical-align:.08em}
+.insight{background:var(--soft);border-radius:10px;padding:.65rem .9rem;font-size:.9375rem;line-height:1.55;color:var(--ink-2)}
+.insight b{color:var(--ink);font-weight:650}
+.src{font-size:.8125rem;margin:0 0 1.1em}
+.src a{display:inline-flex;align-items:center;gap:.35rem;color:var(--ink-3);text-decoration:none}
+.src a:hover{color:var(--ink)}
+.diagram{border:1px solid var(--line);border-radius:12px;padding:1rem 1rem .8rem;margin:0 0 1.1em}
+.diagram svg{display:block;width:100%;max-width:25rem;height:auto;margin:0 auto;font-family:var(--sans)}
+.diagram figcaption{font-size:.8125rem;line-height:1.45;color:var(--ink-3);text-align:center;margin-top:.6rem}
+.dg text{fill:var(--ink);font-size:12px}
+.dg .mut{fill:var(--ink-3)}
+.dg .inf{fill:var(--ink-3);font-size:15px}
+.dg .ln{fill:none;stroke:var(--ink-3);stroke-width:1.4}
+.dg .ah{fill:var(--ink-3)}
+.dg .nd{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.dg .hot{fill:color-mix(in oklch,var(--c) 20%,var(--paper));stroke:var(--c);stroke-width:1.5}
+.rail.files{display:block}
+.files summary{font-size:.75rem;font-weight:500;color:var(--ink-3)}
+.files h3{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:1rem 0 .15rem}
+.aliases{list-style:none;margin:0;padding:0;display:block}
+.aliases li{display:flex;gap:.5rem;align-items:center;padding:.4rem 0;min-width:0}
+.aliases li+li{border-top:1px solid var(--line)}
+.alias{flex:1;min-width:0;text-decoration:none}
+.alias-name{display:block;font-size:.875rem;font-weight:500;color:var(--ink)}
+.alias-path{display:block;font-size:.75rem;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alias:hover .alias-name{text-decoration:underline}
+.chip{font-size:.6875rem;color:var(--ink-2);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.05rem .45rem}
+
+/* files, skills, settings */
+.toolbar{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.25rem 0 1.5rem}
+.listing{width:100%;border-collapse:collapse}
+.listing th{text-align:left;font-weight:500;color:var(--ink-3);font-size:.75rem;padding:.4rem .75rem;border-bottom:1px solid var(--line)}
+.listing td{padding:.55rem .75rem;border-bottom:1px solid var(--line);vertical-align:middle}
+.listing tbody tr:hover{background:var(--soft)}
+.listing td:last-child,.listing th:last-child{text-align:right}
+.listing a{display:inline-flex;align-items:center;gap:.6rem;text-decoration:none;font-weight:500;color:var(--ink)}
+.listing a .i{color:var(--ink-3)}
+.listing a:hover{text-decoration:underline}
+.skills{display:grid;grid-template-columns:17rem minmax(0,40rem);gap:3rem;margin-top:1.75rem}
+.skill-list{list-style:none;margin:0;padding:0;display:grid;gap:2px;align-content:start}
+.skill-list a{display:block;padding:.55rem .7rem;border-radius:9px;text-decoration:none;color:var(--ink)}
+.skill-list a:hover{background:var(--hover)}
+.skill-list .is-current{background:var(--active)}
+.skill-list b{display:block;font-family:var(--mono);font-weight:550;font-size:.8125rem}
+.skill-list span{font-size:.8125rem;color:var(--ink-2)}
+.notice{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;background:var(--soft);border-radius:10px;padding:.7rem .9rem;margin:0 0 1.75rem;font-size:.875rem;line-height:1.5;color:var(--ink-2)}
+.settings{max-width:46rem}
+.settings section{padding:1.75rem 0;border-top:1px solid var(--line)}
+.settings section:first-of-type{margin-top:1.75rem}
+.settings h2{font-size:.9375rem;font-weight:600;margin:0 0 .3rem}
+.settings p{margin:0 0 .9rem;max-width:36rem;color:var(--ink-2)}
+.key-form{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-top:1rem}
+.field{height:2rem;border:1px solid var(--line-2);border-radius:8px;background:var(--paper);padding:0 .65rem;min-width:14rem;font-size:.875rem}
+.check{display:inline-flex;gap:.4rem;align-items:center;font-size:.875rem}
+.once{margin-top:1rem;background:var(--soft);border-radius:10px;padding:.9rem 1rem}
+.once code{font-family:var(--mono);font-size:.8125rem;word-break:break-all;display:block;margin:.5rem 0 .8rem}
+
+/* menus, source panel, search */
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + .35rem);min-width:11rem;background:var(--paper);border:1px solid var(--line-2);border-radius:10px;box-shadow:var(--pop);padding:.3rem;display:grid;z-index:20}
+.menu-list button{display:flex;align-items:center;gap:.55rem;height:2rem;padding:0 .6rem;border:0;border-radius:7px;background:transparent;font-size:.875rem;text-align:left;cursor:pointer}
+.menu-list button:hover{background:var(--hover)}
+.menu-list .i{color:var(--ink-3)}
+.scrim{position:fixed;inset:0;background:rgb(10 10 14 / .4);z-index:30}
+.source{position:fixed;top:.5rem;right:.5rem;bottom:.5rem;width:min(44rem,52vw);background:var(--paper);border:1px solid var(--line-2);border-radius:14px;box-shadow:var(--pop);z-index:50;display:flex;flex-direction:column;overflow:hidden}
+.source[hidden],.scrim[hidden],.palette[hidden]{display:none}
+.source-head{display:flex;align-items:center;gap:.6rem;height:3rem;padding:0 .75rem 0 1.1rem;border-bottom:1px solid var(--line);font-size:.875rem}
+.source-head strong{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source-body{padding:1.25rem;overflow:auto;background:var(--canvas);flex:1}
+.source-body .slide-frame{cursor:default}
+.palette{position:fixed;inset:0;z-index:60;display:grid;place-items:start center;padding-top:14vh;background:rgb(10 10 14 / .4)}
+.palette-box{width:min(34rem,92vw);background:var(--paper);border:1px solid var(--line-2);border-radius:14px;box-shadow:var(--pop);overflow:hidden}
+.palette input{width:100%;border:0;outline:0;background:transparent;padding:.9rem 1.1rem;font-size:1rem;border-bottom:1px solid var(--line)}
+.palette ul{list-style:none;margin:0;padding:.35rem;max-height:19rem;overflow:auto}
+.palette li a{display:flex;justify-content:space-between;gap:1rem;padding:.5rem .75rem;border-radius:8px;text-decoration:none;color:var(--ink);font-size:.9375rem}
+.palette li a span{color:var(--ink-3);font-size:.8125rem}
+.palette li:first-child a,.palette li a:hover{background:var(--hover)}
+
+@container (max-width:46rem){
+  .tasks .when{flex-direction:column;align-items:flex-end;gap:0}
+  .tasks .d{min-width:0}
+  .week{display:block}
+  .day{display:grid;grid-template-columns:4.5rem 1fr;gap:.75rem;min-height:0;padding:.7rem .9rem;border-left:0}
+  .day+.day{border-top:1px solid var(--line)}
+  .day.is-empty{display:none}
+  .day-head{margin:0;justify-content:flex-start;gap:.4rem}
+}
+@media (max-width:1180px){
+  .read{grid-template-columns:minmax(0,42rem)}
+  .read>.rail{display:none}
+  .read>.rail.files{display:block;position:static;grid-column:1;grid-row:auto;order:-1;border:1px solid var(--line);border-radius:12px;padding:.7rem 1rem;margin-bottom:2rem}
+  .read-head{order:-2}
+  .files>summary{font-size:.875rem;color:var(--ink)}
+}
+@media (max-width:860px){
+  body{background:var(--paper)}
+  .app,.app.is-collapsed{grid-template-columns:minmax(0,1fr)}
+  .side,.app.is-collapsed .side{visibility:visible;padding:.75rem .625rem;position:fixed;inset:0 auto 0 0;width:min(18.5rem,86vw);z-index:40;background:var(--canvas);border-right:1px solid var(--line-2);transform:translateX(-102%);transition:transform .2s ease}
+  .side.is-open{transform:none}
+  .main,.app.is-collapsed .main{margin:0;border:0;border-radius:0;height:100dvh}
+  .page{padding:1.5rem 1.15rem 5rem}
+  .page-title{font-size:1.5rem}
+  .skills{grid-template-columns:minmax(0,1fr);gap:2rem}
+  .prose{font-size:1.0313rem}
+  .prose h1{font-size:1.625rem}
+  .prose h2{font-size:1.25rem}
+  .hide-sm{display:none}
+  .source{inset:0;width:100%;border:0;border-radius:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H9.75v-4h-3.5v4H3a.5.5 0 0 1-.5-.5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7.5l-3 2.5v-2.5h-1a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-skill" viewBox="0 0 16 16"><path d="M8 2.5 9.4 6.6 13.5 8 9.4 9.4 8 13.5 6.6 9.4 2.5 8l4.1-1.4z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 16 16"><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5"/><circle cx="9.5" cy="5" r="1.75"/><circle cx="6.5" cy="11" r="1.75"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 10.5v-8M4.5 5.5 8 2l3.5 3.5M2.5 13.5h11"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-history" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></symbol>
+  <symbol id="i-left" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></symbol>
+  <symbol id="i-right" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.5 3.25 3.25L13 4.5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2h5l3 3v8.5a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5z"/><path d="M9 2v3h3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-slides" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.25"/><path d="M8 11v2.5M5.5 13.5h5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 16 16"><path d="M10.5 3 13 5.5 5.5 13H3v-2.5z"/></symbol>
+</defs></svg>
+
+<div class="app" id="app">
+
+<aside class="side" id="side" aria-label="Main">
+  <a class="brand" href="#dashboard"><span class="brand-mark">m</span>MyAcademia</a>
+  <button class="search-btn" id="open-palette" type="button"><svg class="i"><use href="#i-search"/></svg>Search <kbd>Ctrl K</kbd></button>
+  <nav>
+    <a class="nav-item" href="#dashboard" data-view="dashboard"><svg class="i"><use href="#i-home"/></svg>Dashboard</a>
+
+    <div class="nav-label">Files</div>
+    <ul class="tree">
+      <li><details open><summary>Fall 2026</summary>
+        <ul>
+          <li><a href="#">Schedule</a></li>
+          <li><details open><summary class="c2"><span class="dot"></span>CS451</summary>
+            <ul>
+              <li><a href="#">Lectures</a></li>
+              <li><a href="#">Q&amp;A</a></li>
+              <li><details open><summary>Rewritten notes</summary>
+                <ul>
+                  <li><a href="#">03 - Spark</a></li>
+                  <li><a href="#">04 - Text</a></li>
+                  <li><a href="#note" data-view="note">05 - Graphs</a></li>
+                </ul>
+              </details></li>
+              <li><details><summary>Slides</summary>
+                <ul>
+                  <li><a href="#">04 - Text <span class="ext">pdf</span></a></li>
+                  <li><a href="#">05 - Graphs <span class="ext">pdf</span></a></li>
+                </ul>
+              </details></li>
+            </ul>
+          </details></li>
+          <li><details><summary class="c1"><span class="dot"></span>CS370</summary><ul><li><a href="#">Q&amp;A</a></li></ul></details></li>
+          <li><details><summary class="c3"><span class="dot"></span>CS453</summary><ul><li><a href="#">Lectures</a></li></ul></details></li>
+          <li><details><summary class="c4"><span class="dot"></span>REC101</summary><ul><li><a href="#">Case notes</a></li></ul></details></li>
+        </ul>
+      </details></li>
+    </ul>
+
+    <div class="nav-label">Sessions</div>
+    <ul class="tree">
+      <li><a href="#session" data-view="session">CS451 questions</a>
+        <ul>
+          <li><a href="#">Slide rewriting</a></li>
+        </ul>
+      </li>
+      <li><a href="#">CS370 midterm practice</a></li>
+      <li><a href="#">CS453 quiz 2 review</a></li>
+    </ul>
+  </nav>
+  <div class="side-foot">
+    <a class="nav-item" href="#skills" data-view="skills"><svg class="i"><use href="#i-skill"/></svg>Skills</a>
+    <div class="row">
+      <a class="nav-item" href="#settings" data-view="settings"><svg class="i"><use href="#i-settings"/></svg>Settings</a>
+      <button class="btn icon-btn" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark"><svg class="i"><use href="#i-theme"/></svg></button>
+    </div>
+  </div>
+</aside>
+<div class="scrim" id="scrim" hidden></div>
+
+<main class="main" id="main">
+
+<!-- Dashboard -->
+<section class="view" id="view-dashboard">
+  <header class="bar">
+    <button class="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    <div class="crumbs"><span class="here">Dashboard</span></div>
+  </header>
+  <div class="page">
+    <h1 class="page-title">Tuesday, November 3</h1>
+    <p class="page-sub">Nothing is due today. Two things are due tomorrow.</p>
+
+    <h2 class="sec"><span id="due-title">This week</span>
+      <span class="seg" role="group" aria-label="Show what is due as"><button type="button" data-due="week" class="is-on" aria-pressed="true">Week</button><button type="button" data-due="list" aria-pressed="false">List</button></span></h2>
+    <ol class="week" id="due-week">
+      <li class="day"><div class="day-head"><span>Mon</span><span class="dom num">2</span></div>
+        <ul class="day-items"><li class="due is-done c1"><span class="dot"></span><span><b>CS370</b>Midterm<span class="faint">7:00 pm</span></span></li></ul></li>
+      <li class="day is-today"><div class="day-head"><span>Today</span><span class="dom num">3</span></div></li>
+      <li class="day"><div class="day-head"><span>Wed</span><span class="dom num">4</span></div>
+        <ul class="day-items">
+          <li class="due c2"><span class="dot"></span><span><b>CS451</b>A4 Graph Algorithms<span class="faint">4:00 pm</span></span></li>
+          <li class="due c4"><span class="dot"></span><span><b>REC101</b>Case 5 The Midnight League</span></li>
+        </ul></li>
+      <li class="day is-empty"><div class="day-head"><span>Thu</span><span class="dom num">5</span></div></li>
+      <li class="day"><div class="day-head"><span>Fri</span><span class="dom num">6</span></div>
+        <ul class="day-items"><li class="due c3"><span class="dot"></span><span><b>CS453</b>A2 Compartmentalization<span class="faint">11:59 pm</span></span></li></ul></li>
+      <li class="day is-empty"><div class="day-head"><span>Sat</span><span class="dom num">7</span></div></li>
+      <li class="day is-empty"><div class="day-head"><span>Sun</span><span class="dom num">8</span></div></li>
+    </ol>
+    <ul class="list tasks" id="due-list" hidden></ul>
+
+    <h2 class="sec">Courses <a href="#">Open Schedule.md</a></h2>
+    <div class="courses" id="courses"></div>
+
+    <h2 class="sec">Recent sessions</h2>
+    <ul class="list">
+      <li><a class="row" href="#session"><svg class="i"><use href="#i-chat"/></svg><span class="what"><b>CS451 questions</b><span class="c2"><span class="dot"></span>CS451, 12 points kept</span></span><span class="when">20 minutes ago</span></a></li>
+      <li><a class="row" href="#"><svg class="i"><use href="#i-chat"/></svg><span class="what"><b>Slide rewriting</b><span class="c2"><span class="dot"></span>CS451, 5 notes written</span></span><span class="when">Yesterday</span></a></li>
+      <li><a class="row" href="#"><svg class="i"><use href="#i-chat"/></svg><span class="what"><b>CS370 midterm practice</b><span class="c1"><span class="dot"></span>CS370, 18 points kept</span></span><span class="when">2 days ago</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<!-- Note, read mode -->
+<section class="view" id="view-note" hidden>
+  <header class="bar">
+    <button class="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    <div class="crumbs"><a href="#folder" class="hide-sm">Fall 2026</a><span class="sep hide-sm">/</span><a href="#folder">CS451</a><span class="sep">/</span><a href="#folder" class="hide-sm">Rewritten notes</a><span class="sep hide-sm">/</span><span class="here">05 - Graphs</span></div>
+    <div class="bar-actions">
+      <button class="btn" id="edit-btn" type="button">Edit</button>
+      <details class="menu">
+        <summary class="btn icon-btn" aria-label="More actions"><svg class="i"><use href="#i-more"/></svg></summary>
+        <div class="menu-list">
+          <button type="button"><svg class="i"><use href="#i-history"/></svg>History</button>
+          <button type="button"><svg class="i"><use href="#i-download"/></svg>Download</button>
+          <button type="button"><svg class="i"><use href="#i-edit"/></svg>Rename or move</button>
+          <button type="button"><svg class="i"><use href="#i-trash"/></svg>Delete</button>
+        </div>
+      </details>
+    </div>
+  </header>
+  <div class="page">
+    <div class="read">
+      <article class="prose">
+        <h1>Graphs and how you store one</h1>
+
+        <figure>
+          <button class="slide-frame" type="button" data-source="3" aria-label="Open 05 - Graphs.pdf at page 3">
+            <span class="deck"><span class="deck-title">What is a graph?</span>
+              <span class="deck-body"><span><span class="deck-big">G = (V, E)</span><i>V: vertices (nodes)</i><i>E: edges (links)</i><i>Directed or undirected</i></span>
+                <span><svg viewBox="0 0 120 84" width="100%" fill="none" stroke="#1c3d5a" stroke-width="1.6"><defs><marker id="ah" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 6 3 0 6z" fill="#1c3d5a" stroke="none"/></marker></defs><path d="M29 20 82 20M92 30 92 56M82 66 30 66M24 56 24 30M30 60 84 26" marker-end="url(#ah)"/><g fill="#fff"><circle cx="22" cy="20" r="8"/><circle cx="92" cy="20" r="8"/><circle cx="92" cy="66" r="8"/><circle cx="22" cy="66" r="8"/></g></svg></span></span></span>
+          </button>
+        </figure>
+        <p><span class="math">G</span> = (<span class="math">V</span>, <span class="math">E</span>) is a set of <strong>vertices</strong> and a set of <strong>edges</strong>. The only part that matters later is direction: in a <strong>directed</strong> graph an edge from <span class="math">u</span> to <span class="math">v</span> says nothing about whether there is an edge back. Web links are directed. A road network usually is not.</p>
+
+        <figure>
+          <button class="slide-frame" type="button" data-source="7" aria-label="Open 05 - Graphs.pdf at page 7">
+            <span class="deck"><span class="deck-title">Adjacency matrix</span>
+              <span class="deck-body"><span><i>+ Fast edge lookup</i><i>&minus; O(n) to find a neighbourhood</i><i>&minus; Mostly zeros</i></span>
+                <span class="mx"><em></em><b>1</b><b>2</b><b>3</b><b>4</b><b>1</b><span>0</span><span>1</span><span>0</span><span>1</span><b>2</b><span>1</span><span>0</span><span>1</span><span>1</span><b>3</b><span>1</span><span>0</span><span>0</span><span>0</span><b>4</b><span>1</span><span>0</span><span>1</span><span>0</span></span></span></span>
+          </button>
+        </figure>
+        <blockquote>Other con from our perspective: how do you partition this for parallel work?</blockquote>
+        <p>The <strong>adjacency matrix</strong> is an <span class="math">n</span> &times; <span class="math">n</span> grid of 0s and 1s, where a 1 in row <span class="math">i</span>, column <span class="math">j</span> means there is an edge from <span class="math">v<sub>i</sub></span> to <span class="math">v<sub>j</sub></span>. Finding one node's neighbours means scanning a whole row even if it has two. Split the matrix by rows and column operations break. Split it by columns and row operations break.</p>
+
+        <figure>
+          <button class="slide-frame" type="button" data-source="9" aria-label="Open 05 - Graphs.pdf at page 9">
+            <span class="deck"><span class="deck-title">Adjacency list</span>
+              <span class="deck-body"><span><i>+ Compact: stores only the 1s</i><i>+ Easy to partition by key</i><i>&minus; In-neighbours are harder</i></span>
+                <span><i>1: 2, 4</i><i>2: 1, 3, 4</i><i>3: 1</i><i>4: 1, 3</i></span></span></span>
+          </button>
+        </figure>
+        <p>The <strong>adjacency list</strong> keeps only the 1s: row <span class="math">i</span> becomes a list of <span class="math">i</span>'s out-neighbours. It has the same shape as a posting list from <a href="#">04 - Text</a>, a key with a variable-length list attached, which is why it fits MapReduce: one key-value pair per node.</p>
+
+        <table>
+          <thead><tr><th></th><th>Matrix</th><th>List</th></tr></thead>
+          <tbody>
+            <tr><td>Space</td><td><span class="math">|V|</span><sup>2</sup> cells</td><td>One entry per edge</td></tr>
+            <tr><td>Out-neighbours of a node</td><td>Scan a row</td><td>Read its list</td></tr>
+            <tr><td>Splitting across machines</td><td>Breaks rows or columns</td><td>Partition by key</td></tr>
+          </tbody>
+        </table>
+
+        <div class="callout"><p><b>For A4.</b> An edge list is what you are given. One call turns it into an adjacency list, and every later step works on that.</p></div>
+<pre><code>val adjacency = edges.groupByKey()   // (node, Iterable[neighbour])</code></pre>
+
+        <h2>Parallel breadth-first search</h2>
+        <p>Every algorithm in this module has the same skeleton. Each node does a little local work (map), then sends something to its neighbours (shuffle and reduce). Breadth-first search sends a distance. PageRank sends a share of rank.</p>
+      </article>
+
+      <aside class="rail" aria-label="About this note">
+        <div><h2>On this page</h2><ul><li><a href="#">Graphs and how you store one</a></li><li><a href="#">Parallel breadth-first search</a></li><li><a href="#">PageRank</a></li><li><a href="#">Dead ends and spider traps</a></li></ul></div>
+        <div><h2>Mentioned in</h2><ul><li><a href="#session">CS451 questions</a></li><li><a href="#">Slide rewriting</a></li><li><a href="#">Q&amp;A</a></li></ul></div>
+      </aside>
+
+      <div class="editor">
+        <p class="lease">You have this note open for editing. Claude will wait until you are done.</p>
+        <textarea spellcheck="false" aria-label="Markdown source"># Graphs and how you store one
+
+![[05 - Graphs.pdf#page=3]]
+
+$G = (V, E)$ is a set of **vertices** and a set of **edges**. The only part that matters later is direction: in a **directed** graph an edge from $u$ to $v$ says nothing about whether there is an edge back. Web links are directed. A road network usually is not.
+
+![[05 - Graphs.pdf#page=7]]
+
+> Other con from our perspective: how do you partition this for parallel work?
+
+The **adjacency matrix** is an $n \times n$ grid of 0s and 1s, where a 1 in row $i$, column $j$ means there is an edge from $v_i$ to $v_j$. Finding one node's neighbours means scanning a whole row even if it has two.
+
+![[05 - Graphs.pdf#page=9]]
+
+The **adjacency list** keeps only the 1s: row $i$ becomes a list of $i$'s out-neighbours. It has the same shape as a posting list from [[04 - Text]].
+
+> [!tip] For A4
+> An edge list is what you are given. One call turns it into an adjacency list.</textarea>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Session -->
+<section class="view" id="view-session" hidden>
+  <header class="bar">
+    <button class="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    <div class="crumbs"><span>Sessions</span><span class="sep">/</span><span class="here">CS451 questions</span></div>
+    <div class="bar-actions"><button class="btn" id="copy-resume" type="button"><svg class="i"><use href="#i-copy"/></svg><span class="hide-sm">Copy resume prompt</span></button></div>
+  </header>
+  <div class="page">
+    <div class="read c2">
+      <header class="read-head prose">
+        <h1>CS451 questions</h1>
+        <p class="session-meta"><span class="dot"></span>CS451. Started October 28, last active 20 minutes ago. 12 points kept.</p>
+      </header>
+      <article class="prose">
+        <h2>Graphs</h2>
+
+        <h3>Does v always equal 1?</h3>
+        <p>No. The values of all the nodes add up to 1. One node holds its share of that, such as 0.25 on a four-node graph.</p>
+        <figure class="diagram">
+          <svg class="dg" viewBox="0 0 380 140" role="img" aria-label="Four linked nodes, each holding 0.25">
+            <defs><marker id="dg-ah" viewBox="0 0 6 6" refX="5.5" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0 0 6 3 0 6z"/></marker></defs>
+            <path class="ln" marker-end="url(#dg-ah)" d="M92 35H166M190 57V81M168 105H94M70 83V59M88 47 172 93"/>
+            <circle class="hot" cx="70" cy="35" r="21"/><circle class="hot" cx="190" cy="35" r="21"/><circle class="hot" cx="190" cy="105" r="21"/><circle class="hot" cx="70" cy="105" r="21"/>
+            <g text-anchor="middle"><text x="70" y="39">0.25</text><text x="190" y="39">0.25</text><text x="190" y="109">0.25</text><text x="70" y="109">0.25</text>
+            <text x="300" y="66" font-size="14" font-weight="600">4 × 0.25 = 1</text><text class="mut" x="300" y="86">the total, not each node</text></g>
+          </svg>
+          <figcaption>Rank is one unit shared across the whole graph.</figcaption>
+        </figure>
+        <p class="insight"><b>What made it click.</b> "The v's sum to 1" is a statement about the total over every node, not about one node's value.</p>
+        <p class="src"><a href="#" data-source="47"><svg class="i"><use href="#i-slides"/></svg>05 - Graphs, slide 47</a></p>
+
+        <h3>Why does parallel BFS need one pass per hop?</h3>
+        <p>In one MapReduce pass a node can only tell its direct neighbours its distance. So the frontier moves one hop per pass, and a graph that is <span class="math">d</span> hops wide needs <span class="math">d</span> passes.</p>
+        <figure class="diagram">
+          <svg class="dg" viewBox="0 0 380 150" role="img" aria-label="A chain of four nodes reached one hop further on each pass">
+            <g><text class="mut" x="8" y="32">Start</text><path class="ln" d="M148 28H317"/>
+              <circle class="hot" cx="135" cy="28" r="14"/><circle class="nd" cx="200" cy="28" r="14"/><circle class="nd" cx="265" cy="28" r="14"/><circle class="nd" cx="330" cy="28" r="14"/>
+              <g text-anchor="middle"><text x="135" y="32">0</text><text class="inf" x="200" y="33">∞</text><text class="inf" x="265" y="33">∞</text><text class="inf" x="330" y="33">∞</text></g></g>
+            <g><text class="mut" x="8" y="79">After pass 1</text><path class="ln" d="M148 75H317"/>
+              <circle class="hot" cx="135" cy="75" r="14"/><circle class="hot" cx="200" cy="75" r="14"/><circle class="nd" cx="265" cy="75" r="14"/><circle class="nd" cx="330" cy="75" r="14"/>
+              <g text-anchor="middle"><text x="135" y="79">0</text><text x="200" y="79">1</text><text class="inf" x="265" y="80">∞</text><text class="inf" x="330" y="80">∞</text></g></g>
+            <g><text class="mut" x="8" y="126">After pass 2</text><path class="ln" d="M148 122H317"/>
+              <circle class="hot" cx="135" cy="122" r="14"/><circle class="hot" cx="200" cy="122" r="14"/><circle class="hot" cx="265" cy="122" r="14"/><circle class="nd" cx="330" cy="122" r="14"/>
+              <g text-anchor="middle"><text x="135" y="126">0</text><text x="200" y="126">1</text><text x="265" y="126">2</text><text class="inf" x="330" y="127">∞</text></g></g>
+          </svg>
+          <figcaption>Each pass reaches one hop further from the source.</figcaption>
+        </figure>
+        <p class="src"><a href="#" data-source="21"><svg class="i"><use href="#i-slides"/></svg>05 - Graphs, slide 21</a></p>
+
+        <h3>If dead ends have no out-links, which nodes make the random jump?</h3>
+        <p>All of them. Every node jumps with the same probability. Dead ends are only special because a jump is the one way rank can leave them.</p>
+        <p class="insight"><b>What made it click.</b> Who sends and who receives are two separate questions.</p>
+        <p class="src"><a href="#" data-source="52"><svg class="i"><use href="#i-slides"/></svg>05 - Graphs, slide 52</a></p>
+
+        <h2>Text</h2>
+
+        <h3>Why are postings sorted by document id?</h3>
+        <p>So two lists can be intersected in a single pass, the way merge sort merges, and so the gaps between ids stay small enough to compress.</p>
+        <p class="src"><a href="#" data-source="31"><svg class="i"><use href="#i-slides"/></svg>04 - Text, slide 31</a></p>
+      </article>
+
+      <details class="rail files fold" open>
+        <summary>Files in this session</summary>
+        <h3>Decks</h3>
+        <ul class="aliases">
+          <li><a class="alias" href="#"><span class="alias-name">Graphs deck</span><span class="alias-path">CS451/Slides/05 - Graphs.pdf</span></a><span class="chip">read</span></li>
+          <li><a class="alias" href="#"><span class="alias-name">Text deck</span><span class="alias-path">CS451/Slides/04 - Text.pdf</span></a><span class="chip">read</span></li>
+        </ul>
+        <h3>Notes</h3>
+        <ul class="aliases">
+          <li><a class="alias" href="#note"><span class="alias-name">Graphs, rewritten</span><span class="alias-path">CS451/Rewritten notes/05 - Graphs.md</span></a><span class="chip">edited</span></li>
+          <li><a class="alias" href="#"><span class="alias-name">Q&amp;A</span><span class="alias-path">CS451/Q&amp;A.md</span></a><span class="chip">edited</span></li>
+        </ul>
+        <h3>Working material</h3>
+        <ul class="aliases">
+          <li><a class="alias" href="#"><span class="alias-name">PageRank on four nodes</span><span class="alias-path">Sessions/CS451 questions/pagerank-four-nodes.svg</span></a><span class="chip">created</span></li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- Folder -->
+<section class="view" id="view-folder" hidden>
+  <header class="bar">
+    <button class="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    <div class="crumbs"><a href="#">Fall 2026</a><span class="sep">/</span><span class="here">CS451</span></div>
+  </header>
+  <div class="page">
+    <h1 class="page-title">CS451</h1>
+    <p class="page-sub">Data-Intensive Distributed Computing</p>
+    <div class="toolbar">
+      <button class="btn btn-primary" type="button"><svg class="i"><use href="#i-upload"/></svg>Upload</button>
+      <button class="btn" type="button"><svg class="i"><use href="#i-plus"/></svg>New note</button>
+      <button class="btn" type="button"><svg class="i"><use href="#i-download"/></svg>Download as .zip</button>
+    </div>
+    <table class="listing">
+      <thead><tr><th>Name</th><th class="hide-sm">Changed</th><th class="hide-sm">By</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><a href="#"><svg class="i"><use href="#i-folder"/></svg>Rewritten notes</a></td><td class="hide-sm muted">Yesterday</td><td class="hide-sm muted">Claude</td><td><button class="btn icon-btn" type="button" aria-label="Download Rewritten notes as zip"><svg class="i"><use href="#i-download"/></svg></button></td></tr>
+        <tr><td><a href="#"><svg class="i"><use href="#i-folder"/></svg>Slides</a></td><td class="hide-sm muted">Oct 28</td><td class="hide-sm muted">Claude</td><td><button class="btn icon-btn" type="button" aria-label="Download Slides as zip"><svg class="i"><use href="#i-download"/></svg></button></td></tr>
+        <tr><td><a href="#"><svg class="i"><use href="#i-file"/></svg>Lectures</a></td><td class="hide-sm muted">Oct 28</td><td class="hide-sm muted">You</td><td><button class="btn icon-btn" type="button" aria-label="Download Lectures"><svg class="i"><use href="#i-download"/></svg></button></td></tr>
+        <tr><td><a href="#"><svg class="i"><use href="#i-file"/></svg>Q&amp;A</a></td><td class="hide-sm muted">20 minutes ago</td><td class="hide-sm muted">Claude</td><td><button class="btn icon-btn" type="button" aria-label="Download Q and A"><svg class="i"><use href="#i-download"/></svg></button></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Skills -->
+<section class="view" id="view-skills" hidden>
+  <header class="bar">
+    <button class="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    <div class="crumbs"><span class="here">Skills</span></div>
+    <div class="bar-actions"><button class="btn" type="button"><svg class="i"><use href="#i-plus"/></svg>New skill</button></div>
+  </header>
+  <div class="page">
+    <h1 class="page-title">Skills</h1>
+    <p class="page-sub">Instructions Claude loads before it works in your vault. Edit them to change how it writes.</p>
+    <div class="skills">
+      <ul class="skill-list">
+        <li><a href="#"><b>how-i-learn</b><span>Your standing preferences and background.</span></a></li>
+        <li><a href="#" class="is-current"><b>session-recap</b><span>Keeps a short digest of a conversation. Built in.</span></a></li>
+        <li><a href="#"><b>slide-notes</b><span>Rewrites a deck: slide, lecturer's note, teaching text.</span></a></li>
+        <li><a href="#"><b>schedule-and-calendar</b><span>Reads and updates the schedule, syncs the calendar.</span></a></li>
+        <li><a href="#"><b>using-the-vault</b><span>Where things live and how to link them.</span></a></li>
+      </ul>
+      <article class="prose">
+        <div class="notice">
+          <span>Built in. You can edit it, but it cannot be deleted or saved empty.</span>
+          <button class="btn" type="button">Reset to default</button>
+        </div>
+        <h1>session-recap</h1>
+        <p>The reader asked questions while learning. Keep a short digest they can skim later to remember what they learned. It is a memory aid, not a quiz, so write the answers in the open.</p>
+        <h2>For each point worth keeping</h2>
+        <p>Write the question in the reader's words. Give the answer that landed, in a line or two. Include the diagram or worked example that made it clear, if there was one. If a misreading blocked them, note what made it click. Link the slide or page.</p>
+        <h2>Leave out</h2>
+        <p>Repeated attempts at the same explanation, definitions they now use freely, and anything you added that they did not ask about.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- Settings -->
+<section class="view" id="view-settings" hidden>
+  <header class="bar">
+    <button class="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    <div class="crumbs"><span class="here">Settings</span></div>
+  </header>
+  <div class="page settings">
+    <h1 class="page-title">Settings</h1>
+
+    <section>
+      <h2>API keys</h2>
+      <p>A key lets Claude read and change your vault. Each key is shown once, when you create it.</p>
+      <table class="listing">
+        <thead><tr><th>Name</th><th class="hide-sm">Created</th><th>Last used</th><th class="hide-sm">Access</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Claude desktop, laptop</td><td class="hide-sm muted">Sep 8</td><td class="muted">20 minutes ago</td><td class="hide-sm muted">Read and write</td><td><button class="btn btn-quiet" type="button">Revoke</button></td></tr>
+          <tr><td>Calendar sync</td><td class="hide-sm muted">Sep 10</td><td class="muted">Yesterday</td><td class="hide-sm muted">Read only</td><td><button class="btn btn-quiet" type="button">Revoke</button></td></tr>
+        </tbody>
+      </table>
+      <form class="key-form" id="key-form">
+        <input class="field" type="text" placeholder="Name, such as Desktop PC" aria-label="Key name" required>
+        <label class="check"><input type="checkbox"> Read only</label>
+        <button class="btn btn-primary" type="submit">Create key</button>
+      </form>
+      <div class="once" id="key-once" hidden>
+        <strong>Copy this key now. It will not be shown again.</strong>
+        <code>mya_example_key_shown_once_0000000000000000</code>
+        <button class="btn" type="button"><svg class="i"><use href="#i-copy"/></svg>Copy key</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>History</h2>
+      <p>Changes are saved to history every 10 minutes. The last save was 4 minutes ago.</p>
+      <button class="btn" type="button">Save a checkpoint now</button>
+    </section>
+
+    <section>
+      <h2>Backup</h2>
+      <p>Download every note and file as one archive. Keys and sign-in details are never included.</p>
+      <button class="btn" type="button"><svg class="i"><use href="#i-download"/></svg>Download vault as .zip</button>
+    </section>
+
+    <section>
+      <h2>Sign-in</h2>
+      <p>The username and password are set on the server and cannot be changed here.</p>
+      <button class="btn" type="button">Sign out</button>
+    </section>
+  </div>
+</section>
+
+</main>
+</div>
+
+<!-- Source beside the note -->
+<aside class="source" id="source" hidden aria-label="Source slide">
+  <div class="source-head">
+    <strong id="source-file">05 - Graphs.pdf</strong><span class="faint num" id="source-page"></span>
+    <div class="bar-actions">
+      <button class="btn icon-btn" type="button" aria-label="Previous page"><svg class="i"><use href="#i-left"/></svg></button>
+      <button class="btn icon-btn" type="button" aria-label="Next page"><svg class="i"><use href="#i-right"/></svg></button>
+      <button class="btn icon-btn" id="source-close" type="button" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+  <div class="source-body">
+    <div class="slide-frame"><span class="deck"><span class="deck-title" id="source-title">Adjacency matrix</span>
+      <span class="deck-body"><span><i>The page opens here, at full size.</i><i>Scroll for the rest of the deck.</i></span><span></span></span></span></div>
+  </div>
+</aside>
+
+<!-- Search -->
+<div class="palette" id="palette" hidden>
+  <div class="palette-box" role="dialog" aria-label="Search">
+    <input id="palette-input" type="text" placeholder="Search notes, files and sessions" autocomplete="off">
+    <ul id="palette-list"></ul>
+  </div>
+</div>
+
+<script>
+(function () {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const root = document.documentElement;
+  const app = $('#app'), main = $('#main'), side = $('#side'), scrim = $('#scrim'), source = $('#source'), palette = $('#palette');
+  const ids = $$('.view').map(v => v.id.slice(5));
+  const narrow = () => window.matchMedia('(max-width:860px)').matches;
+
+  // Course overview, drawn from what Schedule.md holds: a header per course, its task lines and its weight table.
+  const courses = [
+    { code: 'CS370', cls: 'c1', name: 'Numerical Computation', links: ['Home', 'Piazza'],
+      more: 'Tue and Thu 2:30 to 3:50 pm, MC 4061. Office hours: Batty, Wed 9 to 10 am, DC 3605. Submit on Crowdmark by 11:59 pm. Late: 25% off per day, zero after 72 hours. 36 of 72 on midterm plus final is needed to pass.',
+      items: [['A1', 'Oct 5', 1], ['A2', 'Oct 26', 1], ['Midterm', 'Nov 2', 1], ['A3', 'Nov 16'], ['A4', 'Dec 4'], ['Final exam', 'Dec 10']],
+      weights: [['Assignments (4)', '28%'], ['Midterm', '32%'], ['Final', '40%']] },
+    { code: 'CS451', cls: 'c2', name: 'Data-Intensive Distributed Computing', links: ['Home'],
+      more: 'Deadlines are firm and late work scores zero. 5 flex days of 24 hours each. Assignments are due at 4 pm.',
+      items: [['A0 Introduction', 'Sep 23', 1], ['A1 Intro to MapReduce', 'Sep 30', 1], ['A2 Intro to Spark', 'Oct 9', 1], ['A3 Text Search', 'Oct 21', 1], ['A4 Graph Algorithms', 'Nov 4', 0, '4:00 pm'], ['A5 Machine Learning', 'Nov 18'], ['A6 Relational Data', 'Dec 2'], ['A7 Streaming', 'Dec 8'], ['Final exam', 'Dec 18']],
+      weights: [['A0', '2%'], ['A1 to A6', '6 × 9%'], ['A7', '4%'], ['Final', '40%']] },
+    { code: 'CS453', cls: 'c3', name: 'Software and Systems Security', links: ['Learn', 'Office hours'],
+      more: 'Tue and Thu 1:00 to 2:20 pm, PAS 2083. No exams. Quizzes are the first 20 minutes of class, best 3 of 4. Project: teams of 4 to 5, USENIX template.',
+      items: [['Quiz 1', 'Oct 1', 1], ['Project team list', 'Oct 6', 1], ['A1 Memory errors', 'Oct 9', 1], ['Quiz 2', 'Oct 22', 1], ['Proposal report', 'Oct 23', 1], ['Proposal presentation', 'Oct 27', 1], ['A2 Compartmentalization', 'Nov 6', 0, '11:59 pm'], ['Quiz 3', 'Nov 12'], ['Midterm progress report', 'Nov 20'], ['Quiz 4', 'Dec 1'], ['A3 TEE services', 'Dec 4'], ['Project presentation', 'Dec 8'], ['Final project report', 'Dec 18']],
+      weights: [['Assignments (3)', '3 × 10%'], ['Quizzes (best 3 of 4)', '40%'], ['Project proposal', '5%'], ['Midterm progress', '10%'], ['Final project', '15%']] },
+    { code: 'REC101', cls: 'c4', name: 'Introduction to Leisure, Sport, and Recreation Management', links: ['Home'],
+      more: 'Office hours: Mon 11:30 am to 12:30 pm, BMH 2208.',
+      items: [['Case 1 Basketball City', 'Sep 16', 1], ['Case 2 One Logo, Five Programs', 'Sep 23', 1], ['Case 3 The City That Can\'t Be Everything', 'Sep 30', 1], ['Guest speaker reflection 1', 'Oct 7', 1], ['Case 4 The Building Nobody Can Afford', 'Oct 21', 1], ['Quiz 1', 'Oct 30', 1], ['Case 5 The Midnight League', 'Nov 4'], ['Case 6 The Game Nobody Pays For', 'Nov 11'], ['Guest speaker reflection 2', 'Nov 18'], ['Case 7 The Last Hour of Ice', 'Nov 25'], ['Career pathways', 'Nov 30'], ['Quiz 2', 'Dec 7']],
+      weights: [['Case studies (best 6 of 7)', '50%'], ['Reflections, career pathways', '3 × 10%'], ['Quizzes (2)', '10%, 10%']] }
+  ];
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  function drawCourses() {
+    $('#courses').innerHTML = courses.map((c, ci) => {
+      const done = c.items.filter(i => i[2]).length;
+      const next = c.items.findIndex(i => !i[2]);
+      return '<article class="course ' + c.cls + '">' +
+        '<div class="course-head"><span class="dot"></span><span class="course-code">' + c.code + '</span><span class="course-count num">' + done + ' of ' + c.items.length + ' done</span></div>' +
+        '<p class="course-name">' + esc(c.name) + '</p>' +
+        '<div class="progress"><span style="width:' + Math.round(100 * done / c.items.length) + '%"></span></div>' +
+        '<ul class="items">' + c.items.map((i, n) =>
+          '<li class="' + (i[2] ? 'is-done' : n === next ? 'is-next' : '') + '"><button class="tick" type="button" data-c="' + ci + '" data-n="' + n + '" aria-label="' + (i[2] ? 'Mark as not done: ' : 'Mark as done: ') + esc(i[0]) + '"><svg class="i"><use href="#i-check"/></svg></button>' +
+          '<span class="t" title="' + esc(i[0]) + '">' + esc(i[0]) + '</span><span class="d num">' + i[1] + '</span></li>').join('') + '</ul>' +
+        '<dl class="weights">' + c.weights.map(w => '<dt>' + esc(w[0]) + '</dt><dd class="num">' + w[1] + '</dd>').join('') + '</dl>' +
+        '<div class="course-foot">' + c.links.map(l => '<a href="#">' + l + '</a>').join('') +
+        '<details class="fold"><summary>Times and policies</summary><p>' + esc(c.more) + '</p></details></div>' +
+        '</article>';
+    }).join('');
+  }
+  // The same items as one list: everything not done, across all courses, soonest first.
+  const months = { Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+  const dayOf = d => { const [m, n] = d.split(' '); return new Date(2026, months[m], +n); };
+  const today = new Date(2026, 10, 3);
+  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function drawTasks() {
+    const open = [];
+    courses.forEach((c, ci) => c.items.forEach((i, n) => { if (!i[2]) open.push({ c, ci, n, i, at: dayOf(i[1]) }); }));
+    open.sort((a, b) => a.at - b.at);
+    $('#due-list').innerHTML = open.slice(0, 10).map(o => {
+      const days = Math.round((o.at - today) / 864e5);
+      const rel = days < 0 ? 'overdue' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : days < 14 ? 'in ' + days + ' days' : 'in ' + Math.round(days / 7) + ' weeks';
+      return '<li class="' + o.c.cls + (days <= 3 ? ' is-soon' : '') + '"><button class="tick" type="button" data-c="' + o.ci + '" data-n="' + o.n + '" aria-label="Mark as done: ' + esc(o.i[0]) + '"><svg class="i"><use href="#i-check"/></svg></button>' +
+        '<span class="t" title="' + esc(o.i[0]) + '"><b>' + o.c.code + '</b>' + esc(o.i[0]) + '</span>' +
+        '<span class="when"><span class="rel">' + rel + '</span><span class="d num">' + weekday[o.at.getDay()] + ', ' + o.i[1] + '</span></span></li>';
+    }).join('') || '<li><span class="none">Nothing left to hand in.</span></li>';
+  }
+  function tick(e) {
+    const t = e.target.closest('.tick');
+    if (!t) return;
+    const open = $$('#courses .fold').map(f => f.open);
+    const item = courses[t.dataset.c].items[t.dataset.n];
+    item[2] = item[2] ? 0 : 1;
+    drawCourses(); drawTasks();
+    $$('#courses .fold').forEach((f, n) => { f.open = open[n]; });
+  }
+  $('#courses').addEventListener('click', tick);
+  $('#due-list').addEventListener('click', tick);
+  drawCourses(); drawTasks();
+
+  // Week or list: the choice is remembered on this device.
+  function showDue(mode) {
+    const list = mode === 'list';
+    $('#due-week').hidden = list; $('#due-list').hidden = !list;
+    $('#due-title').textContent = list ? 'Next up' : 'This week';
+    $$('[data-due]').forEach(b => { const on = b.dataset.due === mode; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on); });
+    try { localStorage.setItem('due-view', mode); } catch (err) {}
+  }
+  $$('[data-due]').forEach(b => b.addEventListener('click', () => showDue(b.dataset.due)));
+  let saved = 'week';
+  try { saved = localStorage.getItem('due-view') || 'week'; } catch (err) {}
+  showDue(saved);
+  // the file list sits open beside the digest on a wide screen and folds away above it on a narrow one
+  const wide = window.matchMedia('(min-width:1181px)');
+  const syncFiles = () => { $('.files').open = wide.matches; };
+  wide.addEventListener('change', syncFiles);
+  syncFiles();
+
+  function closeSide() { side.classList.remove('is-open'); scrim.hidden = true; }
+  function closeSource() { source.hidden = true; }
+  function closeMenus(except) { $$('details.menu[open]').forEach(d => { if (d !== except) d.open = false; }); }
+  function route() {
+    const want = location.hash.slice(1);
+    const id = ids.includes(want) ? want : 'dashboard';
+    $$('.view').forEach(v => { v.hidden = v.id !== 'view-' + id; });
+    $$('[data-view]').forEach(a => {
+      const on = a.dataset.view === id;
+      a.classList.toggle('is-current', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    closeSide(); closeSource(); closePalette(); closeMenus();
+    main.scrollTop = 0;
+  }
+  window.addEventListener('hashchange', route);
+
+  document.addEventListener('click', e => {
+    if (e.target.closest('a[href="#"]')) e.preventDefault();
+    closeMenus(e.target.closest('details.menu'));
+    if (e.target.closest('.side-toggle')) {
+      if (narrow()) { side.classList.add('is-open'); scrim.hidden = false; }
+      else app.classList.toggle('is-collapsed');
+    }
+    const src = e.target.closest('[data-source]');
+    if (src) {
+      e.preventDefault();
+      const label = src.textContent.trim();
+      $('#source-file').textContent = (label.includes(',') ? label.split(',')[0] : '05 - Graphs') + '.pdf';
+      $('#source-page').textContent = 'page ' + src.dataset.source + ' of 61';
+      const t = $('.deck-title', src);
+      $('#source-title').textContent = t ? t.textContent : 'Slide ' + src.dataset.source;
+      source.hidden = false;
+    }
+  });
+  scrim.addEventListener('click', closeSide);
+  $('#source-close').addEventListener('click', closeSource);
+
+  $('#theme').addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  // read mode first; editing is a toggle
+  $('#edit-btn').addEventListener('click', e => {
+    const on = $('#view-note').classList.toggle('is-editing');
+    e.currentTarget.textContent = on ? 'Done' : 'Edit';
+    e.currentTarget.classList.toggle('btn-primary', on);
+  });
+
+  $('#copy-resume').addEventListener('click', e => {
+    const label = $('span', e.currentTarget), was = label.textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText('Resume the session "CS451 questions".').catch(() => {});
+    label.textContent = 'Copied';
+    setTimeout(() => { label.textContent = was; }, 1500);
+  });
+
+  $('#key-form').addEventListener('submit', e => { e.preventDefault(); $('#key-once').hidden = false; });
+
+  // search
+  const items = [
+    ['05 - Graphs', 'CS451, rewritten notes', '#note'],
+    ['CS451 questions', 'Session', '#session'],
+    ['CS451', 'Folder', '#folder'],
+    ['Dashboard', '', '#dashboard'],
+    ['session-recap', 'Skill', '#skills'],
+    ['API keys', 'Settings', '#settings']
+  ];
+  const input = $('#palette-input'), list = $('#palette-list');
+  function drawList() {
+    const term = input.value.trim().toLowerCase();
+    list.innerHTML = items.filter(i => (i[0] + ' ' + i[1]).toLowerCase().includes(term))
+      .map(i => '<li><a href="' + i[2] + '">' + i[0] + '<span>' + i[1] + '</span></a></li>').join('') ||
+      '<li><a href="#">No matches<span>Try a file name or a phrase</span></a></li>';
+  }
+  function openPalette() { palette.hidden = false; input.value = ''; drawList(); input.focus(); }
+  function closePalette() { palette.hidden = true; }
+  $('#open-palette').addEventListener('click', openPalette);
+  input.addEventListener('input', drawList);
+  palette.addEventListener('click', e => { if (e.target === palette || e.target.closest('a')) closePalette(); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { const a = $('a', list); if (a) { location.hash = a.getAttribute('href'); closePalette(); } }
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+    if (e.key === 'Escape') { closePalette(); closeSource(); closeSide(); closeMenus(); }
+  });
+
+  route();
+})();
+</script>
+</body>
+</html>

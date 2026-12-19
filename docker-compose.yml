@@ -1,0 +1,29 @@
+# Example deployment. A reverse proxy in front provides TLS.
+# The app speaks plain HTTP on port 8080.
+services:
+  academia:
+    # docker compose pull gets the published image. --build builds it here.
+    image: ghcr.io/m4tth3/myacademia:latest
+    build: .
+    restart: unless-stopped
+    # ACADEMIA_USERNAME and ACADEMIA_PASSWORD. Copy .env.example to .env.
+    env_file: .env
+    # Trust X-Forwarded-For from Docker's networks, where a reverse proxy on
+    # this host appears. Without it every client shares one address, and a
+    # stranger's wrong sign-ins lock you out. Narrow it to your proxy if known.
+    command: ["-trusted-proxies", "172.16.0.0/12"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    ports:
+      # Only the reverse proxy on this host should reach the app.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # vault/ (your files) and state/ (SQLite). Back this up.
+      # A bind mount such as ./data:/data also works if that directory is
+      # owned by uid 10001, the user the container runs as.
+      - academia-data:/data
+
+volumes:
+  academia-data:

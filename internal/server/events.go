@@ -1,0 +1,154 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"myacademia/internal/vault"
+)
+
+// GET /api/events streams every change made through the vault. There is no
+// replay, so a client that reconnects reloads what it shows.
+
+const (
+	maxEventStreams   = 64
+	eventBuffer       = 256 // events a stream may fall behind before it is dropped
+	eventHeartbeat    = 25 * time.Second
+	eventWriteTimeout = 30 * time.Second // ends a stream whose client stopped reading
+)
+
+// changeEvent is one change as sent to clients.
+type changeEvent struct {
+	Op     vault.Op `json:"op"`
+	Path   string   `json:"path"`
+	To     string   `json:"to,omitempty"`
+	Folder bool     `json:"folder"`
+	Hash   string   `json:"hash,omitempty"`
+	Actor  string   `json:"actor"`
+}
+
+// eventHub fans vault changes out to the open streams.
+type eventHub struct {
+	mu     sync.Mutex
+	subs   map[chan []byte]struct{}
+	closed bool
+}
+
+func newEventHub() *eventHub {
+	return &eventHub{subs: map[chan []byte]struct{}{}}
+}
+
+// publish is a vault observer. It runs under the vault lock, so it never
+// blocks: a stream whose buffer is full is dropped.
+func (h *eventHub) publish(_ context.Context, c vault.Change) {
+	data, err := json.Marshal(changeEvent{Op: c.Op, Path: c.Path, To: c.To, Folder: c.Folder, Hash: c.Hash, Actor: c.Actor})
+	if err != nil {
+		return
+	}
+	msg := fmt.Appendf(nil, "event: change\ndata: %s\n\n", data)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subs {
+		select {
+		case ch <- msg:
+		default:
+			delete(h.subs, ch)
+			close(ch)
+		}
+	}
+}
+
+// subscribe returns a channel of encoded events, or false when the hub is
+// closed or full. The channel is closed when the stream is dropped.
+func (h *eventHub) subscribe() (chan []byte, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || len(h.subs) >= maxEventStreams {
+		return nil, false
+	}
+	ch := make(chan []byte, eventBuffer)
+	h.subs[ch] = struct{}{}
+	return ch, true
+}
+
+func (h *eventHub) unsubscribe(ch chan []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.subs[ch]; ok {
+		delete(h.subs, ch)
+		close(ch)
+	}
+}
+
+// close ends every stream and refuses new ones, so shutdown need not wait for them.
+func (h *eventHub) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	for ch := range h.subs {
+		close(ch)
+	}
+	clear(h.subs)
+}
+
+// events streams vault changes until the client leaves, falls too far
+// behind, or the server shuts down.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	ch, ok := s.hub.subscribe()
+	if !ok {
+		w.Header().Set("Retry-After", "10")
+		writeError(w, http.StatusServiceUnavailable, "too many open event streams")
+		return
+	}
+	defer s.hub.unsubscribe(ch)
+
+	rc := http.NewResponseController(w)
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream; charset=utf-8")
+	h.Set("X-Accel-Buffering", "no") // nginx: do not buffer the stream
+	w.WriteHeader(http.StatusOK)
+	// retry sets how long a browser waits before reconnecting.
+	if !writeEvent(w, rc, []byte("retry: 3000\n: connected\n\n")) {
+		return
+	}
+
+	beat := time.NewTicker(eventHeartbeat)
+	defer beat.Stop()
+	var n uint64 // ids count events on this connection only
+	var buf []byte
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case msg, open := <-ch:
+			if !open {
+				return
+			}
+			n++
+			buf = fmt.Appendf(buf[:0], "id: %d\n%s", n, msg)
+			if !writeEvent(w, rc, buf) {
+				return
+			}
+		case <-beat.C:
+			if !writeEvent(w, rc, []byte(": ping\n\n")) {
+				return
+			}
+		}
+	}
+}
+
+func writeEvent(w http.ResponseWriter, rc *http.ResponseController, b []byte) bool {
+	rc.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
+	if _, err := w.Write(b); err != nil {
+		return false
+	}
+	return rc.Flush() == nil
+}
+
+// EndStreams closes every open event stream. Register it with
+// http.Server.RegisterOnShutdown so a shutdown does not wait for them.
+func (s *Server) EndStreams() { s.hub.close() }

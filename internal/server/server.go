@@ -1,0 +1,215 @@
+// Package server is the HTTP side of MyAcademia: the JSON API under /api/,
+// sign-in, and the prebuilt frontend.
+//
+// Every route is listed once in the routes table with its access level.
+package server
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"myacademia/internal/auth"
+	"myacademia/internal/history"
+	"myacademia/internal/index"
+	"myacademia/internal/lease"
+	"myacademia/internal/vault"
+)
+
+// Options configures a Server. PlainHTTP and TrustedProxies are optional.
+type Options struct {
+	Logger      *slog.Logger
+	Username    string
+	Credentials auth.Credentials
+	Sessions    *auth.Sessions
+	Keys        *auth.Keys
+	Limiter     *auth.SignInLimiter
+	FrontendDir string
+
+	Vault   *vault.Vault
+	Index   *index.Index
+	History *history.History
+	Leases  *lease.Store
+	TempDir string // private scratch space (state/tmp) for old versions being served
+
+	// PlainHTTP is for local development without TLS. The session cookie
+	// loses Secure and its __Host- prefix, and HSTS is not sent.
+	PlainHTTP bool
+
+	// TrustedProxies are reverse proxies whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
+}
+
+// Server serves the API and the frontend. It is an http.Handler.
+type Server struct {
+	log            *slog.Logger
+	username       string
+	creds          auth.Credentials
+	sessions       *auth.Sessions
+	keys           *auth.Keys
+	limiter        *auth.SignInLimiter
+	frontend       *os.Root
+	plainHTTP      bool
+	trustedProxies []netip.Prefix
+	cookieName     string
+	handler        http.Handler
+
+	vault   *vault.Vault
+	index   *index.Index
+	history *history.History
+	leases  *lease.Store
+	tempDir string
+	hub     *eventHub
+
+	untrustedXFF sync.Once
+}
+
+// New builds a Server. The frontend directory must exist and hold index.html.
+func New(o Options) (*Server, error) {
+	if o.Logger == nil || o.Sessions == nil || o.Keys == nil || o.Limiter == nil ||
+		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.TempDir == "" {
+		return nil, errors.New("server: missing a required option")
+	}
+	if o.Username == "" {
+		return nil, errors.New("server: empty username")
+	}
+	root, err := os.OpenRoot(o.FrontendDir)
+	if err != nil {
+		return nil, fmt.Errorf("frontend directory: %w", err)
+	}
+	if st, err := root.Stat("index.html"); err != nil || !st.Mode().IsRegular() {
+		root.Close()
+		return nil, fmt.Errorf("frontend directory %s has no index.html", filepath.Clean(o.FrontendDir))
+	}
+
+	s := &Server{
+		log:            o.Logger,
+		username:       o.Username,
+		creds:          o.Credentials,
+		sessions:       o.Sessions,
+		keys:           o.Keys,
+		limiter:        o.Limiter,
+		frontend:       root,
+		plainHTTP:      o.PlainHTTP,
+		trustedProxies: o.TrustedProxies,
+		cookieName:     "__Host-academia_session",
+		vault:          o.Vault,
+		index:          o.Index,
+		history:        o.History,
+		leases:         o.Leases,
+		tempDir:        o.TempDir,
+		hub:            newEventHub(),
+	}
+	o.Vault.Observe(s.hub.publish)
+	if o.PlainHTTP {
+		// Browsers reject __Host- cookies without Secure.
+		s.cookieName = "academia_session"
+	}
+
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		mux.Handle(rt.pattern, s.guard(rt))
+	}
+
+	// Refuses cross-site browser requests on top of the CSRF token. Agents
+	// send neither Sec-Fetch-Site nor Origin and pass.
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusForbidden, "cross-origin request refused")
+	}))
+
+	s.handler = s.logRequests(s.securityHeaders(cop.Handler(mux)))
+	return s, nil
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// Close ends the event streams and releases the frontend directory.
+func (s *Server) Close() error {
+	s.hub.close()
+	return s.frontend.Close()
+}
+
+// access is what a route requires of the caller.
+type access int
+
+const (
+	public      access = iota
+	signedIn           // a browser session or an API key
+	sessionOnly        // a browser session, API keys get 403
+)
+
+type route struct {
+	pattern string
+	access  access
+	handle  func(*Server, http.ResponseWriter, *http.Request)
+}
+
+// routes is every endpoint the server has. For signedIn and sessionOnly
+// routes, guard also refuses read-only keys and missing CSRF tokens on
+// state-changing methods.
+var routes = []route{
+	{"GET /api/health", public, (*Server).health},
+	{"POST /api/auth/signin", public, (*Server).signIn},
+	{"POST /api/auth/signout", sessionOnly, (*Server).signOut},
+	{"GET /api/auth/me", signedIn, (*Server).me},
+	{"GET /api/keys", sessionOnly, (*Server).listKeys},
+	{"POST /api/keys", sessionOnly, (*Server).createKey},
+	{"DELETE /api/keys/{id}", sessionOnly, (*Server).revokeKey},
+
+	// Vault files. {path...} is a vault path, checked by vault.Clean and
+	// resolved through an os.Root. Every read is a GET, so read-only keys
+	// can read everything and change nothing.
+	{"GET /api/files/{path...}", signedIn, (*Server).getFile},
+	{"PUT /api/files/{path...}", signedIn, (*Server).putFile},
+	{"DELETE /api/files/{path...}", signedIn, (*Server).deleteFile},
+	{"POST /api/folders/{path...}", signedIn, (*Server).createFolder},
+	{"POST /api/move", signedIn, (*Server).move},
+	{"GET /api/tree", signedIn, (*Server).tree},
+	{"GET /api/raw/{path...}", signedIn, (*Server).raw},
+	{"GET /api/download/{path...}", signedIn, (*Server).download},
+	{"GET /api/backup", signedIn, (*Server).backup},
+	{"POST /api/upload/{path...}", signedIn, (*Server).upload},
+	{"PUT /api/leases/{path...}", signedIn, (*Server).acquireLease},
+	{"DELETE /api/leases/{path...}", signedIn, (*Server).releaseLease},
+
+	// Index.
+	{"GET /api/search", signedIn, (*Server).search},
+	{"GET /api/links/{path...}", signedIn, (*Server).links},
+	{"POST /api/index/rebuild", signedIn, (*Server).rebuildIndex},
+
+	// History.
+	{"GET /api/history/{path...}", signedIn, (*Server).fileHistory},
+	{"GET /api/versions/{id}/{path...}", signedIn, (*Server).oldVersion},
+	{"GET /api/diff/{path...}", signedIn, (*Server).diff},
+	{"POST /api/restore/{path...}", signedIn, (*Server).restore},
+	{"POST /api/checkpoint", signedIn, (*Server).checkpoint},
+
+	{"GET /api/events", signedIn, (*Server).events},
+
+	{"/api/", public, (*Server).apiNotFound},
+	{"/", public, (*Server).static},
+}
+
+// Routes returns every route pattern, for tests that must cover them all.
+func Routes() []string {
+	out := make([]string, len(routes))
+	for i, rt := range routes {
+		out[i] = rt.pattern
+	}
+	return out
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiNotFound(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotFound, "no such endpoint")
+}

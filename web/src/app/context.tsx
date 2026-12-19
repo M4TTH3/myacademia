@@ -1,0 +1,33 @@
+import { createContext, useContext } from "react";
+import type { Entry } from "../lib/api.ts";
+import type { LinkIndex } from "../lib/links.ts";
+
+export interface SourceRef {
+  path: string;
+  page: number;
+}
+
+export interface AppState {
+  username: string;
+  tree: Entry[]; // without hidden paths
+  treeLoaded: boolean;
+  folders: Set<string>;
+  links: LinkIndex;
+  /** The course colour class (c1 to c6) for a path inside a course folder, or "". */
+  courseClass: (path: string) => string;
+  openSource: (ref: SourceRef) => void;
+  openPalette: () => void;
+  toggleSidebar: () => void;
+  signOut: () => void;
+}
+
+export const AppContext = createContext<AppState | null>(null);
+
+export function useApp(): AppState {
+  const a = useContext(AppContext);
+  if (!a) throw new Error("useApp outside the app");
+  return a;
+}
+
+/** The element pages scroll in, the sheet or the source panel, for lazy drawing. */
+export const ScrollRoot = createContext<HTMLElement | null>(null);

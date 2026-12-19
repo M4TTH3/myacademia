@@ -1,0 +1,172 @@
+// PDF pages drawn only near the screen, their bitmaps dropped again far from it.
+
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { ScrollRoot } from "../app/context.tsx";
+import { drawPage, openPdf, pageRatio } from "../lib/pdf.ts";
+
+/** The deck at path. A new version reopens it. */
+export function usePdf(path: string, version = 0) {
+  const [state, setState] = useState<{ doc: PDFDocumentProxy | null; error: string }>({ doc: null, error: "" });
+  useEffect(() => {
+    let live = true;
+    setState({ doc: null, error: "" });
+    const deck = openPdf(path);
+    deck.doc.then(
+      (doc) => live && setState({ doc, error: "" }),
+      () => live && setState({ doc: null, error: "This PDF could not be opened." }),
+    );
+    return () => {
+      live = false;
+      deck.close();
+    };
+  }, [path, version]);
+  return state;
+}
+
+interface PageProps {
+  doc: PDFDocumentProxy | null;
+  n: number;
+  ratio?: number; // a guess until the page's own size is known
+  error?: string;
+  label?: string;
+}
+
+/** One page on a white sheet, sized before it is drawn so nothing jumps. */
+export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label }: PageProps) {
+  const root = useContext(ScrollRoot);
+  const frame = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [ratio, setRatio] = useState(guess);
+  const [near, setNear] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    if (!doc) return;
+    if (n < 1 || n > doc.numPages) {
+      setProblem(`There is no page ${n}: this PDF has ${doc.numPages} page${doc.numPages === 1 ? "" : "s"}.`);
+      return;
+    }
+    setProblem("");
+    let live = true;
+    pageRatio(doc, n).then((r) => live && setRatio(r), () => {});
+    return () => {
+      live = false;
+    };
+  }, [doc, n]);
+
+  // Near means within a screen of the visible part of the scroll container.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { root, rootMargin: "100% 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!doc || !c || problem) return;
+    if (!near) {
+      // Free the bitmap. The frame keeps its size.
+      c.width = 0;
+      c.height = 0;
+      return;
+    }
+    let task: RenderTask | null = null;
+    let live = true;
+    drawPage(doc, n, c, frame.current?.clientWidth ?? 600, (t) => { task = t; }).catch((e) => {
+      if (live && e?.name !== "RenderingCancelledException") setProblem("This page could not be drawn.");
+    });
+    return () => {
+      live = false;
+      task?.cancel();
+    };
+  }, [doc, n, near, problem]);
+
+  const note = error || problem;
+  return (
+    <div className="slide-frame" ref={frame} style={{ aspectRatio: String(ratio) }} aria-label={label} role={label ? "img" : undefined}>
+      <canvas ref={canvas} />
+      {note && <span className="pdf-note">{note}</span>}
+    </div>
+  );
+}
+
+export interface PdfPagesHandle {
+  goTo: (page: number, smooth?: boolean) => void;
+}
+
+/** Every page of a deck, one under another, opening at page. */
+export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: number; page: number; onPage?: (n: number, total: number) => void }>(
+  function PdfPages({ path, version, page, onPage }, ref) {
+    const { doc, error } = usePdf(path, version);
+    const root = useContext(ScrollRoot);
+    const list = useRef<HTMLDivElement>(null);
+    const [ratio, setRatio] = useState(16 / 9);
+    const [ready, setReady] = useState(false);
+
+    const goTo = (n: number, smooth = false) => {
+      const el = list.current?.children[n - 1] as HTMLElement | undefined;
+      el?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+    };
+    useImperativeHandle(ref, () => ({ goTo }));
+
+    useEffect(() => {
+      setReady(false);
+      if (!doc) return;
+      let live = true;
+      pageRatio(doc, 1).then((r) => {
+        if (!live) return;
+        setRatio(r);
+        setReady(true);
+      }, () => live && setReady(true));
+      return () => {
+        live = false;
+      };
+    }, [doc]);
+
+    // Open at the page asked for once the placeholders have their size.
+    useEffect(() => {
+      if (ready) requestAnimationFrame(() => goTo(page));
+    }, [ready, page]);
+
+    // The page being read is the one filling most of the view, the first one on a tie.
+    useEffect(() => {
+      const box = list.current;
+      if (!doc || !ready || !box || !onPage) return;
+      let frame = 0;
+      const measure = () => {
+        frame = 0;
+        const view = root ? root.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+        let best = -1;
+        let most = 0;
+        [...box.children].forEach((k, i) => {
+          const r = k.getBoundingClientRect();
+          const h = Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top);
+          if (h > most + 1) [best, most] = [i, h];
+        });
+        if (best >= 0) onPage(best + 1, doc.numPages);
+      };
+      const onScroll = () => {
+        if (!frame) frame = requestAnimationFrame(measure);
+      };
+      (root ?? window).addEventListener("scroll", onScroll, { passive: true });
+      onPage(page, doc.numPages);
+      return () => {
+        cancelAnimationFrame(frame);
+        (root ?? window).removeEventListener("scroll", onScroll);
+      };
+    }, [doc, ready, root]);
+
+    if (error) return <div className="pdf-pages"><PdfPage doc={null} n={1} error={error} /></div>;
+    if (!doc || !ready) return <div className="loading">Opening the PDF…</div>;
+    return (
+      <div className="pdf-pages" ref={list}>
+        {Array.from({ length: doc.numPages }, (_, i) => (
+          <PdfPage key={i} doc={doc} n={i + 1} ratio={ratio} label={`Page ${i + 1}`} />
+        ))}
+      </div>
+    );
+  },
+);

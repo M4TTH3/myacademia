@@ -1,0 +1,18 @@
+# The build needs only go.mod, go.sum, cmd/, internal/ and web/.
+.git
+.jj
+.env
+.env.*
+data/
+bin/
+dist/
+web/dist/
+design/
+node_modules/
+web/node_modules/
+*.db
+*.db-wal
+*.db-shm
+/academia
+*.test
+*.out
