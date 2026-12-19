@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"myacademia/internal/lease"
 	"myacademia/internal/schedule"
 	"myacademia/internal/server"
+	"myacademia/internal/sessions"
 	"myacademia/internal/skills"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
@@ -74,7 +76,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 
 	maxUpload := cfg.MaxUploadMB << 20
 	leases := lease.New(data.DB, lease.DefaultTTL)
-	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: maxUpload, Leases: leases})
+	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: maxUpload, Leases: leases, Protected: skills.Protected()})
 	if err != nil {
 		return err
 	}
@@ -86,6 +88,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	idx := index.New(data.DB, v, log)
 	hist := history.New(repo, data.DB, v, log)
 	sched := schedule.NewStore(data.DB, v, idx, log)
+	learning := sessions.NewStore(data.DB, v, log)
+	hist.NameSessions(learning.OpenFor)
 	// Changes update the index and are journalled for the next commit message.
 	// The schedule reads the index, so it comes after it.
 	v.Observe(idx.Apply)
@@ -101,15 +105,27 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err := sched.Reconcile(ctx); err != nil {
 		return fmt.Errorf("read the schedules: %w", err)
 	}
-	// A vault without a Skills folder gets the starter skills, in a commit of their own.
-	if seeded, err := skills.Seed(ctx, v, "server"); err != nil {
+	// A vault without a Skills folder gets the starter skills, and every
+	// start puts back a missing built-in skill, each in a commit of its own.
+	seeded, err := skills.Seed(ctx, v, "server")
+	if err != nil {
 		return fmt.Errorf("create the starter skills: %w", err)
-	} else if seeded {
-		id, err := hist.Commit(ctx, "Starter skills")
-		if err != nil {
-			return fmt.Errorf("commit the starter skills: %w", err)
+	}
+	builtIn, err := skills.EnsureBuiltIn(ctx, v, "server")
+	if err != nil {
+		// A vault the server cannot write the skill into still opens.
+		log.Error("create the built-in skills", "err", err.Error())
+	}
+	if seeded || len(builtIn) > 0 {
+		title := "Starter skills"
+		if !seeded {
+			title = "Built-in skills: " + strings.Join(builtIn, ", ")
 		}
-		log.Info("starter skills created", "folder", skills.Dir, "commit", id)
+		id, err := hist.Commit(ctx, title)
+		if err != nil {
+			return fmt.Errorf("commit the skills: %w", err)
+		}
+		log.Info("skills created", "folder", skills.Dir, "starter", seeded, "built_in", strings.Join(builtIn, ","), "commit", id)
 	}
 
 	creds := auth.NewCredentials(cfg.Username, cfg.Password.Reveal())
@@ -126,6 +142,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		History:        hist,
 		Leases:         leases,
 		Schedule:       sched,
+		Learning:       learning,
 		TempDir:        data.Temp,
 		PlainHTTP:      cfg.PlainHTTP,
 		TrustedProxies: cfg.TrustedProxies,

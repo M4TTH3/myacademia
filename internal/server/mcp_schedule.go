@@ -197,24 +197,34 @@ func (s *Server) staleNote(ctx context.Context) string {
 		". Load the schedule-and-calendar skill and offer the user a sync."
 }
 
-// staleMiddleware adds staleNote to the instructions a client gets when it connects.
-func (s *Server) staleMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+// connectMiddleware adds to the instructions a client gets when it
+// connects: the sync targets that are behind, and the session open for its key.
+func (s *Server) connectMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		res, err := next(ctx, method, req)
 		if err != nil {
 			return res, err
 		}
+		note := func() string {
+			n := s.staleNote(ctx)
+			if extra := req.GetExtra(); extra != nil {
+				if p, ok := principalFromToken(extra.TokenInfo); ok && !p.ReadOnly {
+					n += s.sessionNote(ctx, p.Actor())
+				}
+			}
+			return n
+		}
 		switch r := res.(type) {
 		case *mcp.InitializeResult:
-			if note := s.staleNote(ctx); note != "" {
+			if n := note(); n != "" {
 				c := *r
-				c.Instructions += note
+				c.Instructions += n
 				return &c, nil
 			}
 		case *mcp.DiscoverResult:
-			if note := s.staleNote(ctx); note != "" {
+			if n := note(); n != "" {
 				c := *r
-				c.Instructions += note
+				c.Instructions += n
 				return &c, nil
 			}
 		}

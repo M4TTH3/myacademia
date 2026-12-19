@@ -1,9 +1,16 @@
 package skills
 
 import (
+	"context"
+	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"myacademia/internal/vault"
 )
 
 func TestParseFrontmatter(t *testing.T) {
@@ -52,5 +59,65 @@ func TestStarterSkills(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBuiltInSkill(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "vault")
+	os.Mkdir(dir, 0o700)
+	v, err := vault.Open(vault.Options{Dir: dir, MaxFileSize: 1 << 20, Protected: Protected()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	const p = "Skills/session-recap/SKILL.md"
+	if !slices.Equal(Protected(), []string{p}) || !IsBuiltIn("session-recap") || IsBuiltIn("how-i-learn") || IsBuiltIn("../x") {
+		t.Fatalf("built-in set: %v", Protected())
+	}
+
+	// Created when missing, even with no starter skills, and loadable.
+	wrote, err := EnsureBuiltIn(ctx, v, "server")
+	if err != nil || !slices.Equal(wrote, []string{"session-recap"}) {
+		t.Fatalf("ensure: %v %v", wrote, err)
+	}
+	sk, err := Get(v, "session-recap")
+	if err != nil || !sk.Served() || !sk.BuiltIn {
+		t.Fatalf("skill: %+v %v", sk, err)
+	}
+
+	// An edit is kept at the next start.
+	f, _ := v.Read(p)
+	f.Close()
+	w, err := v.Write(ctx, "web", p, strings.NewReader("---\nname: session-recap\ndescription: Mine.\n---\n# Mine\n"), f.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wrote, _ := EnsureBuiltIn(ctx, v, "server"); len(wrote) != 0 {
+		t.Fatalf("an edited skill was replaced: %v", wrote)
+	}
+
+	// Emptied on disk, it comes back.
+	os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), []byte("\n"), 0o644)
+	if wrote, err := EnsureBuiltIn(ctx, v, "server"); err != nil || len(wrote) != 1 {
+		t.Fatalf("blank: %v %v", wrote, err)
+	}
+
+	// Reset puts the default back over an edit.
+	def, _ := Default("session-recap")
+	f, _ = v.Read(p)
+	f.Close()
+	if _, err := v.Write(ctx, "web", p, strings.NewReader("# Edited\n"), f.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if w, err = Reset(ctx, v, "web", "session-recap"); err != nil || w.Hash != vault.HashBytes(def) {
+		t.Fatalf("reset: %+v %v", w, err)
+	}
+	if _, err := Reset(ctx, v, "web", "how-i-learn"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("reset of an ordinary skill: %v", err)
+	}
+	s := Skill{Name: "session-recap", Text: string(def)}
+	if problem := check(&s); problem != "" {
+		t.Fatal(problem)
 	}
 }

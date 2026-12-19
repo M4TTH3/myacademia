@@ -127,8 +127,12 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
     }, [doc]);
 
     // Open at the page asked for once the placeholders have their size.
+    // Opening at page 1 needs no scroll, which keeps what is above the deck in view.
+    const opened = useRef(false);
     useEffect(() => {
-      if (ready) requestAnimationFrame(() => goTo(page));
+      if (!ready) return;
+      if (opened.current || page > 1) requestAnimationFrame(() => goTo(page));
+      opened.current = true;
     }, [ready, page]);
 
     // The page being read is the one filling most of the view, the first one on a tie.

@@ -197,7 +197,7 @@ function ConnectClaude({ created }: { created: () => void }) {
         For a read-only connection, create a read-only key below and use it the same way.</p>
       {!secure && (
         <div className="notice is-strong" role="status">
-          <span>This page is not on https. Claude desktop chat calls the server from Anthropic's cloud, so open MyAcademia at its public https address before you connect it.</span>
+          <span>This page is not on https. Claude desktop chat calls the server from Anthropic's cloud, so open myacademia at its public https address before you connect it.</span>
         </div>
       )}
       {problem && <div className="notice is-strong" role="alert"><span>{problem}</span></div>}
@@ -214,7 +214,7 @@ function ConnectClaude({ created }: { created: () => void }) {
             <strong>Claude desktop chat</strong>
             <ol>
               <li>In Claude, open Settings, then Connectors, and choose Add custom connector.</li>
-              <li>Name it MyAcademia and enter this URL.</li>
+              <li>Name it myacademia and enter this URL.</li>
               <li>For authentication choose API key, and paste the key.</li>
             </ol>
             <code>{url}</code>
@@ -222,7 +222,7 @@ function ConnectClaude({ created }: { created: () => void }) {
           </div>
           <div className="once">
             <strong>Claude Code tab or terminal</strong>
-            <p>Run this once. It adds MyAcademia for every project.</p>
+            <p>Run this once. It adds myacademia for every project.</p>
             <code>{command}</code>
             <div className="row">{copyButton("command", "Copy command", command)}</div>
           </div>

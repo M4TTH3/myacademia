@@ -5,12 +5,15 @@ import { useApp } from "../app/context.tsx";
 import { displayName, fileUrl } from "../lib/paths.ts";
 import { Icon } from "./Icon.tsx";
 
-export function Bar({ path, here, children }: { path?: string; here?: string; children?: ReactNode }) {
+/** trail replaces the folders of path, for pages that are not files. */
+export function Bar({ path, here, trail, children }: {
+  path?: string; here?: string; trail?: { label: string; href: string }[]; children?: ReactNode;
+}) {
   const { toggleSidebar, courseClass } = useApp();
   const segs = path ? path.split("/") : [];
-  const crumbs = segs.slice(0, -1).map((label, i) => ({ label, href: fileUrl(segs.slice(0, i + 1).join("/")) }));
-  // On a phone only one folder fits: the course, or else the nearest folder.
-  const keep = crumbs.length > 1 && courseClass(path ?? "") ? 1 : crumbs.length - 1;
+  const crumbs = trail ?? segs.slice(0, -1).map((label, i) => ({ label, href: fileUrl(segs.slice(0, i + 1).join("/")) }));
+  // On a phone only one folder fits: the course, or else the nearest folder. A trail shows none there.
+  const keep = trail ? -1 : crumbs.length > 1 && courseClass(path ?? "") ? 1 : crumbs.length - 1;
   return (
     <header className="bar">
       <button className="btn icon-btn side-toggle" type="button" aria-label="Show or hide the sidebar" onClick={toggleSidebar}>

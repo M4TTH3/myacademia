@@ -109,6 +109,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		s.vaultError(w, r, "write file", err)
 		return
 	}
+	s.touchedWrite(r.Context(), actor(r), out)
 	status := http.StatusOK
 	if out.Created {
 		status = http.StatusCreated
@@ -160,6 +161,7 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 		s.vaultError(w, r, "move", err)
 		return
 	}
+	s.moved(r.Context(), actor(r), req.From, e)
 	writeJSON(w, http.StatusOK, e)
 }
 

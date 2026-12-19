@@ -100,11 +100,14 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		s.vaultError(w, r, "commit upload", err)
 		return
 	}
+	for _, wr := range written {
+		s.touchedWrite(r.Context(), actor(r), wr)
+	}
 	writeJSON(w, http.StatusOK, map[string][]vault.Written{"files": written})
 }
 
 // uploadRefused lists the refused files of an upload that wrote nothing.
-// The status is that of the first refusal, 409 or 423.
+// The status is that of the first refusal: 409, 423, or 403 for a protected file.
 func (s *Server) uploadRefused(w http.ResponseWriter, r *http.Request, staged []*vault.Staged, be *vault.BatchError) {
 	out := problem{Error: "some files were refused; nothing was written", Code: "upload_refused"}
 	status := 0

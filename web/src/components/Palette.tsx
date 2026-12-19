@@ -1,11 +1,12 @@
-// The quick switcher (Ctrl/Cmd-K): file names first, then full-text matches with a snippet.
+// The quick switcher (Ctrl/Cmd-K): sessions and file names first, then full-text matches with a snippet.
 
 import { useEffect, useRef, useState } from "react";
 import { api, type SearchResult } from "../lib/api.ts";
 import { displayName, fileUrl, parentOf } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
+import { sessionUrl, useSessions } from "../lib/sessions.ts";
 
-interface Item { path: string; title: string; snippet?: string; group: "name" | "text" }
+interface Item { path: string; url: string; title: string; snippet?: string; group: "name" | "session" | "text" }
 
 function where(p: string): string {
   return parentOf(p).split("/").filter(Boolean).slice(-2).join(" / ");
@@ -18,6 +19,9 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const seq = useRef(0);
+  const state = useSessions();
+  const sessions = useRef(state);
+  sessions.current = state;
 
   useEffect(() => input.current?.focus(), []);
 
@@ -35,9 +39,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
       ]);
       if (id !== seq.current) return; // a newer query is on its way
       const seen = new Set(names.results.map((r) => r.path));
+      const lower = query.toLowerCase();
+      const found = (sessions.current?.sessions ?? []).filter((s) => s.title.toLowerCase().includes(lower)).slice(0, 4);
       setItems([
-        ...names.results.map((r): Item => ({ path: r.path, title: displayName(r.path), group: "name" })),
-        ...texts.results.filter((r) => !seen.has(r.path)).map((r): Item => ({ path: r.path, title: r.title || displayName(r.path), snippet: r.snippet, group: "text" })),
+        ...found.map((s): Item => ({ path: s.folder, url: sessionUrl(s.id), title: s.title, group: "session" })),
+        ...names.results.map((r): Item => ({ path: r.path, url: fileUrl(r.path), title: displayName(r.path), group: "name" })),
+        ...texts.results.filter((r) => !seen.has(r.path)).map((r): Item => ({ path: r.path, url: fileUrl(r.path), title: r.title || displayName(r.path), snippet: r.snippet, group: "text" })),
       ]);
       setSel(0);
     }, 120);
@@ -50,7 +57,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 
   const open = (it: Item) => {
     onClose();
-    navigate(fileUrl(it.path));
+    navigate(it.url);
   };
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -65,7 +72,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   return (
     <div className="palette" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="palette-box" role="dialog" aria-modal="true" aria-label="Search">
-        <input ref={input} type="text" placeholder="Search notes and files" autoComplete="off" spellCheck={false}
+        <input ref={input} type="text" placeholder="Search notes, files and sessions" autoComplete="off" spellCheck={false}
           value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
           role="combobox" aria-expanded={!!items?.length} aria-controls="palette-list" aria-activedescendant={items?.length ? `pal-${sel}` : undefined} />
         {items !== null && (
@@ -75,7 +82,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
               const heading = it.group === "text" && firstText < 0 && i > 0 ? (firstText = i, <li key="g" className="group" role="presentation">In notes</li>) : null;
               return [heading,
                 <li key={it.group + it.path} role="option" id={`pal-${i}`} aria-selected={i === sel}>
-                  <a href={fileUrl(it.path)} className={(it.group === "text" ? "hit" : "") + (i === sel ? " is-selected" : "")}
+                  <a href={it.url} className={(it.group === "text" ? "hit" : "") + (i === sel ? " is-selected" : "")}
                     onMouseMove={() => setSel(i)}
                     onClick={(e) => { e.preventDefault(); open(it); }}>
                     {it.group === "text" ? (
@@ -85,7 +92,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
                         {it.snippet && <span className="snip">{it.snippet}</span>}
                       </>
                     ) : (
-                      <>{it.title}<span>{where(it.path)}</span></>
+                      <>{it.title}<span>{it.group === "session" ? "Session" : where(it.path)}</span></>
                     )}
                   </a>
                 </li>];

@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"myacademia/internal/sessions"
 	"myacademia/internal/vault"
 )
 
@@ -102,6 +103,7 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 		s.vaultError(w, r, "restore", err)
 		return
 	}
+	s.touched(r.Context(), actor(r), out.Path, sessions.Edited)
 	writeJSON(w, http.StatusOK, map[string]any{"file": out, "restoredFrom": req.Version})
 }
 

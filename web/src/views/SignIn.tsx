@@ -45,7 +45,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (username: string, csrf: st
   return (
     <div className="signin">
       <form className="signin-box" onSubmit={submit}>
-        <div className="brand"><span className="brand-mark" aria-hidden="true">m</span>MyAcademia</div>
+        <div className="brand"><span className="brand-mark" aria-hidden="true">m</span>myacademia</div>
         <h1>Sign in</h1>
         {wait > 0 ? (
           <div className="notice is-strong" role="alert"><span>Too many attempts. Try again in {seconds(wait)}.</span></div>

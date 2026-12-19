@@ -470,6 +470,52 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .course-foot .fold p{margin:.35rem 0 0;color:var(--ink-2);line-height:1.5}
 .course-foot .fold b{color:var(--ink);font-weight:550}
 
+/* prototype: list rows, as in Recent sessions */
+.list a.row{display:flex;align-items:center;gap:.75rem;padding:.7rem .9rem;text-decoration:none;color:var(--ink)}
+.list a.row:hover{background:var(--soft)}
+.row .i{color:var(--ink-3)}
+.row .what{flex:1;min-width:0}
+.row .what b{display:block;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .what span{display:flex;align-items:center;gap:.4rem;font-size:.8125rem;color:var(--ink-2)}
+.row .when{font-size:.8125rem;color:var(--ink-3);white-space:nowrap}
+
+/* prototype: a session, its recap and the files it touched */
+.nav-label a{color:inherit;text-decoration:none}
+.nav-label a:hover{color:var(--ink)}
+.tree .more{color:var(--ink-3)}
+.read-head+.prose>h2:first-child,.read-head+.read-top+.prose>h2:first-child{margin-top:0}
+.session-meta{color:var(--ink-2);margin:-.9rem 0 2rem;font-size:.9375rem;line-height:1.5}
+.session-meta .dot{display:inline-block;margin-right:.45rem;vertical-align:.08em}
+.callout-insight{color:var(--ink-2);font-size:.9375rem;line-height:1.55;padding:.65rem .9rem}
+.callout-insight>.callout-title{display:inline;color:var(--ink)}
+.callout-insight>.callout-title>*{display:inline}
+.callout-insight>.callout-title::after{content:". "}
+.callout-insight>.callout-title+*{display:inline}
+.prose p.src{font-size:.8125rem;color:var(--ink-3);margin:0 0 1.1em}
+.prose p.src a{color:var(--ink-3)}
+.prose p.src a:hover{color:var(--ink)}
+.prose img.is-svg{background:#fff;padding:.5rem;border:1px solid var(--line);border-radius:10px}
+.rail.files{display:block}
+.files summary{font-size:.75rem;font-weight:500;color:var(--ink-3);cursor:pointer}
+.files h3{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:1rem 0 .15rem}
+.aliases{list-style:none;margin:0;padding:0;display:block}
+.rail ul.aliases{display:block}
+.aliases li{display:flex;gap:.5rem;align-items:center;padding:.4rem 0;min-width:0}
+.aliases li+li{border-top:1px solid var(--line)}
+.alias{flex:1;min-width:0;text-decoration:none}
+.alias-name{display:block;font-size:.875rem;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.alias-path{display:block;font-size:.75rem;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alias:hover .alias-name{text-decoration:underline}
+.aliases .is-gone .alias-name{color:var(--ink-3)}
+.aliases .is-gone .alias:hover .alias-name{text-decoration:none}
+.chip{font-size:.6875rem;color:var(--ink-2);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.05rem .45rem}
+.alias-edit{width:1.6rem;height:1.6rem;padding:0;justify-content:center;border-color:transparent;background:transparent;color:var(--ink-3);opacity:0}
+.aliases li:hover .alias-edit,.alias-edit:focus-visible{opacity:1}
+.alias-edit:hover{color:var(--ink);background:var(--hover)}
+.lease .btn{height:1.5rem;padding:0 .5rem;font-size:.8125rem}
+.used-in{font-size:.8125rem;color:var(--ink-2);margin:0 0 1rem}
+@media (hover:none){.alias-edit{opacity:1}}
+
 @container (max-width:46rem){
   .tasks .when{flex-direction:column;align-items:flex-end;gap:0}
   .tasks .d{min-width:0}
@@ -484,6 +530,9 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 @media (max-width:1180px){
   .read{grid-template-columns:minmax(0,42rem)}
   .read>.rail{display:none}
+  .read>.read-head{order:-2}
+  .read>.read-top{order:-1}
+  .read>.rail.files{display:block;position:static;grid-column:1;grid-row:auto;order:-1;border:1px solid var(--line);border-radius:12px;padding:.7rem 1rem;margin-bottom:2rem}
 }
 @media (max-width:860px){
   body{background:var(--paper)}

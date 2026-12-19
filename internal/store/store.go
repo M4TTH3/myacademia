@@ -200,6 +200,14 @@ var migrations = []string{
 		event  TEXT NOT NULL,
 		PRIMARY KEY (target, item)
 	) STRICT;`,
+
+	// 4: which learning session is open for each caller ("web" or
+	// "key:<name>"). The sessions themselves are files in the vault.
+	`CREATE TABLE session_bindings (
+		actor   TEXT    PRIMARY KEY,
+		session TEXT    NOT NULL, -- the session's folder name under Sessions/
+		used_at INTEGER NOT NULL  -- Unix milliseconds, for the idle timeout
+	) STRICT;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

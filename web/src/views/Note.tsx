@@ -11,6 +11,7 @@ import { takeEditRequest } from "../lib/actions.ts";
 import { api, ApiError, actorName, diskFull, upload, why, type Backlink, type FileData } from "../lib/api.ts";
 import { useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
+import { sessionUrl, useTouching } from "../lib/sessions.ts";
 import { baseName, fileUrl, joinPath, kindOf, parentOf, slugify } from "../lib/paths.ts";
 import type { TaskInfo } from "../markdown/obsidian.ts";
 import { parse } from "../markdown/parse.ts";
@@ -63,6 +64,10 @@ function ReadNote({ file, hash, reload, edit, refused }: {
   const text = file.text ?? "";
   const parsed = useMemo(() => parse(text), [text]);
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
+  // Sessions that used this note, and notes that link here. A session's recap linking here is the same session.
+  const sessions = useTouching(path);
+  const recaps = new Set(sessions.map((x) => x.recap));
+  const mentions = backlinks.filter((b) => !recaps.has(b.path));
 
   const loadBacklinks = useCallback(() => {
     api.links(path).then((r) => setBacklinks(r.backlinks ?? []), () => setBacklinks([]));
@@ -122,7 +127,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
           <article className="prose">
             <Markdown tokens={parsed.tokens} opts={opts} />
           </article>
-          {(outline.length > 0 || backlinks.length > 0) && (
+          {(outline.length > 0 || mentions.length > 0 || sessions.length > 0) && (
             <aside className="rail" aria-label="About this note">
               {outline.length > 0 && (
                 <div>
@@ -130,10 +135,13 @@ function ReadNote({ file, hash, reload, edit, refused }: {
                   <ul>{outline.map((h) => <li key={h.id} className={"lvl-" + h.level}><a href={"#" + h.id}>{h.text}</a></li>)}</ul>
                 </div>
               )}
-              {backlinks.length > 0 && (
+              {(mentions.length > 0 || sessions.length > 0) && (
                 <div>
                   <h2>Mentioned in</h2>
-                  <ul>{backlinks.map((b) => <li key={b.path}><a href={fileUrl(b.path)}>{b.title}</a></li>)}</ul>
+                  <ul>
+                    {sessions.map((x) => <li key={"s:" + x.id}><a href={sessionUrl(x.id)} title="A session that used this note">{x.title}</a></li>)}
+                    {mentions.map((b) => <li key={b.path}><a href={fileUrl(b.path)}>{b.title}</a></li>)}
+                  </ul>
                 </div>
               )}
             </aside>

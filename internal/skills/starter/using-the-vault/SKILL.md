@@ -12,6 +12,7 @@ The vault is plain markdown and course files in folders, with history. Paths are
 - One folder per course in each term, such as `Fall 2026/CS451/`, holding `Lectures.md`, `Q&A.md`, a prep hub, `Rewritten notes/` (one note per deck) and `Slides/` (the PDFs).
 - `Fall 2026/Schedule.md`: the term's deadlines. See the schedule-and-calendar skill.
 - `Skills/`: these skills, one folder each with a `SKILL.md`. The user edits them in the app.
+- `Sessions/`: learning sessions, one folder each with a `session.yaml` the server keeps, a `Recap.md` and the session's diagrams and working files. See the session-recap skill. Never write `session.yaml` yourself: use the session tools.
 - `.trash/`: deleted items. Never write there.
 
 Look before you create: `list_folder` and `search` with kind `name` show where a note belongs. Follow the names already in use.
@@ -25,6 +26,7 @@ Look before you create: `list_folder` and `search` with kind `name` show where a
 - `delete` moves a file or folder to the trash. `move` renames or moves. Writes create missing folders.
 - `file_history` lists a file's saved versions, and `read_file` with `version` reads one. After a large change, `checkpoint` saves a named point in history.
 - Binary files (PDFs, images, zips) don't fit through these tools. See the vault-over-http skill.
+- While a learning session is open for your key (`open_session`, `resume_session`), every file you read or change is recorded in it. `list_sessions` shows them.
 
 ## Markdown
 

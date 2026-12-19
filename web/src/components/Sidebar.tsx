@@ -1,9 +1,10 @@
-// Sessions join the sidebar in milestone 6.
+// The sidebar: dashboard, the file tree, the latest sessions nested under their parents, then skills and settings.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useApp } from "../app/context.tsx";
 import type { Entry } from "../lib/api.ts";
 import { ext, fileUrl, kindOf, parentOf, stem } from "../lib/paths.ts";
+import { nest, sessionUrl, useSessions, type SessionNode } from "../lib/sessions.ts";
 import { toggleTheme } from "../lib/theme.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -14,7 +15,7 @@ export function Sidebar({ open, current, file }: { open: boolean; current: strin
   const { openPalette } = useApp();
   return (
     <aside className={open ? "side is-open" : "side"} aria-label="Main">
-      <a className="brand" href="/"><span className="brand-mark">m</span>MyAcademia</a>
+      <a className="brand" href="/"><span className="brand-mark">m</span>myacademia</a>
       <button className="search-btn" type="button" onClick={openPalette}>
         <Icon name="search" />Search <kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
@@ -27,6 +28,7 @@ export function Sidebar({ open, current, file }: { open: boolean; current: strin
         <a className={"nav-item trash-link" + (current === "/trash" ? " is-current" : "")} href="/trash">
           <Icon name="trash" />Trash
         </a>
+        <SessionTree current={current} />
       </nav>
       <div className="side-foot">
         <a className={"nav-item" + (current.startsWith("/skills") ? " is-current" : "")} href="/skills"
@@ -44,6 +46,37 @@ export function Sidebar({ open, current, file }: { open: boolean; current: strin
         </div>
       </div>
     </aside>
+  );
+}
+
+const SHOWN = 8;
+
+function SessionTree({ current }: { current: string }) {
+  const state = useSessions();
+  const roots = useMemo(() => nest(state?.sessions ?? []), [state]);
+  if (roots.length === 0) return null;
+  const render = (ns: SessionNode[]): ReactNode => ns.map((n) => {
+    const href = sessionUrl(n.session.id);
+    const here = current === href;
+    return (
+      <li key={n.session.id}>
+        <a href={href} className={here ? "is-current" : undefined} aria-current={here ? "page" : undefined} title={n.session.title}>
+          <span>{n.session.title}</span>
+        </a>
+        {n.children.length > 0 && <ul>{render(n.children)}</ul>}
+      </li>
+    );
+  });
+  return (
+    <>
+      <div className="nav-label">
+        <a href="/sessions" aria-current={current === "/sessions" ? "page" : undefined}>Sessions</a>
+      </div>
+      <ul className="tree">
+        {render(roots.slice(0, SHOWN))}
+        {roots.length > SHOWN && <li><a href="/sessions" className="more">All sessions</a></li>}
+      </ul>
+    </>
   );
 }
 

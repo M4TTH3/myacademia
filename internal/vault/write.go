@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -232,6 +234,9 @@ func (v *Vault) checkPut(ctx context.Context, actor string, p Put) (string, erro
 	if err := v.checkLeases(ctx, actor, p.Staged.Path); err != nil {
 		return "", err
 	}
+	if slices.Contains(v.protected, p.Staged.Path) && v.blank(p.Staged) {
+		return "", ErrProtected
+	}
 	if v.throughLink(p.Staged.Path) {
 		return "", ErrNotFolder
 	}
@@ -336,6 +341,9 @@ func (v *Vault) Move(ctx context.Context, actor, from, to, baseHash string) (Ent
 	if from == "" || to == "" || from == TrashDir || to == TrashDir || Within(to, from) {
 		return Entry{}, ErrBadPath
 	}
+	if v.holdsProtected(from) {
+		return Entry{}, ErrProtected
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
@@ -375,6 +383,9 @@ func (v *Vault) Delete(ctx context.Context, actor, p, baseHash string) (string, 
 	}
 	if p == "" {
 		return "", ErrForbidden
+	}
+	if v.holdsProtected(p) {
+		return "", ErrProtected
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -464,6 +475,23 @@ func (v *Vault) checkBase(p, baseHash string) error {
 		return &ConflictError{Current: h, Reason: "changed"}
 	}
 	return nil
+}
+
+// holdsProtected reports whether p is a protected file or a folder holding one.
+func (v *Vault) holdsProtected(p string) bool {
+	return slices.ContainsFunc(v.protected, func(q string) bool { return Within(q, p) })
+}
+
+// blank reports whether staged content is empty or only white space.
+func (v *Vault) blank(s *Staged) bool {
+	if s.Size == 0 {
+		return true
+	}
+	if s.Size > 4096 {
+		return false
+	}
+	b, err := v.root.ReadFile(s.tmp)
+	return err == nil && len(bytes.TrimSpace(b)) == 0
 }
 
 func (v *Vault) checkLeases(ctx context.Context, actor string, paths ...string) error {

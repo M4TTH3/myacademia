@@ -19,6 +19,8 @@ import (
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
 	"myacademia/internal/schedule"
+	"myacademia/internal/sessions"
+	"myacademia/internal/skills"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
 )
@@ -63,7 +65,7 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 	logs := &bytes.Buffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))
 	leases := lease.New(data.DB, lease.DefaultTTL)
-	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: testMaxUpload, Leases: leases})
+	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: testMaxUpload, Leases: leases, Protected: skills.Protected()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +97,7 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 		History:     hist,
 		Leases:      leases,
 		Schedule:    sched,
+		Learning:    sessions.NewStore(data.DB, v, log),
 		TempDir:     data.Temp,
 	}
 	for _, m := range mutate {

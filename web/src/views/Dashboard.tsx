@@ -1,4 +1,5 @@
-// The prototype's dashboard: what is due this week or next, and each course from the term's Schedule.md.
+// The prototype's dashboard: what is due this week or next, each course from the term's Schedule.md,
+// and the latest learning sessions.
 
 import { Fragment, useEffect, useMemo, useReducer, useState } from "react";
 import { useApp } from "../app/context.tsx";
@@ -9,7 +10,8 @@ import { why, type Course, type ScheduleFile, type ScheduleItem } from "../lib/a
 import { clock, currentSchedules, dateOf, daysBetween, relDue, summary, weekOf, ymd } from "../lib/due.ts";
 import { fileUrl } from "../lib/paths.ts";
 import { tick, useSchedule, useScheduleFailed } from "../lib/schedule.ts";
-import { shortDate } from "../lib/time.ts";
+import { sessionSummary, sessionUrl, useSessions } from "../lib/sessions.ts";
+import { relative, shortDate } from "../lib/time.ts";
 import { Markdown } from "../markdown/render.tsx";
 import { parse } from "../markdown/parse.ts";
 
@@ -94,7 +96,6 @@ export function Dashboard() {
               items={items.filter((i) => i.path === f.path && i.course === c.code)} />
           )))}
         </div>
-        {/* Recent sessions join the dashboard here in milestone 6. */}
       </>
     );
   }
@@ -106,7 +107,36 @@ export function Dashboard() {
         <h1 className="page-title">{longDate.format(new Date())}</h1>
         {sched && sched.schedules.length > 0 && <p className="page-sub">{summary(items, today)}</p>}
         {body}
+        <RecentSessions />
       </div>
+    </>
+  );
+}
+
+function RecentSessions() {
+  const { codeClass } = useApp();
+  const list = useSessions()?.sessions.slice(0, 5) ?? [];
+  if (list.length === 0) return null;
+  return (
+    <>
+      <h2 className="sec">Recent sessions</h2>
+      <ul className="list">
+        {list.map((s) => (
+          <li key={s.id}>
+            <a className="row" href={sessionUrl(s.id)}>
+              <Icon name="chat" />
+              <span className="what">
+                <b>{s.title}</b>
+                <span className={s.course ? codeClass(s.course) : undefined}>
+                  {s.course && <span className="dot" />}
+                  {s.course ? `${s.course}, ${sessionSummary(s).toLowerCase()}` : sessionSummary(s)}
+                </span>
+              </span>
+              <span className="when">{relative(s.lastActive)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

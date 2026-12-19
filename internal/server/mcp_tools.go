@@ -15,6 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"myacademia/internal/sessions"
 	"myacademia/internal/skills"
 	"myacademia/internal/vault"
 )
@@ -246,7 +247,7 @@ type readMeta struct {
 
 var imageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
-func (s *Server) toolRead(ctx context.Context, _ *mcp.CallToolRequest, in readIn) (*mcp.CallToolResult, any, error) {
+func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in readIn) (*mcp.CallToolResult, any, error) {
 	p, err := vault.Clean(in.Path)
 	if err != nil || p == "" {
 		return nil, nil, s.toolError("read_file", vault.ErrBadPath)
@@ -287,6 +288,9 @@ func (s *Server) toolRead(ctx context.Context, _ *mcp.CallToolRequest, in readIn
 		meta.Size = e.Size
 	}
 
+	if actor, err := writer(req); err == nil {
+		s.touched(ctx, actor, p, sessions.Read)
+	}
 	switch {
 	case data != nil && kind.IsText() && utf8.Valid(data):
 		text, first, last, total, err := page(string(data), in.Offset, in.Limit)
@@ -487,6 +491,7 @@ func (s *Server) toolWrite(ctx context.Context, req *mcp.CallToolRequest, in wri
 	if err != nil {
 		return nil, nil, s.toolError("write_file", err)
 	}
+	s.touchedWrite(ctx, actor, w)
 	return jsonResult(map[string]any{"path": w.Path, "hash": w.Hash, "size": w.Size, "created": w.Created}), nil, nil
 }
 
@@ -540,6 +545,7 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 	if err != nil {
 		return nil, nil, s.toolError("edit_file", err)
 	}
+	s.touchedWrite(ctx, actor, w)
 	return jsonResult(map[string]any{"path": w.Path, "hash": w.Hash, "size": w.Size, "replaced": n}), nil, nil
 }
 
@@ -552,6 +558,7 @@ func (s *Server) toolMove(ctx context.Context, req *mcp.CallToolRequest, in move
 	if err != nil {
 		return nil, nil, s.toolError("move", err)
 	}
+	s.moved(ctx, actor, in.From, e)
 	return jsonResult(map[string]any{"from": in.From, "to": e.Path, "type": e.Type}), nil, nil
 }
 
@@ -622,6 +629,8 @@ func (s *Server) toolError(tool string, err error) error {
 		msg = fmt.Sprintf("busy: the file is being edited by %s until %s. Wait and try again, or ask the user", who, p.ExpiresAt.UTC().Format(time.RFC3339))
 	case "disk_full":
 		s.log.Error("mcp tool failed", "route", "/mcp", "tool", tool, "err", err.Error())
+	case "protected":
+		msg += ". It can be edited, or reset to its default in the web app"
 	}
 	return errors.New(msg)
 }

@@ -89,7 +89,7 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
     case "paragraph_open": {
       const inline = n.children.find((c) => !isNode(c) && c.type === "inline") as Token | undefined;
       const content = inline ? inlines(inline.children ?? [], o) : null;
-      const cls = taskText ? "task-text" : undefined;
+      const cls = taskText ? "task-text" : attr(t, "class") || undefined;
       if (t.hidden) return <span key={key} className={cls}>{content}</span>;
       // A paragraph holding a slide, a note or a web page cannot be a <p>.
       return hasBlockEmbed(inline, o)
@@ -284,7 +284,7 @@ function Embed({ link, o, resolved }: { link: WikiLink; o: RenderOptions; resolv
     case "image":
     case "svg":
       // SVG in an <img> never runs scripts, and the raw route sandboxes it too.
-      return <img src={rawUrl(path)} alt={alt} width={width} height={height} loading="lazy" />;
+      return <img className={kindOf(path) === "svg" ? "is-svg" : undefined} src={rawUrl(path)} alt={alt} width={width} height={height} loading="lazy" />;
     case "pdf":
       return <SlideEmbed path={path} page={pageOf(link.fragment)} width={width} o={o} />;
     case "markdown":

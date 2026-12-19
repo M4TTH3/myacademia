@@ -7,9 +7,10 @@ materials, a reader that works on a phone, and a door for Claude. See
 Built so far: the server with sign-in and API keys, the vault API (files,
 revisions, leases, uploads, zips, search, links, jj history), the web app
 (reader, editor, viewers, search, history, skills, settings, live refresh),
-the Claude door (MCP tools and served skills at `/mcp`), and the schedule
+the Claude door (MCP tools and served skills at `/mcp`), the schedule
 (each term's `Schedule.md` read into deadlines, the dashboard, and calendar
-sync through Claude).
+sync through Claude), and learning sessions (a recap of each learning
+thread with Claude, and the files it used).
 
 ## Run locally
 
@@ -67,7 +68,7 @@ and choose Create a key for Claude. It shows the key once, with each setup
 filled in:
 
 - **Claude desktop chat.** Settings, Connectors, Add custom connector. Name
-  it MyAcademia, enter the URL `https://<your server>/mcp`, choose API key
+  it myacademia, enter the URL `https://<your server>/mcp`, choose API key
   authentication and paste the key. Connectors call the server from
   Anthropic's cloud, so it must be public over HTTPS on port 443.
 - **Claude Code tab or terminal.** Run once:
@@ -91,7 +92,9 @@ a folder in the vault's `Skills/` with a `SKILL.md`, served to Claude
 through MCP and listed in the web app's Skills page, where you can read,
 edit and create them. Clients that do not load served skills can call the
 `get_skill` tool instead. On first start the server writes the starter
-skills, in their own history commit:
+skills, in their own history commit. `session-recap` is built in: the
+server writes it back whenever it is missing, and it can be edited but not
+deleted or emptied. Its page has Reset to default.
 
 | Skill | |
 |---|---|
@@ -100,6 +103,7 @@ skills, in their own history commit:
 | `slide-notes` | rewrite a lecture deck into a study note with each slide embedded |
 | `schedule-and-calendar` | read and update `Schedule.md`, sync your calendar |
 | `vault-over-http` | uploads, downloads and bulk work with curl |
+| `session-recap` | built in: learning sessions and how to keep their recap |
 
 ## Schedule
 
@@ -122,6 +126,31 @@ belongs to each deadline. When the calendar is behind, Claude is told so
 when it connects. The `schedule-and-calendar` skill teaches the routine, and
 the API is in [docs/api.md](docs/api.md#schedule).
 
+## Sessions
+
+When a conversation with Claude turns into a run of questions to learn
+something, ask it to open a session (or resume one by name, such as
+"Resume the session CS451 questions"). Claude keeps a short recap as you
+go: each point is your question, the answer in a line or two, the diagram
+or worked example that made it clear, what made it click, and a link to
+the slide or page. Answers are written in the open. It is a memory aid,
+not a quiz.
+
+Each session is a folder in `Sessions/`: `session.yaml`, which the server
+keeps, `Recap.md`, and any diagrams or working files Claude saved there.
+While a session is open for Claude's key, every file it reads or changes
+through the tools is recorded in it. The session can show those files under
+other names and folders (aliases, such as `Decks/Graphs deck`), but the
+real files never move.
+
+In the app, sessions are in the sidebar, nested under their parent session,
+most recent first, and the latest are on the dashboard. A session's page
+shows the recap and its files, and has Copy resume prompt for a new
+conversation. A note shows the sessions that used it under Mentioned in.
+To record your own edits in the web app in a session, choose Record my
+edits here in its menu. The details are in
+[docs/api.md](docs/api.md#sessions).
+
 ## Use an API key
 
 Create a key in Settings, then:
@@ -141,7 +170,8 @@ data/
     .jj/        the vault's history
     .trash/     deleted items at their old paths
   state/        private to the server (0700, files 0600)
-    academia.db sessions, API-key hashes, leases, the change journal, the index
+    academia.db sign-in sessions, API-key hashes, leases, which learning
+                session each key has open, the change journal, the index
     tmp/        short-lived files, emptied at startup
 ```
 

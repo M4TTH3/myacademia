@@ -76,6 +76,7 @@ var exercises = []struct {
 	{"schedule and calendar feed", exerciseSchedule},
 	{"live event stream", exerciseEvents},
 	{"MCP endpoint and served skills", exerciseMCP},
+	{"learning sessions and the built-in skill", exerciseSessions},
 	{"failed sign-ins up to the rate limit", exerciseFailedSignIns},
 }
 

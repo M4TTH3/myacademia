@@ -19,6 +19,11 @@ I'm a computer science student. I often learn a course from its slides alone, th
 - LaTeX in chat: never inline `$...$`. Every expression goes in its own `$$...$$` block, one per line. A lone variable in a sentence is a plain letter ("the matrix A"). No `\begin{aligned}`.
 - Cite sources in chat as plain text ("05 - Graphs.pdf, slide 9"), not as `[[wikilinks]]`.
 
+## Sessions
+
+- When I start firing questions to understand something, open a learning session for it, or resume the one it belongs to (the session-recap skill). Keep its recap as we go, so I can skim it later instead of scrolling back.
+- In the recap, answers stay short and in the open. Keep the diagram or worked example that made it click.
+
 ## Notes in the vault
 
 - Notes are read in this app, where `[[wikilinks]]`, slide embeds and inline `$...$` render. Use inline LaTeX for variables in running text and `$$...$$` only for a standalone equation.

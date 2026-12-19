@@ -78,7 +78,7 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 	if readOnly {
 		instructions += mcpReadOnlyNote
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "myacademia", Title: "MyAcademia", Version: "1.0.0"}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "myacademia", Title: "myacademia", Version: "1.0.0"}, &mcp.ServerOptions{
 		Instructions: instructions,
 		Capabilities: caps,
 		Logger:       slog.New(slog.DiscardHandler),
@@ -87,8 +87,9 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 	})
 	s.addTools(srv, readOnly)
 	s.addScheduleTools(srv, readOnly)
+	s.addSessionTools(srv, readOnly)
 	if !readOnly {
-		srv.AddReceivingMiddleware(s.staleMiddleware)
+		srv.AddReceivingMiddleware(s.connectMiddleware)
 	}
 
 	// Skill files are read as resources under skill://<name>/<path>.
@@ -178,7 +179,7 @@ func mimeOf(p string) string {
 
 // mcpInstructions is sent to every client at connect time. Clients cut it at
 // 4,096 characters, and a test keeps it well under.
-const mcpInstructions = `MyAcademia is the user's study vault: markdown notes and course files (slides, images) in folders, with history. Paths are relative to the vault root, like "Fall 2026/CS451/Q&A.md".
+const mcpInstructions = `myacademia is the user's study vault: markdown notes and course files (slides, images) in folders, with history. Paths are relative to the vault root, like "Fall 2026/CS451/Q&A.md".
 
 Skills: at the start of a conversation that uses the vault, load the skills how-i-learn (the user's standing preferences) and using-the-vault. If your client did not load this server's skills, call get_skill to list them and get_skill with a name to read one.
 
@@ -188,8 +189,10 @@ Changing: write_file and edit_file need the baseHash from your last read of that
 
 Schedule: each term has a Schedule.md of deadlines under a heading per course. query_schedule lists them by due date, course or status. add_schedule_item and update_schedule_item change one line in place, with the schedule's hash from query_schedule as baseHash. Calendar sync goes through your own calendar tools: load the schedule-and-calendar skill first.
 
+Sessions: when the conversation turns into a run of questions to learn something, or the user asks for a session, load the session-recap skill, then open_session, or resume_session by name. While a session is open for your key, the files you read and change are recorded in it. Keep its recap note as you go, and call close_session when the user is done.
+
 Notes are Obsidian-flavoured markdown: [[wikilinks]] by file name, ![[deck.pdf#page=7]] embeds a slide, callouts, task lines with dates, inline $...$ and display $$...$$ LaTeX.`
 
 const mcpReadOnlyNote = `
 
-This API key is read-only: you can read and search the vault but not change it.`
+This API key is read-only: you can read and search the vault and its sessions but not change them.`

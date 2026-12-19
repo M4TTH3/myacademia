@@ -19,6 +19,7 @@ import (
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
 	"myacademia/internal/schedule"
+	"myacademia/internal/sessions"
 	"myacademia/internal/vault"
 )
 
@@ -37,7 +38,8 @@ type Options struct {
 	History  *history.History
 	Leases   *lease.Store
 	Schedule *schedule.Store
-	TempDir  string // private scratch space (state/tmp) for old versions being served
+	Learning *sessions.Store // learning sessions, not sign-in sessions
+	TempDir  string          // private scratch space (state/tmp) for old versions being served
 
 	// PlainHTTP is for local development without TLS. The session cookie
 	// loses Secure and its __Host- prefix, and HSTS is not sent.
@@ -66,6 +68,7 @@ type Server struct {
 	history  *history.History
 	leases   *lease.Store
 	schedule *schedule.Store
+	learning *sessions.Store
 	tempDir  string
 	hub      *eventHub
 	mcp      http.Handler
@@ -76,7 +79,7 @@ type Server struct {
 // New builds a Server. The frontend directory must exist and hold index.html.
 func New(o Options) (*Server, error) {
 	if o.Logger == nil || o.Sessions == nil || o.Keys == nil || o.Limiter == nil ||
-		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.Schedule == nil || o.TempDir == "" {
+		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.Schedule == nil || o.Learning == nil || o.TempDir == "" {
 		return nil, errors.New("server: missing a required option")
 	}
 	if o.Username == "" {
@@ -107,6 +110,7 @@ func New(o Options) (*Server, error) {
 		history:        o.History,
 		leases:         o.Leases,
 		schedule:       o.Schedule,
+		learning:       o.Learning,
 		tempDir:        o.TempDir,
 		hub:            newEventHub(),
 	}
@@ -208,9 +212,17 @@ var routes = []route{
 	{"GET /api/schedule/changes", signedIn, (*Server).scheduleChanges},
 	{"POST /api/schedule/sync", signedIn, (*Server).scheduleSync},
 
+	// Learning sessions: folders under Sessions/ with what they touched and
+	// a recap. "current" is the session the caller's changes are recorded in.
+	{"GET /api/sessions", signedIn, (*Server).listSessions},
+	{"POST /api/sessions/current", signedIn, (*Server).attachSession},
+	{"GET /api/sessions/{id}", signedIn, (*Server).getSession},
+	{"POST /api/sessions/{id}/aliases", signedIn, (*Server).setAliases},
+
 	// Skills and Claude's MCP door. Every MCP call is a POST, so read-only
 	// keys reach /mcp and get a server with only the read tools.
 	{"GET /api/skills", signedIn, (*Server).listSkills},
+	{"POST /api/skills/{name}/reset", signedIn, (*Server).resetSkill},
 	{"/mcp", keyOnly, (*Server).serveMCP},
 
 	{"/api/", public, (*Server).apiNotFound},

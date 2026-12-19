@@ -18,6 +18,7 @@ import { FileRoute } from "../views/FileRoute.tsx";
 import { HistoryView } from "../views/History.tsx";
 import { NotFound } from "../views/NotFound.tsx";
 import { SettingsView } from "../views/Settings.tsx";
+import { SessionsView, SessionView } from "../views/Session.tsx";
 import { SkillsView } from "../views/Skills.tsx";
 import { TrashView } from "../views/Trash.tsx";
 import { AppContext, ScrollRoot, type AppState, type SourceRef } from "./context.tsx";
@@ -41,7 +42,6 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const [source, setSource] = useState<SourceRef | null>(null);
   const [palette, setPalette] = useState(false);
   const [main, setMain] = useState<HTMLElement | null>(null);
-  const appRef = useRef<HTMLDivElement>(null);
 
   const reloadTree = useCallback(() => {
     api.tree().then((t) => {
@@ -62,7 +62,8 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
     pending.current = setTimeout(reloadTree, 250);
   });
 
-  useEffect(() => (appRef.current ? interceptLinks(appRef.current) : undefined), []);
+  // On the body, so React's own click handlers, which run at #root, can cancel a link first.
+  useEffect(() => interceptLinks(document.body), []);
 
   const visible = useMemo(() => tree.filter((e) => !isHidden(e.path)), [tree]);
   const links = useMemo(() => new LinkIndex(visible.filter((e) => e.type === "file").map((e) => e.path)), [visible]);
@@ -95,6 +96,11 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
     const segs = p.split("/");
     return segs.length >= 2 ? courses.get(segs[0] + "/" + segs[1]) ?? "" : "";
   }, [courses]);
+  const codeClass = useCallback((code: string) => {
+    const c = code.toLowerCase();
+    for (const [k, v] of courses) if (k.toLowerCase().endsWith("/" + c)) return v;
+    return "";
+  }, [courses]);
 
   const toggleSidebar = useCallback(() => {
     if (narrow()) {
@@ -118,8 +124,8 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const openPalette = useCallback(() => setPalette(true), []);
 
   const state: AppState = useMemo(() => ({
-    username, tree: visible, treeLoaded, folders, links, courseClass, openSource: setSource, openPalette, toggleSidebar, signOut,
-  }), [username, visible, treeLoaded, folders, links, courseClass, openPalette, toggleSidebar, signOut]);
+    username, tree: visible, treeLoaded, folders, links, courseClass, codeClass, openSource: setSource, openPalette, toggleSidebar, signOut,
+  }), [username, visible, treeLoaded, folders, links, courseClass, codeClass, openPalette, toggleSidebar, signOut]);
 
   // A new page starts at the top, with the phone's sidebar and the source panel closed.
   useEffect(() => {
@@ -151,6 +157,8 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   else if (p === "/files") view = <Redirect to="/files/" />;
   else if (file !== null) view = <FileRoute key={p} path={file} hash={loc.hash} />;
   else if (p.startsWith("/history/")) view = <HistoryView key={p} path={decodePath(p.slice(9))} />;
+  else if (p === "/sessions") view = <SessionsView />;
+  else if (/^\/sessions\/[^/]+$/.test(p)) view = <SessionView key={p} id={decodePath(p.slice(10))} />;
   else if (p === "/trash") view = <TrashView />;
   else if (p === "/settings") view = <SettingsView />;
   else if (p === "/skills" || /^\/skills\/[^/]+$/.test(p)) view = <SkillsView name={decodePath(p.slice(8))} />;
@@ -158,7 +166,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
 
   return (
     <AppContext.Provider value={state}>
-      <div ref={appRef} className={collapsed ? "app is-collapsed" : "app"}>
+      <div className={collapsed ? "app is-collapsed" : "app"}>
         <Sidebar open={sideOpen} current={p} file={file} />
         {sideOpen && <div className="scrim" onClick={() => setSideOpen(false)} />}
         <main className="main" ref={setMain}>

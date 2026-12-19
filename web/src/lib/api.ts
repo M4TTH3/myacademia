@@ -47,6 +47,8 @@ export interface Skill {
   path: string;
   /** Why Claude does not load it, when it does not. */
   problem?: string;
+  /** Built in: it can be edited or reset, never deleted or saved empty. */
+  builtIn?: boolean;
 }
 
 export interface SearchResult {
@@ -102,6 +104,39 @@ export interface ScheduleItem {
 export interface Schedule {
   schedules: ScheduleFile[];
   items: ScheduleItem[];
+}
+
+export interface Session {
+  /** The folder name under Sessions/. */
+  id: string;
+  title: string;
+  course: string;
+  /** The parent session's id, or "". */
+  parent: string;
+  status: "open" | "closed";
+  started: string;
+  lastActive: string;
+  /** Entries kept in the recap. */
+  points: number;
+  fileCount: number;
+  folder: string;
+  recap: string;
+  /** Why session.yaml could not be read, when it could not. */
+  problem?: string;
+}
+
+export interface SessionFile {
+  path: string;
+  /** A pseudo path such as Decks/Graphs deck, or "". */
+  alias: string;
+  touch: "read" | "moved" | "edited" | "created";
+  at: string;
+  exists: boolean;
+}
+
+export interface SessionDetail extends Session {
+  hash: string;
+  files: SessionFile[];
 }
 
 export class ApiError extends Error {
@@ -193,6 +228,14 @@ export const api = {
   restore: (p: string, version: string, baseHash?: string) =>
     request<{ file: Written; restoredFrom: string }>("POST", file("restore", p), baseHash ? { version, baseHash } : { version }),
   skills: () => request<{ skills: Skill[] }>("GET", "/api/skills"),
+  resetSkill: (name: string) => request<Written>("POST", `/api/skills/${encodeURIComponent(name)}/reset`),
+  sessions: (touching?: string) =>
+    request<{ sessions: Session[]; current: string }>("GET", "/api/sessions" + (touching ? "?file=" + encodeURIComponent(touching) : "")),
+  session: (id: string) => request<SessionDetail>("GET", `/api/sessions/${encodeURIComponent(id)}`),
+  setAliases: (id: string, aliases: { path: string; alias: string }[]) =>
+    request<SessionDetail>("POST", `/api/sessions/${encodeURIComponent(id)}/aliases`, { aliases }),
+  /** Records the web app's edits in a session, or stops when id is "". */
+  attachSession: (id: string) => request<{ current: string }>("POST", "/api/sessions/current", { session: id }),
   schedule: () => request<Schedule>("GET", "/api/schedule"),
   tickItem: (id: string, done: boolean, baseHash: string) =>
     request<{ item: ScheduleItem; file: Written }>("POST", `/api/schedule/items/${id}`, { done, baseHash }),
@@ -247,6 +290,7 @@ export function why(e: unknown): string {
     case "not_found": return "It is no longer there.";
     case "bad_path": return "That name cannot be used. Leave out a leading dot and the characters \\ : * ? \" < > |.";
     case "forbidden": return "That cannot be done to the top folder.";
+    case "protected": return "The session-recap skill is built in. It can be edited or reset, but not deleted, moved or saved empty.";
     case "not_folder": return "A folder on the way is a file.";
     default: return e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
   }

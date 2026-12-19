@@ -46,6 +46,8 @@ var (
 	ErrNotFolder = errors.New("not a folder")
 	ErrTooLarge  = errors.New("file too large")
 	ErrForbidden = errors.New("not allowed")
+	// ErrProtected refuses to delete, move or empty a protected file.
+	ErrProtected = errors.New("protected file")
 )
 
 // Leases refuses changes to files another actor holds an edit lease on.
@@ -64,13 +66,18 @@ type Options struct {
 	Dir         string
 	MaxFileSize int64  // largest file a write or upload may create
 	Leases      Leases // may be nil in tests
+
+	// Protected files cannot be deleted, moved or written empty, nor can a
+	// folder holding one. Writing them otherwise works as for any file.
+	Protected []string
 }
 
 // Vault is an opened vault directory.
 type Vault struct {
-	root    *os.Root
-	maxFile int64
-	leases  Leases
+	root      *os.Root
+	maxFile   int64
+	leases    Leases
+	protected []string
 
 	mu        sync.Mutex // serializes every change
 	observers []Observer
@@ -94,7 +101,7 @@ func Open(o Options) (*Vault, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open vault: %w", err)
 	}
-	v := &Vault{root: root, maxFile: o.MaxFileSize, leases: o.Leases}
+	v := &Vault{root: root, maxFile: o.MaxFileSize, leases: o.Leases, protected: o.Protected}
 	if err := v.removeStaleTemps(); err != nil {
 		root.Close()
 		return nil, err

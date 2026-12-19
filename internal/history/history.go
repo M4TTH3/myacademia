@@ -21,6 +21,14 @@ type History struct {
 	db   *sql.DB
 	v    *vault.Vault
 	log  *slog.Logger
+
+	sessionOf func(ctx context.Context, actor string) string
+}
+
+// NameSessions makes commit messages name the session each change was made
+// in. f runs inside a vault observer, so it must not touch the vault.
+func (h *History) NameSessions(f func(ctx context.Context, actor string) string) {
+	h.sessionOf = f
 }
 
 // New returns the history of v, journalling changes in db.
@@ -33,9 +41,15 @@ func (h *History) Repo() *Repo { return h.repo }
 
 // Record notes a change for the next commit message. It is a vault observer.
 func (h *History) Record(ctx context.Context, c vault.Change) {
+	actor := c.Actor
+	if h.sessionOf != nil {
+		if name := h.sessionOf(ctx, actor); name != "" {
+			actor += " (session " + name + ")"
+		}
+	}
 	_, err := h.db.ExecContext(ctx,
 		`INSERT INTO vault_changes (at, actor, op, path, dest, note) VALUES (?, ?, ?, ?, ?, ?)`,
-		time.Now().UnixMilli(), c.Actor, string(c.Op), c.Path, c.To, c.Note)
+		time.Now().UnixMilli(), actor, string(c.Op), c.Path, c.To, c.Note)
 	if err != nil {
 		h.log.Error("record vault change", "err", err.Error())
 	}
@@ -97,10 +111,10 @@ const outsideActor = "outside the app"
 
 // message builds a commit message:
 //
-//	Sync: web, key:claude
+//	Sync: web, key:claude (session Graph theory)
 //
 //	web: edited Fall 2026/CS451/Q&A.md
-//	key:claude: created Fall 2026/CS451/Rewritten notes/06 - Trees.md
+//	key:claude (session Graph theory): created Fall 2026/CS451/Rewritten notes/06 - Trees.md
 //	outside the app: changed Fall 2026/Schedule.md
 //
 // title, if set, replaces the first line. Repeated changes are listed once.

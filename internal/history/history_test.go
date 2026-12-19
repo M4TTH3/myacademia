@@ -195,6 +195,27 @@ func TestCommitMessagesAndEmptyCommits(t *testing.T) {
 	}
 }
 
+// Changes made in an open session name it.
+func TestCommitMessageNamesSession(t *testing.T) {
+	f := newFixture(t, "")
+	f.hist.NameSessions(func(_ context.Context, actor string) string {
+		if actor == "key:claude" {
+			return "Graph theory"
+		}
+		return ""
+	})
+	f.write(t, "key:claude", "a.md", "one", "")
+	f.write(t, "web", "b.md", "bee", "")
+	id := f.commit(t, "")
+	vs, _ := f.repo.Versions(ctx, "a.md", 10)
+	want := "Sync: key:claude (session Graph theory), web\n\n" +
+		"key:claude (session Graph theory): created a.md\n" +
+		"web: created b.md"
+	if len(vs) != 1 || vs[0].ID != id || vs[0].Message != want {
+		t.Fatalf("message: %+v", vs)
+	}
+}
+
 // jj runs with a fixed author and none of the machine's identity or config.
 func TestFixedIdentity(t *testing.T) {
 	t.Setenv("JJ_USER", "Machine User")

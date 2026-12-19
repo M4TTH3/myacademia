@@ -9,6 +9,7 @@ import { FileMenu } from "../components/Menu.tsx";
 import { PdfPages } from "../components/Pdf.tsx";
 import type { FileData } from "../lib/api.ts";
 import { downloadUrl, ext, kindOf, pageOf, rawUrl } from "../lib/paths.ts";
+import { sessionUrl, useTouching } from "../lib/sessions.ts";
 
 function size(n: number): string {
   if (n < 1024) return `${n} bytes`;
@@ -20,6 +21,7 @@ export function FileViewer({ file, hash }: { file: FileData; hash: string }) {
   const path = file.path;
   const kind = kindOf(path);
   const [at, setAt] = useState<{ n: number; total: number } | null>(null);
+  const sessions = useTouching(path);
   // The hash in the address makes the browser fetch a changed file again.
   const src = `${rawUrl(path)}?v=${file.hash.slice(0, 16)}`;
 
@@ -60,7 +62,16 @@ export function FileViewer({ file, hash }: { file: FileData; hash: string }) {
         <a className="btn icon-btn" href={downloadUrl(path)} download aria-label="Download" title="Download"><Icon name="download" /></a>
         <FileMenu path={path} />
       </Bar>
-      <div className="page">{body}</div>
+      <div className="page">
+        {sessions.length > 0 && (
+          <p className="used-in">
+            Used in {sessions.map((x, i) => (
+              <span key={x.id}>{i > 0 && ", "}<a href={sessionUrl(x.id)}>{x.title}</a></span>
+            ))}
+          </p>
+        )}
+        {body}
+      </div>
     </>
   );
 }

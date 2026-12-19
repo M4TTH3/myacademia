@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"myacademia/internal/schedule"
+	"myacademia/internal/sessions"
 	"myacademia/internal/vault"
 )
 
@@ -200,6 +201,9 @@ func (s *Server) editSchedule(ctx context.Context, actor, p, baseHash string, ed
 		return vault.Written{}, "", err
 	}
 	file, err := s.vault.Write(ctx, actor, p, strings.NewReader(text), hash)
+	if err == nil {
+		s.touched(ctx, actor, file.Path, sessions.Edited)
+	}
 	return file, text, err
 }
 

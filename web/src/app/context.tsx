@@ -15,6 +15,8 @@ export interface AppState {
   links: LinkIndex;
   /** The course colour class (c1 to c6) for a path inside a course folder, or "". */
   courseClass: (path: string) => string;
+  /** The colour class for a course code, such as CS451, or "". */
+  codeClass: (code: string) => string;
   openSource: (ref: SourceRef) => void;
   openPalette: () => void;
   toggleSidebar: () => void;

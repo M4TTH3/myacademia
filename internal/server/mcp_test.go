@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -129,9 +130,16 @@ func TestMCPNeedsAKey(t *testing.T) {
 }
 
 func TestMCPInstructionsFit(t *testing.T) {
-	// Clients cut instructions at 4,096 characters.
+	// Clients cut instructions at 4,096 characters, notes added at connect time included.
 	if n := len(mcpInstructions + mcpReadOnlyNote); n > 3000 {
 		t.Fatalf("instructions are %d bytes", n)
+	}
+	stale := "\n\nCalendar: the schedule has changes these sync targets have not seen: google-calendar (12), another-target (3). Load the schedule-and-calendar skill and offer the user a sync."
+	session := fmt.Sprintf("\n\nSession: %q is open for this key (last active 23 hours ago), so the files you read and change are recorded in it. "+
+		"If this conversation continues it, read its recap (%s) first. If not, call close_session, or open_session for a new one.",
+		strings.Repeat("x", 120), "Sessions/"+strings.Repeat("x", 80)+"/Recap.md")
+	if n := len(mcpInstructions + stale + session); n > 4000 {
+		t.Fatalf("instructions with notes are %d bytes", n)
 	}
 }
 
@@ -141,8 +149,9 @@ func TestMCPFileTools(t *testing.T) {
 	key, _ := ts.createKey(s, "claude", false)
 	cs := connectMCP(t, ts, key)
 
-	want := []string{"add_schedule_item", "checkpoint", "delete", "edit_file", "file_history", "get_links", "get_skill", "list_folder", "move",
-		"query_schedule", "read_file", "record_schedule_sync", "schedule_changes", "search", "update_schedule_item", "write_file"}
+	want := []string{"add_schedule_item", "checkpoint", "close_session", "delete", "edit_file", "file_history", "get_links", "get_skill",
+		"list_folder", "list_sessions", "move", "open_session", "query_schedule", "read_file", "record_schedule_sync", "resume_session",
+		"schedule_changes", "search", "set_aliases", "update_schedule_item", "write_file"}
 	if got := toolNames(t, cs); !slices.Equal(got, want) {
 		t.Fatalf("tools: %v", got)
 	}
@@ -257,7 +266,7 @@ func TestMCPReadOnlyKey(t *testing.T) {
 	key, _ := ts.createKey(s, "reader", true)
 	cs := connectMCP(t, ts, key)
 
-	if got := toolNames(t, cs); !slices.Equal(got, []string{"file_history", "get_links", "get_skill", "list_folder", "query_schedule", "read_file", "schedule_changes", "search"}) {
+	if got := toolNames(t, cs); !slices.Equal(got, []string{"file_history", "get_links", "get_skill", "list_folder", "list_sessions", "query_schedule", "read_file", "schedule_changes", "search"}) {
 		t.Fatalf("read-only tools: %v", got)
 	}
 	if !strings.Contains(cs.InitializeResult().Instructions, "read-only") {

@@ -4,8 +4,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
-import { promptDialog } from "../components/Dialog.tsx";
+import { confirmDialog, promptDialog } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
+import { toast } from "../components/Toasts.tsx";
 import { requestEdit, takeEditRequest } from "../lib/actions.ts";
 import { api, ApiError, actorName, why, type FileData, type Skill } from "../lib/api.ts";
 import { affects, useVaultEvents } from "../lib/events.ts";
@@ -121,7 +122,7 @@ function SkillPage({ name, skills, current, listProblem }: {
                 <li key={s.name}>
                   <a href={skillUrl(s.name)} className={s.name === name ? "is-current" : undefined} aria-current={s.name === name ? "page" : undefined}>
                     <b>{s.name}</b>
-                    <span>{s.problem ? "Not loaded by Claude" : s.description}</span>
+                    <span>{s.problem ? "Not loaded by Claude" : (s.builtIn ? "Built in. " : "") + s.description}</span>
                   </a>
                 </li>
               ))}
@@ -130,6 +131,12 @@ function SkillPage({ name, skills, current, listProblem }: {
               {current?.problem && (
                 <div className="notice is-strong" role="status">
                   <span><b>Claude does not load this skill.</b> {current.problem}</span>
+                </div>
+              )}
+              {current?.builtIn && (
+                <div className="notice">
+                  <span>Built in. You can edit it, but it cannot be deleted or saved empty.</span>
+                  <button className="btn" type="button" onClick={() => reset(name, load)}>Reset to default</button>
                 </div>
               )}
               {refused && <div className="notice is-strong" role="alert"><span>{refused}</span></div>}
@@ -151,6 +158,22 @@ function SkillText({ file }: { file: FileData }) {
     [file.path, app.links, app.openSource],
   );
   return <Markdown tokens={parsed.tokens} opts={opts} />;
+}
+
+async function reset(name: string, after: () => void) {
+  const ok = await confirmDialog({
+    title: `Reset ${name} to its default?`,
+    body: "Its text goes back to what came with myacademia. Your version stays in the skill's history.",
+    action: "Reset",
+  });
+  if (!ok) return;
+  try {
+    await api.resetSkill(name);
+    toast(`Reset ${name}`);
+    after();
+  } catch (e) {
+    toast(why(e));
+  }
 }
 
 async function createSkill() {

@@ -68,6 +68,9 @@ func (s *Server) describeVaultError(err error) (status int, p problem, ok bool) 
 	if status, p, ok := describeScheduleError(err); ok {
 		return status, p, ok
 	}
+	if status, p, ok := describeSessionError(err); ok {
+		return status, p, ok
+	}
 	var conflict *vault.ConflictError
 	var exists *vault.ExistsError
 	var busy *lease.BusyError

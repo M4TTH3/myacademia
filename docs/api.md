@@ -85,16 +85,18 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | 400 | `bad_path` | invalid vault path or file name |
 | 400 | `bad_version` | a version id is not a commit id |
 | 400 | `not_text` | diff of a file that is not text |
-| 400 | `bad_request` | a schedule field, filter or sync target is invalid. The fixed message says which |
+| 400 | `bad_request` | a schedule or session field, filter or sync target is invalid. The fixed message says which |
 | 400 | | invalid JSON or form, missing field (`{"error": …}` only) |
 | 401 | | not signed in, or invalid API key |
 | 403 | | read-only key, key on a session-only route, missing CSRF token, cross-site |
 | 403 | `forbidden` | the operation is not allowed on that path (the vault root) |
-| 404 | `not_found` | no such file, folder, version, schedule item or course |
+| 403 | `protected` | deleting, moving or emptying a built-in skill's `SKILL.md`, or a folder holding it |
+| 404 | `not_found` | no such file, folder, version, schedule item, course, session or built-in skill |
 | 409 | `conflict` | `baseHash` is stale, missing for an existing file, or sent for a file that no longer exists. `currentHash`: the file's hash now (absent if it does not exist) |
 | 409 | `exists` | creating something that already exists. `currentHash` for files |
 | 409 | `is_folder` | a file operation on a folder |
 | 409 | `not_folder` | a folder on the way is a file |
+| 409 | `broken` | a session's `session.yaml` cannot be read, so it cannot be changed until it is fixed |
 | 413 | `too_large` | a file over the upload limit. `maxBytes` |
 | 415 | | wrong `Content-Type` (JSON or multipart expected) |
 | 423 | `busy` | another actor holds an edit lease. `holder`, `expiresAt` |
@@ -152,11 +154,16 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `POST /api/checkpoint` | signed in | commit now with a message |
 | `GET /api/events` | signed in | every vault change, live (server-sent events) |
 | `GET /api/skills` | signed in | the skills in `Skills/` and whether Claude loads each |
+| `POST /api/skills/{name}/reset` | signed in | put a built-in skill back to its default text |
 | `GET /api/schedule` | signed in | the schedules and their items, filtered |
 | `POST /api/schedule/items` | signed in | add a deadline under a course |
 | `POST /api/schedule/items/{id}` | signed in | change or tick off a deadline |
 | `GET /api/schedule/changes` | signed in | what a sync target has not seen yet |
 | `POST /api/schedule/sync` | signed in | record a sync |
+| `GET /api/sessions` | signed in | learning sessions, or the ones that touched a file |
+| `GET /api/sessions/{id}` | signed in | a session and the files it touched |
+| `POST /api/sessions/{id}/aliases` | signed in | name a session's files |
+| `POST /api/sessions/current` | signed in | record the caller's changes in a session, or stop |
 | `POST /mcp` | key only | the MCP endpoint for Claude |
 
 ### Sign-in and API keys
@@ -322,7 +329,8 @@ curl -H "Authorization: Bearer $KEY" \
 Response: 200 `{"files": [Written, …]}`.
 
 If any file is refused, nothing is written and the response is 409 (or 423
-if the first refusal is a lease) with the refused files:
+if the first refusal is a lease, 403 if it is a protected file) with the
+refused files:
 
 ```json
 {"error": "some files were refused; nothing was written", "code": "upload_refused",
@@ -409,13 +417,13 @@ shutdown, and on checkpoint. A version id is a full commit id (40 lower-case
 hex characters, 12 or more are accepted). Only committed versions are
 listed. The file on disk is the current version.
 
-Commit messages name who changed what:
+Commit messages name who changed what, and the session it was in:
 
 ```
-Sync: web, key:claude
+Sync: web, key:claude (session Graph theory)
 
 web: edited Fall 2026/CS451/Q&A.md
-key:claude: created Fall 2026/CS451/Rewritten notes/06 - Trees.md
+key:claude (session Graph theory): created Fall 2026/CS451/Rewritten notes/06 - Trees.md
 outside the app: changed Fall 2026/Schedule.md
 ```
 
@@ -527,7 +535,8 @@ The skills in the vault's `Skills/` folder, one folder each with a
 ]}
 ```
 
-`problem` is set when Claude does not load the skill, and says why. A
+`problem` is set when Claude does not load the skill, and says why.
+`builtIn` is true for a built-in skill (see below), and left out otherwise. A
 `SKILL.md` starts with YAML front matter holding `name` (the folder's name:
 lower-case letters, digits and single hyphens, at most 64 characters, not
 `anthropic-skills`) and `description` (1 to 1024 characters: what the skill
@@ -539,6 +548,19 @@ When the server starts and the vault has no `Skills/` folder, it writes the
 starter skills (`how-i-learn`, `using-the-vault`, `slide-notes`,
 `schedule-and-calendar`, `vault-over-http`) and commits them to the history
 as "Starter skills". They are ordinary files after that: edit or delete them.
+
+**Built-in skills.** `session-recap` (how to keep a learning session and
+its recap, see Sessions) is built in. At every start the server writes it
+if it is missing or blank, whether or not the starter skills were written,
+and commits it. It can be edited freely, but its `SKILL.md` cannot be
+deleted, moved or saved empty (whitespace only), and neither can a folder
+holding it: those give 403 `protected` on every route and tool.
+
+#### `POST /api/skills/{name}/reset`
+
+Writes a built-in skill's default text back over its `SKILL.md`, as the
+caller. The old text stays in the history. No body. Response: 200 Written.
+404 `not_found` if no built-in skill has that name.
 
 ### Schedule
 
@@ -668,6 +690,120 @@ forgets one. The journal is pruned once every target has seen it. Response:
 where `pending` is what changed after the cursor. Errors: 400
 `bad_request` (target, cursor past the latest change, or events).
 
+### Sessions
+
+A **learning session** is one thread of learning with Claude: the files it
+used and a short recap to skim later. Sessions are plain files in the
+vault, one folder each under `Sessions/`:
+
+```text
+Sessions/
+  CS451 questions/
+    session.yaml            what the session touched, kept by the server
+    Recap.md                the recap, written by Claude with the file tools
+    pagerank-four-nodes.svg a diagram the recap embeds
+  Slide rewriting/
+    session.yaml            parent: CS451 questions
+    Recap.md
+```
+
+The folder's name is the session's **id**. It comes from the title:
+`/ \ : * ? " < > |` become `-`, control characters are dropped, leading
+dots and spaces are trimmed, it is cut at 80 bytes, and a name already
+taken gets " (2)", " (3)" and so on. Titles are 1 to 120 characters,
+course codes at most 32.
+
+`session.yaml` is readable YAML that the server rewrites on each change
+(with `baseHash`, like any write). It holds `title`, `course`, `parent`
+(another session's id, for nesting), `status` (`open` or `closed`),
+`started`, `updated`, and `files`: each touched file's `path`, `alias`,
+`touch` and `at` (first touched). `touch` is the strongest thing done to
+it: `read`, `moved`, `edited` or `created`, in that order. Do not edit it
+by hand. A copy the server cannot read shows with a `problem`, and the
+session cannot be changed (409 `broken`) until it is fixed or restored
+from its history.
+
+The recap is an ordinary note, `Recap.md`. Its `###` headings are the
+**points** it keeps. A session is **active** when its `session.yaml` or
+its recap last changed. Diagrams and working files saved in the session's
+folder are listed with its files.
+
+**Aliases** show a session's files under other names and folders, such as
+`Decks/Graphs deck`. They exist only in `session.yaml`: the real files
+never move. An alias is 1 to 200 characters, folders split by `/`. Only a
+file the session touched can have one, and an empty alias removes it.
+
+**Recording.** A session is open *for an actor*: an API key
+(`key:<name>`) or the web app (`web`). `/mcp` is stateless, so it cannot
+tie a session to a conversation; it ties it to the key instead.
+`open_session` and `resume_session` (or `POST /api/sessions/current`) set
+it. The last one set wins, `close_session` ends it for every actor, and it
+lapses after 12 hours without a recorded change. While one is open, these
+are recorded in it:
+
+- over `/mcp`: `read_file` (read), `write_file` and `edit_file` (created
+  or edited), `move` (moved);
+- over the API: `PUT /api/files`, uploads, restores and schedule item
+  changes (created or edited), `POST /api/move` (moved).
+
+Listings, searches, links, history, skills, schedule queries, deletes, and
+everything a read-only key does are not recorded, nor are a session's own
+`session.yaml` and `Recap.md`. A move made through the app is followed by
+every session that lists the file, and renaming a session's folder within
+`Sessions/` keeps its children and anyone it is open for pointing at it.
+Moves made on disk outside the app are not followed: the file shows as no
+longer there.
+
+**Session** (in lists):
+
+```json
+{"id": "CS451 questions", "title": "CS451 questions", "course": "CS451", "parent": "",
+ "status": "open", "started": "2026-10-28T14:05:00Z", "lastActive": "2026-10-28T16:40:12Z",
+ "points": 12, "fileCount": 5, "folder": "Sessions/CS451 questions",
+ "recap": "Sessions/CS451 questions/Recap.md"}
+```
+
+`parent` is `""` when there is none or it no longer exists. `problem` is
+added when `session.yaml` cannot be read.
+
+#### `GET /api/sessions`
+
+Every session, most recent first: `{"sessions": [Session, …], "current":
+"CS451 questions"}`. `current` is the session open for the caller, or
+`""`. With `?file=Fall%202026/CS451/Q%26A.md`, only the sessions that
+touched that file (400 `bad_path` for an invalid path).
+
+#### `GET /api/sessions/{id}`
+
+A Session plus `hash` (of `session.yaml`) and its `files`, in the order
+they were first touched:
+
+```json
+{"id": "CS451 questions", …, "hash": "9f86d0…",
+ "files": [{"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "alias": "Decks/Graphs deck",
+            "touch": "read", "at": "2026-10-28T14:05:00Z", "exists": true}]}
+```
+
+`exists` is false when the file is no longer in the vault. 404 `not_found`
+for an unknown id.
+
+#### `POST /api/sessions/{id}/aliases`
+
+```json
+{"aliases": [{"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "alias": "Decks/Graphs deck"}]}
+```
+
+Response: the session as `GET /api/sessions/{id}` gives it. 400
+`bad_request` for an invalid alias or a file the session did not touch,
+404 `not_found`, 409 `broken`.
+
+#### `POST /api/sessions/current`
+
+`{"session": "CS451 questions"}` records the caller's later changes in that
+session (the web app uses it to attach your own edits), and `{"session":
+""}` stops. Response: `{"current": "CS451 questions"}`. 404 `not_found` for
+an unknown id. Read-only keys cannot call it.
+
 ## MCP endpoint
 
 #### `POST /mcp`
@@ -689,10 +825,15 @@ write tools also check the key themselves.
 
 **Instructions** (under 2 KB) tell Claude what the vault is, to load the
 skills `how-i-learn` and `using-the-vault`, how pages and `baseHash`
-conflicts work, the schedule tools, and the note syntax. For a read-write
-key, when a sync target is behind the schedule, they end with a note
-naming it and how many items changed, and asking Claude to load
-`schedule-and-calendar` and offer the user a sync.
+conflicts work, the schedule tools, learning sessions (load
+`session-recap`, then open or resume one), and the note syntax. For a
+read-write key they can end with two notes. When a sync target is behind
+the schedule, one names it and how many items changed, and asks Claude to
+load `schedule-and-calendar` and offer the user a sync. When a session is
+open for the key, the other names it and when it was last active, and asks
+Claude to read its recap if the conversation continues it, or else to
+close it or open a new one. Both are added at `initialize` and
+`server/discover`, and the whole stays under 4,096 characters.
 
 **Results** are marked cacheable with scope `private` (per key).
 
@@ -720,6 +861,15 @@ the lease and until when.
 | `add_schedule_item` | no | `POST /api/schedule/items`. Gives the item and the schedule's new hash |
 | `update_schedule_item` | no | `POST /api/schedule/items/{id}`. Gives the item and the schedule's new hash |
 | `record_schedule_sync` | no | `POST /api/schedule/sync` |
+| `list_sessions` | yes | sessions most recent first (`course`, `status` `open`, `closed` or `all`, `limit` up to 100), and which one is open for the key |
+| `open_session` | no | start a session (`title`, optional `course` and `parent`): makes its folder, `session.yaml` and `Recap.md`, and opens it for the key |
+| `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its files and recap path. An unknown name lists similar titles |
+| `close_session` | no | close the session open for the key, or one by `name` |
+| `set_aliases` | no | name the session's files (`aliases`: `path` and `alias` pairs), in the open session or one named by `session` |
+
+While a session is open for the key, `read_file`, `write_file`,
+`edit_file` and `move` are recorded in it (see Sessions). A read-only key
+can list sessions but records nothing.
 
 **Skills.** The server offers the skills extension
 (`io.modelcontextprotocol/skills`): `skills/list` and `skills/get` describe

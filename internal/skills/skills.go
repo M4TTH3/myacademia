@@ -61,6 +61,7 @@ type Skill struct {
 	Description string `json:"description"`
 	Path        string `json:"path"`              // vault path of its SKILL.md
 	Problem     string `json:"problem,omitempty"` // why Claude does not get it, "" if served
+	BuiltIn     bool   `json:"builtIn,omitempty"` // kept by the server: see EnsureBuiltIn
 	Files       []File `json:"-"`                 // SKILL.md first
 	Text        string `json:"-"`                 // SKILL.md, when it could be read
 
@@ -153,7 +154,7 @@ func Get(v *vault.Vault, name string) (Skill, error) {
 // read loads a skill folder and checks it against the extension's rules.
 func read(v *vault.Vault, name string) (Skill, error) {
 	dir := Dir + "/" + name
-	s := Skill{Name: name, Path: dir + "/" + MainFile}
+	s := Skill{Name: name, Path: dir + "/" + MainFile, BuiltIn: IsBuiltIn(name)}
 	var total int64
 	err := v.Walk(dir, func(e vault.Entry) error {
 		rel := strings.TrimPrefix(e.Path, dir+"/")
@@ -353,4 +354,81 @@ func Seed(ctx context.Context, v *vault.Vault, actor string) (bool, error) {
 		return err
 	})
 	return err == nil, err
+}
+
+//go:embed builtin
+var builtin embed.FS
+
+// IsBuiltIn reports whether name is a skill the server keeps. Its SKILL.md
+// is created at startup if missing, cannot be deleted, moved or saved empty,
+// and can be reset to its default.
+func IsBuiltIn(name string) bool {
+	_, ok := Default(name)
+	return ok
+}
+
+// Default returns a built-in skill's default SKILL.md.
+func Default(name string) ([]byte, bool) {
+	if !nameRule.MatchString(name) {
+		return nil, false
+	}
+	b, err := builtin.ReadFile("builtin/" + name + "/" + MainFile)
+	return b, err == nil
+}
+
+// Protected lists the vault paths of the built-in skills' SKILL.md files.
+func Protected() []string {
+	var out []string
+	des, _ := builtin.ReadDir("builtin")
+	for _, d := range des {
+		out = append(out, Dir+"/"+d.Name()+"/"+MainFile)
+	}
+	return out
+}
+
+// EnsureBuiltIn writes each built-in skill's SKILL.md that is missing or
+// blank, and returns the names it wrote. It runs at every start, whether or
+// not the starter skills were seeded.
+func EnsureBuiltIn(ctx context.Context, v *vault.Vault, actor string) ([]string, error) {
+	var wrote []string
+	for _, p := range Protected() {
+		name := path.Base(path.Dir(p))
+		def, _ := Default(name)
+		base := ""
+		if f, err := v.Read(p); err == nil {
+			b, rerr := io.ReadAll(io.LimitReader(f, 4096))
+			f.Close()
+			if rerr != nil {
+				return wrote, rerr
+			}
+			if len(bytes.TrimSpace(b)) > 0 {
+				continue
+			}
+			base = f.Hash
+		} else if !errors.Is(err, vault.ErrNotFound) {
+			return wrote, err
+		}
+		if _, err := v.Write(ctx, actor, p, bytes.NewReader(def), base); err != nil {
+			return wrote, err
+		}
+		wrote = append(wrote, name)
+	}
+	return wrote, nil
+}
+
+// Reset writes a built-in skill's default SKILL.md over the current one.
+func Reset(ctx context.Context, v *vault.Vault, actor, name string) (vault.Written, error) {
+	def, ok := Default(name)
+	if !ok {
+		return vault.Written{}, ErrNotFound
+	}
+	p := Dir + "/" + name + "/" + MainFile
+	base := ""
+	if f, err := v.Read(p); err == nil {
+		f.Close()
+		base = f.Hash
+	} else if !errors.Is(err, vault.ErrNotFound) {
+		return vault.Written{}, err
+	}
+	return v.Write(ctx, actor, p, bytes.NewReader(def), base)
 }

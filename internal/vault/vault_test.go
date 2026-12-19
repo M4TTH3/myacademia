@@ -492,3 +492,50 @@ func TestSymlinkInsideNotFollowed(t *testing.T) {
 		t.Errorf(".jj has %d entries", len(es))
 	}
 }
+
+func TestProtectedFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "vault")
+	os.Mkdir(dir, 0o700)
+	const p = "Skills/session-recap/SKILL.md"
+	v, err := Open(Options{Dir: dir, MaxFileSize: 1 << 20, Protected: []string{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	w := write(t, v, p, "# Recap\n", "")
+	write(t, v, "Skills/session-recap/extra.md", "x", "")
+
+	// Never empty, never gone, never moved: not the file, its folder or Skills.
+	for _, body := range []string{"", " \n\t\n"} {
+		if _, err := v.Write(ctx, "web", p, strings.NewReader(body), w.Hash); !errors.Is(err, ErrProtected) {
+			t.Fatalf("empty write: %v", err)
+		}
+	}
+	for _, q := range []string{p, "Skills/session-recap", "Skills"} {
+		if _, err := v.Delete(ctx, "web", q, w.Hash); !errors.Is(err, ErrProtected) {
+			t.Fatalf("delete %s: %v", q, err)
+		}
+		if _, err := v.Move(ctx, "web", q, "Elsewhere", w.Hash); !errors.Is(err, ErrProtected) {
+			t.Fatalf("move %s: %v", q, err)
+		}
+	}
+	// It is edited freely, and its other files are ordinary.
+	w = write(t, v, p, "# Mine\n", w.Hash)
+	if readAll(t, v, p) != "# Mine\n" {
+		t.Fatal("edit lost")
+	}
+	if _, err := v.Delete(ctx, "web", "Skills/session-recap/extra.md", HashBytes([]byte("x"))); err != nil {
+		t.Fatal(err)
+	}
+	// An upload batch that would empty it writes nothing.
+	s1, _ := v.Stage("a.md", func(w io.Writer) error { _, err := io.WriteString(w, "a"); return err })
+	s2, _ := v.Stage(p, func(io.Writer) error { return nil })
+	_, err = v.Commit(ctx, "web", []Put{{Staged: s1}, {Staged: s2, BaseHash: w.Hash}})
+	var be *BatchError
+	if !errors.As(err, &be) || !errors.Is(be.Errs[1], ErrProtected) {
+		t.Fatalf("batch: %v", err)
+	}
+	if _, err := v.Stat("a.md"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("half a batch was written")
+	}
+}
