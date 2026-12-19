@@ -3,6 +3,7 @@
 /bin/
 /dist/
 /web/dist/
+/web/tmp/
 node_modules/
 *.db
 *.db-wal
