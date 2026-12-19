@@ -16,6 +16,7 @@ import { FileRoute } from "../views/FileRoute.tsx";
 import { HistoryView } from "../views/History.tsx";
 import { NotFound } from "../views/NotFound.tsx";
 import { SettingsView } from "../views/Settings.tsx";
+import { SkillsView } from "../views/Skills.tsx";
 import { TrashView } from "../views/Trash.tsx";
 import { AppContext, ScrollRoot, type AppState, type SourceRef } from "./context.tsx";
 
@@ -142,6 +143,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   else if (p.startsWith("/history/")) view = <HistoryView key={p} path={decodePath(p.slice(9))} />;
   else if (p === "/trash") view = <TrashView />;
   else if (p === "/settings") view = <SettingsView />;
+  else if (p === "/skills" || /^\/skills\/[^/]+$/.test(p)) view = <SkillsView name={decodePath(p.slice(8))} />;
   else view = <NotFound />;
 
   return (

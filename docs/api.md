@@ -1,8 +1,9 @@
 # MyAcademia HTTP API
 
-The JSON/HTTP API under `/api/`. The web UI (milestone 3) and the MCP tools
-(milestone 4) are built on it. Agents can also call it directly with an API
-key ("the HTTP door").
+The JSON/HTTP API under `/api/`, and the MCP endpoint at `/mcp` (at the
+end). The web UI is built on the API. Claude uses `/mcp` for its tools and
+skills, and the API directly with the same key for bulk and binary work
+("the HTTP door").
 
 Routes are defined in one table in `internal/server/server.go`. This file
 describes them. If the two disagree, the table wins.
@@ -18,6 +19,7 @@ Every route has one access level:
 | public | anyone |
 | signed in | a browser session (cookie) or an API key (`Authorization: Bearer myac_…`) |
 | session only | a browser session. API keys get 403 |
+| key only | an API key, checked by the MCP handler itself. Cookies are ignored |
 
 - **Read-only API keys** may only use `GET` and `HEAD`. Every read in this
   API is a `GET`, every change is `PUT`, `POST` or `DELETE`, so read-only
@@ -148,6 +150,8 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `POST /api/restore/{path}` | signed in | write an old version back |
 | `POST /api/checkpoint` | signed in | commit now with a message |
 | `GET /api/events` | signed in | every vault change, live (server-sent events) |
+| `GET /api/skills` | signed in | the skills in `Skills/` and whether Claude loads each |
+| `POST /mcp` | key only | the MCP endpoint for Claude |
 
 ### Sign-in and API keys
 
@@ -500,4 +504,94 @@ sent (the index notices them at the next sync tick).
 
 ```bash
 curl -N -H "Authorization: Bearer $KEY" https://academia.example.com/api/events
+```
+
+### Skills
+
+#### `GET /api/skills`
+
+The skills in the vault's `Skills/` folder, one folder each with a
+`SKILL.md`, sorted by name. `/mcp` serves the same skills to Claude.
+
+```json
+{"skills": [
+  {"name": "broken", "description": "", "path": "Skills/broken/SKILL.md",
+   "problem": "The name in the front matter must be the folder name, broken."},
+  {"name": "how-i-learn", "description": "The user's standing preferences…", "path": "Skills/how-i-learn/SKILL.md"}
+]}
+```
+
+`problem` is set when Claude does not load the skill, and says why. A
+`SKILL.md` starts with YAML front matter holding `name` (the folder's name:
+lower-case letters, digits and single hyphens, at most 64 characters, not
+`anthropic-skills`) and `description` (1 to 1024 characters: what the skill
+does and when to use it). Folders starting with a dot are skipped. At most
+100 skills are served, 512 files and 16 MiB each, a `SKILL.md` of at most
+1 MiB.
+
+When the server starts and the vault has no `Skills/` folder, it writes the
+starter skills (`how-i-learn`, `using-the-vault`, `slide-notes`,
+`schedule-and-calendar`, `vault-over-http`) and commits them to the history
+as "Starter skills". They are ordinary files after that: edit or delete them.
+
+## MCP endpoint
+
+#### `POST /mcp`
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server over
+Streamable HTTP, built with the official Go SDK. It is stateless: there are
+no MCP sessions, every request stands alone, and responses are plain JSON,
+never an event stream. `GET` and `DELETE` get 405.
+
+**Auth.** Every request needs an API key, `Authorization: Bearer myac_…`.
+A missing, invalid or revoked key gets 401 with
+`WWW-Authenticate: Bearer error="invalid_token"`, and nothing else is
+checked. Cookies do not count. There is no OAuth, and nothing is served at
+`/.well-known/`. Request bodies are capped at 4 MiB (413).
+
+**Read-only keys** get a server with the read tools only, and its
+instructions say so. Calling a write tool with one is an unknown tool. The
+write tools also check the key themselves.
+
+**Instructions** (under 2 KB) tell Claude what the vault is, to load the
+skills `how-i-learn` and `using-the-vault`, how pages and `baseHash`
+conflicts work, and the note syntax.
+
+**Results** are marked cacheable with scope `private` (per key).
+
+**Tools.** Each change is made as the key (`key:<name>`) and shows in the
+history and the live event stream under that name. Errors are tool errors
+whose text starts with one of the API's error codes (`conflict`, `busy`,
+`not_found` and so on, see Errors) and says what to do next. A conflict gives the file's current hash. busy names who holds
+the lease and until when.
+
+| Tool | Read-only key | |
+|---|---|---|
+| `list_folder` | yes | a folder's entries, one per line, folders ending in `/`. `recursive` lists everything under it (not `.trash`). Cut off at 40 KB |
+| `read_file` | yes | two blocks: JSON (`path`, `hash`, `size`, `kind`, `lines`, `totalLines`, `nextOffset`, `lease`, `note`), then the text. Pages of at most 2000 lines and 40 KB: pass `nextOffset` as `offset` to go on. `version` reads an old version. PNG, JPEG, GIF and WebP up to 4 MiB come back as images. Other binary files give only the hash and size, and a note to use the HTTP door |
+| `search` | yes | full-text (`kind` `text`) or file-name (`name`) search, up to 50 results |
+| `get_links` | yes | a note's links, resolved, and its backlinks |
+| `file_history` | yes | a file's versions, newest first, up to 100, with who made each |
+| `get_skill` | yes | no `name`: every skill, with any problem. A `name`: that skill's `SKILL.md` and the names of its other files. For clients that do not load served skills |
+| `write_file` | no | create a file (no `baseHash`) or replace it (`baseHash` from your last read). Text only |
+| `edit_file` | no | replace `oldText` with `newText` in a text file, which must occur once (or set `replaceAll`). Needs `baseHash` |
+| `move` | no | rename or move a file (`baseHash`) or a folder |
+| `delete` | no | move a file (`baseHash`) or a folder to `.trash/`. Nothing in the trash can be deleted here |
+| `checkpoint` | no | commit to the history now, with a message |
+
+**Skills.** The server offers the skills extension
+(`io.modelcontextprotocol/skills`): `skills/list` and `skills/get` describe
+each loadable skill in `Skills/` (see `GET /api/skills`), and
+`resources/read` reads its files at `skill://<name>/<path>`, such as
+`skill://how-i-learn/SKILL.md`. Each file is listed with a `sha256:` digest
+and its size. Only files of skills that load can be read this way. A
+skill with a problem is left out until it is fixed.
+
+The SDK's own log is discarded, because its messages can quote request
+bodies. The request log records `/mcp` like every route: method, path,
+status, size, duration, IP and actor, never the key or the body.
+
+```bash
+claude mcp add --transport http --scope user myacademia https://academia.example.com/mcp \
+  --header "Authorization: Bearer myac_…"
 ```

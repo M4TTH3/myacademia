@@ -26,6 +26,7 @@ import (
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
 	"myacademia/internal/server"
+	"myacademia/internal/skills"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
 )
@@ -93,6 +94,16 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("index the vault: %w", err)
 	}
 	log.Info("index reconciled", "files", st.Files, "added", st.Added, "updated", st.Updated, "removed", st.Removed)
+	// A vault without a Skills folder gets the starter skills, in a commit of their own.
+	if seeded, err := skills.Seed(ctx, v, "server"); err != nil {
+		return fmt.Errorf("create the starter skills: %w", err)
+	} else if seeded {
+		id, err := hist.Commit(ctx, "Starter skills")
+		if err != nil {
+			return fmt.Errorf("commit the starter skills: %w", err)
+		}
+		log.Info("starter skills created", "folder", skills.Dir, "commit", id)
+	}
 
 	creds := auth.NewCredentials(cfg.Username, cfg.Password.Reveal())
 	srv, err := server.New(server.Options{

@@ -5,8 +5,9 @@ materials, a reader that works on a phone, and a door for Claude. See
 [PLAN.md](PLAN.md) for the plan and [docs/api.md](docs/api.md) for the API.
 
 Built so far: the server with sign-in and API keys, the vault API (files,
-revisions, leases, uploads, zips, search, links, jj history) and the web app
-(reader, editor, viewers, search, history, settings, live refresh).
+revisions, leases, uploads, zips, search, links, jj history), the web app
+(reader, editor, viewers, search, history, skills, settings, live refresh)
+and the Claude door (MCP tools and served skills at `/mcp`).
 
 ## Run locally
 
@@ -53,6 +54,48 @@ in front of it that passes the `Host` header through. The compose file trusts
 `X-Forwarded-For` from Docker's networks, so sign-in rate limiting sees real
 client addresses. The server warns once if it gets the header from anyone
 else. Data lives in the `academia-data` volume.
+
+## Connect Claude
+
+Claude reaches the vault through MCP at `https://<your server>/mcp`, with an
+API key as a bearer token. In the web app open Settings, Connect Claude,
+and choose Create a key for Claude. It shows the key once, with each setup
+filled in:
+
+- **Claude desktop chat.** Settings, Connectors, Add custom connector. Name
+  it MyAcademia, enter the URL `https://<your server>/mcp`, choose API key
+  authentication and paste the key. Connectors call the server from
+  Anthropic's cloud, so it must be public over HTTPS on port 443.
+- **Claude Code tab or terminal.** Run once:
+
+  ```bash
+  claude mcp add --transport http --scope user myacademia https://academia.example.com/mcp \
+    --header "Authorization: Bearer myac_..."
+  ```
+
+- **Uploads and large files from Claude Code** go over plain HTTP (the
+  `vault-over-http` skill). Add `MYACADEMIA_URL` and `MYACADEMIA_KEY` to the
+  `env` section of `~/.claude/settings.json`.
+
+A read-only key works the same way and gets only the read tools. The tools,
+limits and errors are in [docs/api.md](docs/api.md#mcp-endpoint).
+
+### Skills
+
+Skills are instructions Claude loads before it works in the vault. Each is
+a folder in the vault's `Skills/` with a `SKILL.md`, served to Claude
+through MCP and listed in the web app's Skills page, where you can read,
+edit and create them. Clients that do not load served skills can call the
+`get_skill` tool instead. On first start the server writes the starter
+skills, in their own history commit:
+
+| Skill | |
+|---|---|
+| `how-i-learn` | your standing preferences and background |
+| `using-the-vault` | where things live and how to change notes with the tools |
+| `slide-notes` | rewrite a lecture deck into a study note with each slide embedded |
+| `schedule-and-calendar` | read and update `Schedule.md`, sync your calendar |
+| `vault-over-http` | uploads, downloads and bulk work with curl |
 
 ## Use an API key
 
@@ -128,9 +171,9 @@ make web-check   # the web app's typecheck and tests
 ```
 
 `make check` includes the canary test. It starts the real server with canary
-credentials, drives every endpoint, and checks that the password, API keys
-and session tokens appear nowhere: not in the logs, the data directory, any
-response, the unpacked zips or the jj history.
+credentials, drives every endpoint and MCP tool, and checks that the
+password, API keys and session tokens appear nowhere: not in the logs, the
+data directory, any response, the unpacked zips or the jj history.
 
 `testdata/sample-vault/` is a small invented vault in the note formats the
 app is built for. Tests use it, and `make sample` copies it in to try the app.

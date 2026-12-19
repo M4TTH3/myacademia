@@ -65,6 +65,7 @@ type Server struct {
 	leases  *lease.Store
 	tempDir string
 	hub     *eventHub
+	mcp     http.Handler
 
 	untrustedXFF sync.Once
 }
@@ -106,6 +107,7 @@ func New(o Options) (*Server, error) {
 		hub:            newEventHub(),
 	}
 	o.Vault.Observe(s.hub.publish)
+	s.mcp = s.newMCP()
 	if o.PlainHTTP {
 		// Browsers reject __Host- cookies without Secure.
 		s.cookieName = "academia_session"
@@ -143,6 +145,7 @@ const (
 	public      access = iota
 	signedIn           // a browser session or an API key
 	sessionOnly        // a browser session, API keys get 403
+	keyOnly            // an API key, checked by the MCP SDK's bearer middleware in the handler
 )
 
 type route struct {
@@ -192,6 +195,11 @@ var routes = []route{
 	{"POST /api/checkpoint", signedIn, (*Server).checkpoint},
 
 	{"GET /api/events", signedIn, (*Server).events},
+
+	// Skills and Claude's MCP door. Every MCP call is a POST, so read-only
+	// keys reach /mcp and get a server with only the read tools.
+	{"GET /api/skills", signedIn, (*Server).listSkills},
+	{"/mcp", keyOnly, (*Server).serveMCP},
 
 	{"/api/", public, (*Server).apiNotFound},
 	{"/", public, (*Server).static},

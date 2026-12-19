@@ -11,6 +11,10 @@ const clean = (v: string) => v.trim().replace(/^\/+|\/+$/g, "");
 // A new note opens in edit mode: the note view takes this request when it mounts.
 let editRequest = "";
 
+export function requestEdit(path: string) {
+  editRequest = path;
+}
+
 export function takeEditRequest(path: string): boolean {
   const yes = editRequest === path;
   editRequest = "";

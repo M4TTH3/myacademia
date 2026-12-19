@@ -41,6 +41,14 @@ export interface Key {
   lastUsedAt: string | null;
 }
 
+export interface Skill {
+  name: string;
+  description: string;
+  path: string;
+  /** Why Claude does not load it, when it does not. */
+  problem?: string;
+}
+
 export interface SearchResult {
   path: string;
   title: string;
@@ -140,6 +148,7 @@ export const api = {
   diff: (p: string, from: string) => request<{ diff: string }>("GET", `${file("diff", p)}?from=${from}`),
   restore: (p: string, version: string, baseHash?: string) =>
     request<{ file: Written; restoredFrom: string }>("POST", file("restore", p), baseHash ? { version, baseHash } : { version }),
+  skills: () => request<{ skills: Skill[] }>("GET", "/api/skills"),
   checkpoint: (message: string) => request<{ committed: boolean; id: string }>("POST", "/api/checkpoint", { message }),
 };
 

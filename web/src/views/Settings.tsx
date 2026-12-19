@@ -1,4 +1,5 @@
 // A new key's token lives only in this page's state until Done or leaving drops it. Never logged or stored.
+// Connect Claude fills the token into the setups it shows, in the same way.
 
 import { useEffect, useState, type SubmitEvent } from "react";
 import { useApp } from "../app/context.tsx";
@@ -90,6 +91,8 @@ export function SettingsView() {
         <h1 className="page-title">Settings</h1>
         {problem && <div className="notice is-strong" role="alert"><span>{problem}</span></div>}
 
+        <ConnectClaude created={load} />
+
         <section>
           <h2>API keys</h2>
           <p>A key lets Claude read and change your vault. Each key is shown once, when you create it.</p>
@@ -147,5 +150,93 @@ export function SettingsView() {
         </section>
       </div>
     </>
+  );
+}
+
+/** Creates a key for Claude and shows how to add it, in Claude desktop chat and in Claude Code. */
+function ConnectClaude({ created }: { created: () => void }) {
+  const [token, setToken] = useState("");
+  const [copied, setCopied] = useState("");
+  const [problem, setProblem] = useState("");
+  const origin = location.origin;
+  const url = origin + "/mcp";
+  const secure = location.protocol === "https:";
+
+  const create = async () => {
+    setProblem("");
+    try {
+      setToken((await api.createKey("Claude", false)).token);
+      setCopied("");
+      created();
+    } catch (e) {
+      setProblem(why(e));
+    }
+  };
+
+  const copy = async (what: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+    } catch {
+      setProblem("That could not be copied. Select it and copy it by hand.");
+    }
+  };
+  const copyButton = (what: string, label: string, text: string) => (
+    <button className="btn" type="button" onClick={() => copy(what, text)}>
+      <Icon name={copied === what ? "check" : "copy"} />{copied === what ? "Copied" : label}
+    </button>
+  );
+
+  const command = `claude mcp add --transport http --scope user myacademia ${url} --header "Authorization: Bearer ${token}"`;
+  const env = JSON.stringify({ env: { MYACADEMIA_URL: origin, MYACADEMIA_KEY: token } }, null, 2);
+
+  return (
+    <section>
+      <h2>Connect Claude</h2>
+      <p>Claude reaches your vault at {url} with a key of its own. Create one here, then add it in Claude.
+        For a read-only connection, create a read-only key below and use it the same way.</p>
+      {!secure && (
+        <div className="notice is-strong" role="status">
+          <span>This page is not on https. Claude desktop chat calls the server from Anthropic's cloud, so open MyAcademia at its public https address before you connect it.</span>
+        </div>
+      )}
+      {problem && <div className="notice is-strong" role="alert"><span>{problem}</span></div>}
+      {!token ? (
+        <button className="btn btn-primary" type="button" onClick={create}>Create a key for Claude</button>
+      ) : (
+        <>
+          <div className="once" role="status">
+            <strong>Copy this key now. It will not be shown again.</strong>
+            <code>{token}</code>
+            <div className="row">{copyButton("key", "Copy key", token)}</div>
+          </div>
+          <div className="once">
+            <strong>Claude desktop chat</strong>
+            <ol>
+              <li>In Claude, open Settings, then Connectors, and choose Add custom connector.</li>
+              <li>Name it MyAcademia and enter this URL.</li>
+              <li>For authentication choose API key, and paste the key.</li>
+            </ol>
+            <code>{url}</code>
+            <div className="row">{copyButton("url", "Copy URL", url)}</div>
+          </div>
+          <div className="once">
+            <strong>Claude Code tab or terminal</strong>
+            <p>Run this once. It adds MyAcademia for every project.</p>
+            <code>{command}</code>
+            <div className="row">{copyButton("command", "Copy command", command)}</div>
+          </div>
+          <div className="once">
+            <strong>Uploads and large files from Claude Code</strong>
+            <p>Add this to ~/.claude/settings.json, next to anything already in env. The vault-over-http skill uses it.</p>
+            <code className="block">{env}</code>
+            <div className="row">
+              {copyButton("env", "Copy settings", env)}
+              <button className="btn btn-quiet" type="button" onClick={() => setToken("")}>Done</button>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
   );
 }

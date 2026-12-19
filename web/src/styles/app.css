@@ -288,6 +288,22 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .once code{font-family:var(--mono);font-size:.8125rem;word-break:break-all;display:block;margin:.5rem 0 .8rem}
 .once .row{display:flex;gap:.5rem;flex-wrap:wrap}
 
+/* prototype: skills */
+.skills{display:grid;grid-template-columns:17rem minmax(0,40rem);gap:3rem;margin-top:1.75rem}
+.skills-empty{margin-top:1.75rem}
+.skill-list{list-style:none;margin:0;padding:0;display:grid;gap:2px;align-content:start}
+.skill-list a{display:block;padding:.55rem .7rem;border-radius:9px;text-decoration:none;color:var(--ink)}
+.skill-list a:hover{background:var(--hover)}
+.skill-list .is-current{background:var(--active)}
+.skill-list b{display:block;font-family:var(--mono);font-weight:550;font-size:.8125rem;overflow-wrap:anywhere}
+.skill-list span{font-size:.8125rem;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* Connect Claude: the setups shown with a new key */
+.once ol{margin:.5rem 0 .8rem;padding-left:1.25rem;font-size:.875rem;line-height:1.6;color:var(--ink-2)}
+.settings .once p{margin:.5rem 0 0;font-size:.875rem}
+.once code.block{white-space:pre-wrap}
+.once + .once{margin-top:.75rem}
+
 /* prototype: menus */
 .menu{position:relative}
 .menu-list{position:absolute;right:0;top:calc(100% + .35rem);min-width:11rem;background:var(--paper);border:1px solid var(--line-2);border-radius:10px;box-shadow:var(--pop);padding:.3rem;display:grid;z-index:20;text-align:left}
@@ -402,6 +418,7 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
   .hide-sm{display:none}
   .source{inset:0;width:100%;border:0;border-radius:0}
   .history{grid-template-columns:minmax(0,1fr);gap:1.5rem}
+  .skills{grid-template-columns:minmax(0,1fr);gap:2rem}
   .version-body{padding:1rem}
   .drop-zone{border-radius:0}
   .note-embed{padding:.85rem .9rem .3rem}

@@ -151,7 +151,7 @@ interface Conflict {
   hash?: string;
 }
 
-function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean; done: () => void }) {
+export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean; done: () => void }) {
   const app = useApp();
   const path = file.path;
   const cm = useModule(editorLib);

@@ -1,4 +1,4 @@
-// Dashboard, Sessions and Skills join the sidebar in later milestones.
+// Dashboard and Sessions join the sidebar in later milestones.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useApp } from "../app/context.tsx";
@@ -26,6 +26,10 @@ export function Sidebar({ open, current, file }: { open: boolean; current: strin
         </a>
       </nav>
       <div className="side-foot">
+        <a className={"nav-item" + (current.startsWith("/skills") ? " is-current" : "")} href="/skills"
+          aria-current={current.startsWith("/skills") ? "page" : undefined}>
+          <Icon name="skill" />Skills
+        </a>
         <div className="row">
           <a className={"nav-item" + (current === "/settings" ? " is-current" : "")} href="/settings"
             aria-current={current === "/settings" ? "page" : undefined}>

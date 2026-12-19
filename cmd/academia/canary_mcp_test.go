@@ -1,0 +1,174 @@
+package main
+
+// Canary exercises for milestone 4 (the Claude door): the MCP endpoint and
+// served skills, driven by the MCP SDK's own client. See the comment at the
+// top of canary_test.go.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+
+	mcpskills "github.com/modelcontextprotocol/go-sdk/extensions/skills"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const mcpNote = "Fall 2026/CS451/From Claude.md"
+
+// exerciseMCP connects as Claude would with the read-write and the
+// read-only key, calls every tool and reads every served skill. The canary
+// goes in a header on every MCP request, a wrong bearer token, a stale base
+// hash, a version id and a search query.
+func exerciseMCP(h *harness) {
+	pw := h.password
+	rpc := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	accept := "application/json, text/event-stream"
+	h.expect(request{method: "POST", path: "/mcp", raw: rpc, header: map[string]string{"Accept": accept}}, 401)
+	h.expect(request{method: "POST", path: "/mcp", raw: rpc, header: map[string]string{"Accept": accept, "Authorization": "Bearer " + pw}}, 401)
+	h.expect(request{method: "POST", path: "/mcp", raw: rpc, header: map[string]string{"Accept": accept, "Authorization": "Bearer myac_" + pw}}, 401)
+	h.expect(request{method: "POST", path: "/mcp", raw: rpc, header: map[string]string{"Accept": accept}, session: true}, 401)
+	h.expect(request{method: "GET", path: "/api/skills", session: true}, 200)
+	h.expect(request{method: "GET", path: "/api/skills", key: h.reader}, 200)
+
+	ctx := context.Background()
+	cs := h.mcpConnect(h.agent)
+	call := func(tool string, args map[string]any, wantErr bool) []string {
+		h.t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			h.t.Fatalf("[%s] %s: %v", h.step, tool, err)
+		}
+		var texts []string
+		for _, c := range res.Content {
+			if t, ok := c.(*mcp.TextContent); ok {
+				texts = append(texts, t.Text)
+			}
+		}
+		if res.IsError != wantErr {
+			h.t.Fatalf("[%s] %s: isError %v, want %v: %v", h.step, tool, res.IsError, wantErr, texts)
+		}
+		return texts
+	}
+	hashIn := func(texts []string) string {
+		var v struct{ Hash string }
+		json.Unmarshal([]byte(texts[0]), &v)
+		if v.Hash == "" {
+			h.t.Fatalf("[%s] no hash in %v", h.step, texts)
+		}
+		return v.Hash
+	}
+
+	created := hashIn(call("write_file", map[string]any{"path": mcpNote, "content": "# From Claude\n\nQ. Why damping?\n"}, false))
+	call("read_file", map[string]any{"path": mcpNote}, false)
+	call("edit_file", map[string]any{"path": mcpNote, "oldText": "damping?", "newText": "x", "baseHash": pw}, true)
+	edited := hashIn(call("edit_file", map[string]any{"path": mcpNote, "oldText": "damping?", "newText": "damping?\nA. So the walk never gets stuck.", "baseHash": created}, false))
+	call("write_file", map[string]any{"path": mcpNote, "content": "x", "baseHash": pw}, true)
+	call("search", map[string]any{"query": pw}, false)
+	call("search", map[string]any{"query": "stuck", "kind": "text"}, false)
+	call("search", map[string]any{"query": "claude", "kind": "name"}, false)
+	call("get_links", map[string]any{"path": notePath}, false)
+	call("file_history", map[string]any{"path": notePath}, false)
+	call("read_file", map[string]any{"path": notePath, "version": pw}, true)
+	call("list_folder", map[string]any{"path": "Fall 2026", "recursive": true}, false)
+	call("list_folder", map[string]any{}, false)
+	call("read_file", map[string]any{"path": "Fall 2026/CS451/Slides/frontier.png"}, false)
+	call("checkpoint", map[string]any{"message": "Canary checkpoint from Claude"}, false)
+	moved := "Fall 2026/CS451/From Claude (moved).md"
+	call("move", map[string]any{"from": mcpNote, "to": moved, "baseHash": pw}, true)
+	call("move", map[string]any{"from": mcpNote, "to": moved, "baseHash": edited}, false)
+	call("delete", map[string]any{"path": moved, "baseHash": pw}, true)
+	call("delete", map[string]any{"path": moved, "baseHash": edited}, false)
+	call("delete", map[string]any{"path": ".trash/" + moved, "baseHash": edited}, true)
+
+	// Skills, through the extension and through the fallback tool.
+	call("get_skill", nil, false)
+	call("get_skill", map[string]any{"name": "how-i-learn"}, false)
+	n := 0
+	for sk, err := range mcpskills.List(ctx, cs, nil, nil) {
+		if err != nil {
+			h.t.Fatalf("[%s] skills/list: %v", h.step, err)
+		}
+		got, err := mcpskills.Get(ctx, cs, &mcpskills.GetSkillParams{URI: sk.URI})
+		if err != nil {
+			h.t.Fatalf("[%s] skills/get: %v", h.step, err)
+		}
+		rr, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: sk.URI})
+		if err != nil || mcpskills.VerifySkillMD(got.Skill, []byte(rr.Contents[0].Text)) != nil {
+			h.t.Fatalf("[%s] %s does not verify: %v", h.step, sk.URI, err)
+		}
+		n++
+	}
+	if n == 0 {
+		h.t.Fatalf("[%s] no skills served", h.step)
+	}
+
+	// A read-only key reads and gets no write tools.
+	ro := h.mcpConnect(h.reader)
+	tools, err := ro.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 6 {
+		h.t.Fatalf("[%s] read-only tools: %v %v", h.step, tools, err)
+	}
+	if _, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": notePath}}); err != nil {
+		h.t.Fatal(err)
+	}
+	res, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: "write_file", Arguments: map[string]any{"path": "Fall 2026/ro.md", "content": "x"}})
+	if err == nil && !res.IsError {
+		h.t.Fatalf("[%s] a read-only key wrote over MCP", h.step)
+	}
+	cs.Close()
+	ro.Close()
+}
+
+// mcpConnect connects the SDK's client with key. Every request also carries
+// the canary in a header, and every response is kept for the scan.
+func (h *harness) mcpConnect(key string) *mcp.ClientSession {
+	h.t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "canary", Version: "1"}, nil)
+	if err := mcpskills.AddMethods(client); err != nil {
+		h.t.Fatal(err)
+	}
+	cs, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   h.base + "/mcp",
+		HTTPClient: &http.Client{Transport: &recorder{h: h, key: key}},
+	}, nil)
+	if err != nil {
+		h.t.Fatalf("[%s] connect: %v", h.step, err)
+	}
+	return cs
+}
+
+type recorder struct {
+	h   *harness
+	key string
+	mu  sync.Mutex
+	n   int
+}
+
+func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+r.key)
+	req.Header.Set("X-Canary", r.h.password)
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	var hb bytes.Buffer
+	resp.Header.Write(&hb)
+	r.mu.Lock()
+	r.n++
+	where := fmt.Sprintf("MCP response %d to %s (%s)", r.n, req.Method, strings.TrimPrefix(req.URL.Path, "/"))
+	r.h.responses = append(r.h.responses, artifact{where: where + " body", data: body}, artifact{where: where + " headers", data: hb.Bytes()})
+	r.mu.Unlock()
+	return resp, nil
+}

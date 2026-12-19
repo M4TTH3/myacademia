@@ -144,7 +144,7 @@ const csrfHeader = "X-CSRF-Token"
 // guard enforces a route's access level.
 func (s *Server) guard(rt route) http.Handler {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { rt.handle(s, w, r) })
-	if rt.access == public {
+	if rt.access == public || rt.access == keyOnly {
 		return h
 	}
 	return s.requireAuth(rt.access, h)
