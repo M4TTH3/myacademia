@@ -67,17 +67,19 @@ export function disconnectEvents() {
   dropped = false;
 }
 
+/** Calls fn for every vault event until the returned function is called. */
+export function onVaultEvent(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 /** Calls fn for every vault event while the component is mounted. */
 export function useVaultEvents(fn: Listener) {
   const ref = useRef(fn);
   ref.current = fn;
-  useEffect(() => {
-    const l: Listener = (e) => ref.current(e);
-    listeners.add(l);
-    return () => {
-      listeners.delete(l);
-    };
-  }, []);
+  useEffect(() => onVaultEvent((e) => ref.current(e)), []);
 }
 
 /** Whether a change touches path itself, or a folder holding it. */

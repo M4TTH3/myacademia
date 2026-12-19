@@ -62,9 +62,12 @@ type fileProblem struct {
 
 var badPath = problem{Error: "invalid path", Code: "bad_path"}
 
-// describeVaultError maps an error from the vault, leases or history to a
+// describeVaultError maps an error from the vault, leases, history or schedule to a
 // status and problem. ok is false for unexpected errors.
 func (s *Server) describeVaultError(err error) (status int, p problem, ok bool) {
+	if status, p, ok := describeScheduleError(err); ok {
+		return status, p, ok
+	}
 	var conflict *vault.ConflictError
 	var exists *vault.ExistsError
 	var busy *lease.BusyError

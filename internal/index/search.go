@@ -130,3 +130,22 @@ func (x *Index) FindNames(ctx context.Context, q string, limit int) ([]Hit, erro
 	}
 	return out, nil
 }
+
+// FilesNamed maps each indexed file whose name, lower-case and without
+// ".md", is nameKey to its hash.
+func (x *Index) FilesNamed(ctx context.Context, nameKey string) (map[string]string, error) {
+	rows, err := x.db.QueryContext(ctx, `SELECT path, hash FROM files WHERE name_key = ?`, nameKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var p, h string
+		if err := rows.Scan(&p, &h); err != nil {
+			return nil, err
+		}
+		out[p] = h
+	}
+	return out, rows.Err()
+}

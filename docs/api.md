@@ -85,11 +85,12 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | 400 | `bad_path` | invalid vault path or file name |
 | 400 | `bad_version` | a version id is not a commit id |
 | 400 | `not_text` | diff of a file that is not text |
+| 400 | `bad_request` | a schedule field, filter or sync target is invalid. The fixed message says which |
 | 400 | | invalid JSON or form, missing field (`{"error": …}` only) |
 | 401 | | not signed in, or invalid API key |
 | 403 | | read-only key, key on a session-only route, missing CSRF token, cross-site |
 | 403 | `forbidden` | the operation is not allowed on that path (the vault root) |
-| 404 | `not_found` | no such file, folder or version |
+| 404 | `not_found` | no such file, folder, version, schedule item or course |
 | 409 | `conflict` | `baseHash` is stale, missing for an existing file, or sent for a file that no longer exists. `currentHash`: the file's hash now (absent if it does not exist) |
 | 409 | `exists` | creating something that already exists. `currentHash` for files |
 | 409 | `is_folder` | a file operation on a folder |
@@ -151,6 +152,11 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `POST /api/checkpoint` | signed in | commit now with a message |
 | `GET /api/events` | signed in | every vault change, live (server-sent events) |
 | `GET /api/skills` | signed in | the skills in `Skills/` and whether Claude loads each |
+| `GET /api/schedule` | signed in | the schedules and their items, filtered |
+| `POST /api/schedule/items` | signed in | add a deadline under a course |
+| `POST /api/schedule/items/{id}` | signed in | change or tick off a deadline |
+| `GET /api/schedule/changes` | signed in | what a sync target has not seen yet |
+| `POST /api/schedule/sync` | signed in | record a sync |
 | `POST /mcp` | key only | the MCP endpoint for Claude |
 
 ### Sign-in and API keys
@@ -534,6 +540,134 @@ starter skills (`how-i-learn`, `using-the-vault`, `slide-notes`,
 `schedule-and-calendar`, `vault-over-http`) and commits them to the history
 as "Starter skills". They are ordinary files after that: edit or delete them.
 
+### Schedule
+
+Each term folder may hold a `Schedule.md` (any file named so, ignoring
+case). The server reads every one into the index, and reads it again
+whenever it changes, through the app or on disk. The format is the one the
+`schedule-and-calendar` skill teaches:
+
+- `# Title`, then a `## CODE - Name` heading per course (also split on
+  `–`, `—` or `: `).
+- Bullets under a course hold its links and details. A bullet that is
+  only links (after an optional `Label:`) gives the course's links. Any
+  other bullet is a detail, split into a label and text at the first `:`.
+- [Obsidian Tasks](https://publish.obsidian.md/tasks/) lines are the
+  deadlines: `- [ ] A3 Inverted Index 📅 2026-10-26 ⏰ 19:00`. `📅` (or
+  `📆`, `🗓`) is the due date, `⏰` a time (`19:00` or `7:00 pm`),
+  `🛫` the start date, `✅` the day it was done. `[x]` and `[X]` are done,
+  `[-]` is cancelled and counts as done. Other Tasks fields (`⏳`, `➕`,
+  `🔁`, `🆔`, priorities) are kept as written. Lines in front matter and
+  code blocks are not read.
+- A table with a `Weight` column gives the course's grade weights. Each
+  item gets the weight of the row whose name starts its title (`Midterm`,
+  `Final exam`), or else of a group row whose first word matches the
+  item's (`Assignments` for `A3 …` and `Assignment 3`, `Quizzes` for
+  `Quiz 2`).
+
+An item's `id` (16 hex characters) comes from its path, course and title,
+or from its `🆔` if it has one. It stays the same when the item's dates,
+time, done state or line change. Renaming an item gives it a new id.
+
+```json
+{"id": "3f0c9a1e5b7d2c48", "path": "Fall 2026/Schedule.md", "term": "Fall 2026", "line": 19,
+ "course": "CS451", "title": "Midterm", "due": "2026-11-10", "time": "19:00", "start": "",
+ "done": false, "doneDate": "", "weight": "20%", "weightRow": "Midterm"}
+```
+
+`line` counts from 1. `time` is 24-hour. Empty strings mean not set.
+
+#### `GET /api/schedule?from={date}&to={date}&course={code}&status={open|done|all}`
+
+Every schedule, then the items that match, soonest first (items without a
+due date last). `from` and `to` are inclusive due dates (YYYY-MM-DD) and
+leave out items without one. `course` ignores case.
+
+```json
+{"schedules": [{"path": "Fall 2026/Schedule.md", "term": "Fall 2026", "title": "Fall 2026 schedule",
+                "hash": "9f86d0…",
+                "courses": [{"code": "CS451", "name": "Data-Intensive Distributed Computing", "line": 8,
+                             "links": [{"text": "Piazza", "target": "https://…"},
+                                       {"text": "Lectures", "target": "CS451/Lectures", "wiki": true}],
+                             "details": [{"label": "Office hours", "text": "Wed 14:00–15:00"}],
+                             "weights": [{"item": "Midterm", "weight": "20%"}]}]}],
+ "items": [Item, …]}
+```
+
+The schedule's `hash` is the `baseHash` for the two routes below.
+
+#### `POST /api/schedule/items`
+
+```json
+{"course": "CS451", "title": "A6 Streaming", "due": "2026-12-01", "time": "4:00 pm", "start": "",
+ "baseHash": "9f86d0…", "path": "Fall 2026/Schedule.md"}
+```
+
+Adds `- [ ] A6 Streaming 📅 2026-12-01 ⏰ 16:00` under the course: before
+its first deadline due later, or after its last one, in the same list
+style. A course with no deadlines gets a new list above its weight table.
+`path` may be left out when one schedule has the course. Only that line
+and its line break are added: the rest of the file stays byte for byte.
+Response 201: `{"item": Item, "file": Written}`.
+
+#### `POST /api/schedule/items/{id}`
+
+```json
+{"baseHash": "9f86d0…", "done": true, "doneDate": "2026-11-10", "due": "2026-11-12", "time": "", "title": "…", "start": "…"}
+```
+
+Every field but `baseHash` is optional. A date or time of `""` removes it.
+`done: true` ticks the box and adds `✅` with `doneDate` (default: today
+on the server, in its `TZ`). `done: false` clears both. Only that line
+changes, with its fields in place and any it gains put where Tasks puts
+them. Response 200: `{"item": Item, "file": Written}`.
+
+Both writes go through the normal write path: the `baseHash` must be the
+schedule's current hash (409 `conflict` with `currentHash` otherwise),
+leases apply (423 `busy`), and the change shows in the history and the live
+event stream. Errors: 400 `bad_request` (a title of 1 to 300 characters
+without control characters or Tasks markers, dates as YYYY-MM-DD, a time),
+404 `not_found` (no such item or course), 409, 423, 507.
+
+#### Calendar sync
+
+The server holds no calendar credentials. Claude syncs a calendar through
+its own calendar connector, and the server keeps track of what each sync
+target (such as `google-calendar`) has seen: a journal of item changes and
+a cursor per target, plus the calendar event each item maps to. Target
+names are 1 to 64 lower-case letters, digits and single hyphens. The
+`schedule-and-calendar` skill teaches the routine.
+
+`GET /api/schedule/changes?target=google-calendar` gives the changes since
+the target's cursor, one per item (an item added and removed since then
+does not appear):
+
+```json
+{"target": "google-calendar", "firstSync": false, "syncedAt": "2026-12-18T09:00:00Z",
+ "since": 41, "cursor": 44,
+ "changes": [{"change": "changed", "item": Item, "eventId": "abc123"},
+             {"change": "removed", "item": Item, "eventId": "def456"},
+             {"change": "added", "item": Item}]}
+```
+
+A target that never synced gets every item as `added`, with
+`firstSync: true`. `item` is the item as it is now, or as it was when
+removed.
+
+`POST /api/schedule/sync` records that the calendar is up to date:
+
+```json
+{"target": "google-calendar", "cursor": 44, "events": {"3f0c9a1e5b7d2c48": "abc123", "7d3de2…": ""}}
+```
+
+`cursor` is the one `changes` gave. A cursor only moves forward, so
+changes made after that read stay for the next sync. `events` maps item ids
+to calendar event ids (at most 2000, ids up to 1024 characters), and `""`
+forgets one. The journal is pruned once every target has seen it. Response:
+`{"name": "google-calendar", "cursor": 44, "syncedAt": "…", "pending": 0}`,
+where `pending` is what changed after the cursor. Errors: 400
+`bad_request` (target, cursor past the latest change, or events).
+
 ## MCP endpoint
 
 #### `POST /mcp`
@@ -555,7 +689,10 @@ write tools also check the key themselves.
 
 **Instructions** (under 2 KB) tell Claude what the vault is, to load the
 skills `how-i-learn` and `using-the-vault`, how pages and `baseHash`
-conflicts work, and the note syntax.
+conflicts work, the schedule tools, and the note syntax. For a read-write
+key, when a sync target is behind the schedule, they end with a note
+naming it and how many items changed, and asking Claude to load
+`schedule-and-calendar` and offer the user a sync.
 
 **Results** are marked cacheable with scope `private` (per key).
 
@@ -578,6 +715,11 @@ the lease and until when.
 | `move` | no | rename or move a file (`baseHash`) or a folder |
 | `delete` | no | move a file (`baseHash`) or a folder to `.trash/`. Nothing in the trash can be deleted here |
 | `checkpoint` | no | commit to the history now, with a message |
+| `query_schedule` | yes | today's date, each schedule's path and hash, and the items matching `from`, `to`, `course` and `status`, up to 150. `courses` adds each course's links, details and weights |
+| `schedule_changes` | yes | `GET /api/schedule/changes` for a `target`, then what to do with it |
+| `add_schedule_item` | no | `POST /api/schedule/items`. Gives the item and the schedule's new hash |
+| `update_schedule_item` | no | `POST /api/schedule/items/{id}`. Gives the item and the schedule's new hash |
+| `record_schedule_sync` | no | `POST /api/schedule/sync` |
 
 **Skills.** The server offers the skills extension
 (`io.modelcontextprotocol/skills`): `skills/list` and `skills/get` describe

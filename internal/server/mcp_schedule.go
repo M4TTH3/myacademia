@@ -1,0 +1,223 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"myacademia/internal/schedule"
+)
+
+// maxToolItems keeps a query_schedule result well under a page.
+const maxToolItems = 150
+
+func (s *Server) addScheduleTools(srv *mcp.Server, readOnly bool) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "query_schedule",
+		Title:       "Query schedule",
+		Description: "Schedule and deadlines from each term's Schedule.md: items with course, title, due date and time, start date, done and grade weight, filtered by due dates, course or status. Also gives each schedule's hash for edits, and with courses its links, details and weights.",
+		Annotations: readHints,
+	}, s.toolQuerySchedule)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "schedule_changes",
+		Title:       "Schedule changes",
+		Description: "Schedule changes a sync target such as google-calendar has not seen yet: items added, changed or removed since it last synced, with the calendar event each maps to. A target that never synced gets every item. See the schedule-and-calendar skill.",
+		Annotations: readHints,
+	}, s.toolScheduleChanges)
+	if readOnly {
+		return
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "add_schedule_item",
+		Title:       "Add schedule item",
+		Description: "Schedule: add a deadline under a course in Schedule.md, in date order, as a task line. Needs baseHash, the schedule's hash from query_schedule.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, s.toolAddItem)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "update_schedule_item",
+		Title:       "Update schedule item",
+		Description: "Schedule: change or complete a deadline by editing its line in Schedule.md in place: title, due date, time, start date, or done. Needs the item's id and baseHash, the schedule's hash from query_schedule.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
+	}, s.toolUpdateItem)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "record_schedule_sync",
+		Title:       "Record schedule sync",
+		Description: "Schedule sync: record that a target such as google-calendar is up to date to the cursor schedule_changes gave, and which calendar event each item maps to.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
+	}, s.toolRecordSync)
+}
+
+type queryScheduleIn struct {
+	From    string `json:"from,omitempty" jsonschema:"first due date to include, YYYY-MM-DD"`
+	To      string `json:"to,omitempty" jsonschema:"last due date to include, YYYY-MM-DD"`
+	Course  string `json:"course,omitempty" jsonschema:"a course code, such as CS451"`
+	Status  string `json:"status,omitempty" jsonschema:"open (not done), done, or all (the default)"`
+	Courses bool   `json:"courses,omitempty" jsonschema:"also return each course's links, details and grade weights"`
+}
+
+type changesIn struct {
+	Target string `json:"target" jsonschema:"the sync target, such as google-calendar"`
+}
+
+type addItemIn struct {
+	Path     string `json:"path,omitempty" jsonschema:"the Schedule.md, such as Fall 2026/Schedule.md. Leave out if only one schedule has the course"`
+	Course   string `json:"course" jsonschema:"the course code of the section to add it to, such as CS451"`
+	Title    string `json:"title" jsonschema:"what is due, such as A6 Streaming"`
+	Due      string `json:"due,omitempty" jsonschema:"due date, YYYY-MM-DD"`
+	Time     string `json:"time,omitempty" jsonschema:"time of day it is due, such as 16:00"`
+	Start    string `json:"start,omitempty" jsonschema:"start date, YYYY-MM-DD"`
+	BaseHash string `json:"baseHash" jsonschema:"the schedule's hash from query_schedule"`
+}
+
+type updateItemIn struct {
+	ID       string  `json:"id" jsonschema:"the item's id from query_schedule"`
+	BaseHash string  `json:"baseHash" jsonschema:"the schedule's hash from query_schedule"`
+	Title    *string `json:"title,omitempty" jsonschema:"new title"`
+	Due      *string `json:"due,omitempty" jsonschema:"new due date, YYYY-MM-DD, or empty to remove it"`
+	Time     *string `json:"time,omitempty" jsonschema:"new time of day, such as 16:00, or empty to remove it"`
+	Start    *string `json:"start,omitempty" jsonschema:"new start date, YYYY-MM-DD, or empty to remove it"`
+	Done     *bool   `json:"done,omitempty" jsonschema:"true to tick it off, false to reopen it"`
+	DoneDate string  `json:"doneDate,omitempty" jsonschema:"the day it was done, YYYY-MM-DD. Defaults to today"`
+}
+
+type recordSyncIn struct {
+	Target string            `json:"target" jsonschema:"the sync target, such as google-calendar"`
+	Cursor int64             `json:"cursor" jsonschema:"the cursor schedule_changes gave"`
+	Events map[string]string `json:"events,omitempty" jsonschema:"item id to the calendar event id you created or updated for it. Empty string for an item whose event you deleted"`
+}
+
+type fileRef struct {
+	Path    string            `json:"path"`
+	Term    string            `json:"term"`
+	Hash    string            `json:"hash"`
+	Courses []schedule.Course `json:"courses,omitempty"`
+}
+
+func (s *Server) toolQuerySchedule(ctx context.Context, _ *mcp.CallToolRequest, in queryScheduleIn) (*mcp.CallToolResult, any, error) {
+	snap, err := s.schedule.Query(ctx, schedule.Filter{From: in.From, To: in.To, Course: in.Course, Status: in.Status})
+	if err != nil {
+		return nil, nil, s.toolError("query_schedule", err)
+	}
+	files := make([]fileRef, len(snap.Schedules))
+	for i, f := range snap.Schedules {
+		files[i] = fileRef{Path: f.Path, Term: f.Term, Hash: f.Hash}
+		if in.Courses {
+			files[i].Courses = f.Courses
+		}
+	}
+	out := map[string]any{"today": time.Now().Format("2006-01-02"), "schedules": files, "items": snap.Items}
+	if len(snap.Items) > maxToolItems {
+		out["items"] = snap.Items[:maxToolItems]
+		out["note"] = fmt.Sprintf("%d more items not shown. Narrow the query with from, to, course or status", len(snap.Items)-maxToolItems)
+	}
+	if len(files) == 0 {
+		out["note"] = "there is no Schedule.md in the vault yet"
+	}
+	return jsonResult(out), nil, nil
+}
+
+func (s *Server) toolScheduleChanges(ctx context.Context, _ *mcp.CallToolRequest, in changesIn) (*mcp.CallToolResult, any, error) {
+	feed, err := s.schedule.Changes(ctx, in.Target)
+	if err != nil {
+		return nil, nil, s.toolError("schedule_changes", err)
+	}
+	next := "Nothing to do: the target is up to date."
+	if len(feed.Changes) > 0 {
+		next = "Make these changes in the calendar, then call record_schedule_sync with this cursor and, for each item, the event id you created or updated (\"\" for one whose event you deleted)."
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(feed), &mcp.TextContent{Text: next}}}, nil, nil
+}
+
+func (s *Server) toolAddItem(ctx context.Context, req *mcp.CallToolRequest, in addItemIn) (*mcp.CallToolResult, any, error) {
+	actor, err := writer(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	it, file, err := s.addItem(ctx, actor, in.Path, in.Course, schedule.NewItem{Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start}, in.BaseHash)
+	if err != nil {
+		return nil, nil, s.scheduleToolError("add_schedule_item", err)
+	}
+	return jsonResult(map[string]any{"item": it, "hash": file.Hash}), nil, nil
+}
+
+func (s *Server) toolUpdateItem(ctx context.Context, req *mcp.CallToolRequest, in updateItemIn) (*mcp.CallToolResult, any, error) {
+	actor, err := writer(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	it, file, err := s.updateItem(ctx, actor, in.ID, schedule.Change{
+		Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start, Done: in.Done, DoneDate: in.DoneDate,
+	}, in.BaseHash)
+	if err != nil {
+		return nil, nil, s.scheduleToolError("update_schedule_item", err)
+	}
+	return jsonResult(map[string]any{"item": it, "hash": file.Hash}), nil, nil
+}
+
+func (s *Server) toolRecordSync(ctx context.Context, req *mcp.CallToolRequest, in recordSyncIn) (*mcp.CallToolResult, any, error) {
+	if _, err := writer(req); err != nil {
+		return nil, nil, err
+	}
+	t, err := s.schedule.Ack(ctx, in.Target, in.Cursor, in.Events)
+	if err != nil {
+		return nil, nil, s.toolError("record_schedule_sync", err)
+	}
+	return jsonResult(t), nil, nil
+}
+
+// scheduleToolError says how to recover from a conflict on the schedule.
+func (s *Server) scheduleToolError(tool string, err error) error {
+	err = s.toolError(tool, err)
+	if strings.HasPrefix(err.Error(), "conflict:") {
+		return fmt.Errorf("%s. Call query_schedule again for its hash and redo the change", strings.TrimSuffix(err.Error(), ". Read the file again and redo your change on its current text"))
+	}
+	return err
+}
+
+// staleNote tells a new full-access session which sync targets are behind.
+func (s *Server) staleNote(ctx context.Context) string {
+	ts, err := s.schedule.Targets(ctx)
+	if err != nil {
+		s.log.Error("sync targets", "route", "/mcp", "err", err.Error())
+		return ""
+	}
+	var behind []string
+	for _, t := range ts {
+		if t.Pending > 0 {
+			behind = append(behind, fmt.Sprintf("%s (%d)", t.Name, t.Pending))
+		}
+	}
+	if len(behind) == 0 {
+		return ""
+	}
+	return "\n\nCalendar: the schedule has changes these sync targets have not seen: " + strings.Join(behind, ", ") +
+		". Load the schedule-and-calendar skill and offer the user a sync."
+}
+
+// staleMiddleware adds staleNote to the instructions a client gets when it connects.
+func (s *Server) staleMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		res, err := next(ctx, method, req)
+		if err != nil {
+			return res, err
+		}
+		switch r := res.(type) {
+		case *mcp.InitializeResult:
+			if note := s.staleNote(ctx); note != "" {
+				c := *r
+				c.Instructions += note
+				return &c, nil
+			}
+		case *mcp.DiscoverResult:
+			if note := s.staleNote(ctx); note != "" {
+				c := *r
+				c.Instructions += note
+				return &c, nil
+			}
+		}
+		return res, err
+	}
+}

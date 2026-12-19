@@ -18,6 +18,7 @@ import (
 	"myacademia/internal/history"
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
+	"myacademia/internal/schedule"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
 )
@@ -77,8 +78,10 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 	}
 	idx := index.New(data.DB, v, log)
 	hist := history.New(repo, data.DB, v, log)
+	sched := schedule.NewStore(data.DB, v, idx, log)
 	v.Observe(idx.Apply)
 	v.Observe(hist.Record)
+	v.Observe(sched.Apply)
 	o := Options{
 		Logger:      log,
 		Username:    testUser,
@@ -91,6 +94,7 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 		Index:       idx,
 		History:     hist,
 		Leases:      leases,
+		Schedule:    sched,
 		TempDir:     data.Temp,
 	}
 	for _, m := range mutate {

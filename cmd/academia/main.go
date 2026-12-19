@@ -25,6 +25,7 @@ import (
 	"myacademia/internal/history"
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
+	"myacademia/internal/schedule"
 	"myacademia/internal/server"
 	"myacademia/internal/skills"
 	"myacademia/internal/store"
@@ -84,9 +85,12 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	idx := index.New(data.DB, v, log)
 	hist := history.New(repo, data.DB, v, log)
+	sched := schedule.NewStore(data.DB, v, idx, log)
 	// Changes update the index and are journalled for the next commit message.
+	// The schedule reads the index, so it comes after it.
 	v.Observe(idx.Apply)
 	v.Observe(hist.Record)
+	v.Observe(sched.Apply)
 
 	// Catch up with anything changed on disk while the server was down.
 	st, err := idx.Reconcile(ctx)
@@ -94,6 +98,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("index the vault: %w", err)
 	}
 	log.Info("index reconciled", "files", st.Files, "added", st.Added, "updated", st.Updated, "removed", st.Removed)
+	if err := sched.Reconcile(ctx); err != nil {
+		return fmt.Errorf("read the schedules: %w", err)
+	}
 	// A vault without a Skills folder gets the starter skills, in a commit of their own.
 	if seeded, err := skills.Seed(ctx, v, "server"); err != nil {
 		return fmt.Errorf("create the starter skills: %w", err)
@@ -118,6 +125,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		Index:          idx,
 		History:        hist,
 		Leases:         leases,
+		Schedule:       sched,
 		TempDir:        data.Temp,
 		PlainHTTP:      cfg.PlainHTTP,
 		TrustedProxies: cfg.TrustedProxies,
@@ -160,7 +168,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 			case <-syncCtx.Done():
 				return
 			case <-t.C:
-				syncVault(syncCtx, log, idx, hist, "timer")
+				syncVault(syncCtx, log, idx, sched, hist, "timer")
 			}
 		}
 	}()
@@ -183,7 +191,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	// so this gets its own.
 	finalCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	syncVault(finalCtx, log, idx, hist, "shutdown")
+	syncVault(finalCtx, log, idx, sched, hist, "shutdown")
 	if serveErr != nil {
 		return serveErr
 	}
@@ -191,12 +199,15 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	return nil
 }
 
-// syncVault reconciles the index with the files and commits the vault to jj.
-func syncVault(ctx context.Context, log *slog.Logger, idx *index.Index, hist *history.History, why string) {
+// syncVault reconciles the index and schedules with the files and commits the vault to jj.
+func syncVault(ctx context.Context, log *slog.Logger, idx *index.Index, sched *schedule.Store, hist *history.History, why string) {
 	if st, err := idx.Reconcile(ctx); err != nil {
 		log.Error("index reconcile failed", "err", err.Error())
 	} else if st.Added+st.Updated+st.Removed > 0 {
 		log.Info("index reconciled", "files", st.Files, "added", st.Added, "updated", st.Updated, "removed", st.Removed)
+	}
+	if err := sched.Reconcile(ctx); err != nil {
+		log.Error("schedule reconcile failed", "err", err.Error())
 	}
 	id, err := hist.Commit(ctx, "")
 	if err != nil {

@@ -1,0 +1,239 @@
+// The prototype's dashboard: what is due this week or next, and each course from the term's Schedule.md.
+
+import { Fragment, useEffect, useMemo, useReducer, useState } from "react";
+import { useApp } from "../app/context.tsx";
+import { Bar } from "../components/Bar.tsx";
+import { Icon } from "../components/Icon.tsx";
+import { toast } from "../components/Toasts.tsx";
+import { why, type Course, type ScheduleFile, type ScheduleItem } from "../lib/api.ts";
+import { clock, currentSchedules, dateOf, daysBetween, relDue, summary, weekOf, ymd } from "../lib/due.ts";
+import { fileUrl } from "../lib/paths.ts";
+import { tick, useSchedule, useScheduleFailed } from "../lib/schedule.ts";
+import { shortDate } from "../lib/time.ts";
+import { Markdown } from "../markdown/render.tsx";
+import { parse } from "../markdown/parse.ts";
+
+const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
+const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+
+type DueView = "week" | "list";
+
+function savedView(): DueView {
+  try {
+    return localStorage.getItem("due-view") === "list" ? "list" : "week";
+  } catch {
+    return "week";
+  }
+}
+
+export function Dashboard() {
+  const { courseClass } = useApp();
+  const sched = useSchedule();
+  const failed = useScheduleFailed();
+  const [view, setView] = useState<DueView>(savedView);
+  const today = ymd(new Date());
+
+  // A tab left open overnight shows the new day once it is seen again.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const onShow = () => document.visibilityState === "visible" && rerender();
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, []);
+
+  const current = useMemo(() => (sched ? currentSchedules(sched.schedules, sched.items, today) : []), [sched, today]);
+  const items = useMemo(() => {
+    const paths = new Set(current.map((f) => f.path));
+    return (sched?.items ?? []).filter((i) => paths.has(i.path));
+  }, [sched, current]);
+
+  const show = (v: DueView) => {
+    setView(v);
+    try {
+      localStorage.setItem("due-view", v);
+    } catch {
+      // storage may be off
+    }
+  };
+  const cls = (term: string, code: string) => courseClass(term + "/" + code);
+
+  let body;
+  if (!sched) {
+    body = failed ? <div className="empty-state"><p>The schedule could not be loaded.</p></div> : null;
+  } else if (sched.schedules.length === 0) {
+    body = (
+      <div className="empty-state">
+        <p>No schedule yet. Add a Schedule.md to a term's folder, such as Fall 2026/Schedule.md, with a heading for each course and its deadlines as tasks.</p>
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        <h2 className="sec">
+          <span>{view === "list" ? "Next up" : "This week"}</span>
+          <span className="seg" role="group" aria-label="Show what is due as">
+            {(["week", "list"] as const).map((v) => (
+              <button key={v} type="button" className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => show(v)}>
+                {v === "week" ? "Week" : "List"}
+              </button>
+            ))}
+          </span>
+        </h2>
+        {view === "week" ? <Week items={items} today={today} cls={cls} /> : <NextUp items={items} today={today} cls={cls} />}
+
+        <h2 className="sec">
+          Courses
+          {current.map((f) => (
+            <a key={f.path} href={fileUrl(f.path)}>{current.length > 1 ? `Open ${f.term || "the"} schedule` : "Open Schedule.md"}</a>
+          ))}
+        </h2>
+        <div className="courses">
+          {current.flatMap((f) => f.courses.map((c) => (
+            <CourseCard key={f.path + "\n" + c.code} file={f} course={c} cls={cls(f.term, c.code)}
+              items={items.filter((i) => i.path === f.path && i.course === c.code)} />
+          )))}
+        </div>
+        {/* Recent sessions join the dashboard here in milestone 6. */}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Bar here="Dashboard" />
+      <div className="page">
+        <h1 className="page-title">{longDate.format(new Date())}</h1>
+        {sched && sched.schedules.length > 0 && <p className="page-sub">{summary(items, today)}</p>}
+        {body}
+      </div>
+    </>
+  );
+}
+
+type ClassOf = (term: string, code: string) => string;
+
+function Week({ items, today, cls }: { items: ScheduleItem[]; today: string; cls: ClassOf }) {
+  const days = weekOf(today);
+  return (
+    <ol className="week">
+      {days.map((d) => {
+        const due = items.filter((i) => i.due === d);
+        const isToday = d === today;
+        return (
+          <li key={d} className={"day" + (isToday ? " is-today" : due.length ? "" : " is-empty")}>
+            <div className="day-head">
+              <span>{isToday ? "Today" : weekday.format(dateOf(d))}</span>
+              <span className="dom num">{dateOf(d).getDate()}</span>
+            </div>
+            {due.length > 0 && (
+              <ul className="day-items">
+                {due.map((i) => (
+                  <li key={i.id} className={"due " + cls(i.term, i.course) + (i.done ? " is-done" : "")}>
+                    <span className="dot" />
+                    <span><b>{i.course}</b>{i.title}{i.time && <span className="faint">{clock(i.time)}</span>}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Everything not done, across every course, soonest first. */
+function NextUp({ items, today, cls }: { items: ScheduleItem[]; today: string; cls: ClassOf }) {
+  const open = items.filter((i) => !i.done && i.due);
+  return (
+    <ul className="list tasks">
+      {open.length === 0 && <li><span className="none">Nothing left to hand in.</span></li>}
+      {open.map((i) => (
+        <li key={i.id} className={cls(i.term, i.course) + (daysBetween(today, i.due) <= 3 ? " is-soon" : "")}>
+          <Tick item={i} />
+          <span className="t" title={i.title}><b>{i.course}</b>{i.title}</span>
+          <span className="when">
+            <span className="rel">{relDue(i.due, today)}</span>
+            <span className="d num">{dayLabel.format(dateOf(i.due))}{i.time && ", " + clock(i.time)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Tick({ item }: { item: ScheduleItem }) {
+  return (
+    <button className="tick" type="button" aria-label={(item.done ? "Mark as not done: " : "Mark as done: ") + item.title}
+      onClick={() => tick(item, !item.done).catch((e) => toast(why(e)))}>
+      <Icon name="check" />
+    </button>
+  );
+}
+
+function CourseCard({ file, course, items, cls }: { file: ScheduleFile; course: Course; items: ScheduleItem[]; cls: string }) {
+  const done = items.filter((i) => i.done).length;
+  const next = items.find((i) => !i.done);
+  return (
+    <article className={"course " + cls}>
+      <div className="course-head">
+        <span className="dot" />
+        <span className="course-code">{course.code}</span>
+        <span className="course-count num">{done} of {items.length} done</span>
+      </div>
+      <p className="course-name">{course.name}</p>
+      <div className="progress"><span style={{ width: items.length ? `${Math.round((100 * done) / items.length)}%` : 0 }} /></div>
+      {items.length > 0 && (
+        <ul className="items">
+          {items.map((i) => (
+            <li key={i.id} className={i.done ? "is-done" : i === next ? "is-next" : undefined}>
+              <Tick item={i} />
+              <span className="t" title={i.title}>{i.title}</span>
+              <span className="d num">{i.due && shortDate(i.due)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {course.weights.length > 0 && (
+        <dl className="weights">
+          {course.weights.map((w, n) => (
+            <Fragment key={n}><dt>{w.item}</dt><dd className="num">{w.weight}</dd></Fragment>
+          ))}
+        </dl>
+      )}
+      {(course.links.length > 0 || course.details.length > 0) && <CourseFoot file={file} course={course} />}
+    </article>
+  );
+}
+
+const webLink = /^(https?:|mailto:)/i;
+
+function CourseFoot({ file, course }: { file: ScheduleFile; course: Course }) {
+  const { links, openSource } = useApp();
+  const details = useMemo(
+    () => course.details.map((d) => parse(d.label ? `**${d.label}:** ${d.text}` : d.text).tokens),
+    [course.details],
+  );
+  return (
+    <div className="course-foot">
+      {course.links.map((l, n) => {
+        if (l.wiki) {
+          const to = links.resolve(l.target, file.path);
+          return to ? <a key={n} href={fileUrl(to)}>{l.text}</a> : <span key={n} className="faint">{l.text}</span>;
+        }
+        return webLink.test(l.target)
+          ? <a key={n} href={l.target} target="_blank" rel="noreferrer">{l.text}</a>
+          : <span key={n} className="faint">{l.text}</span>;
+      })}
+      {details.length > 0 && (
+        <details className="fold">
+          <summary>Times and policies</summary>
+          {details.map((tokens, n) => (
+            <Markdown key={n} tokens={tokens} opts={{ notePath: file.path, links, openSource, ancestors: [] }} />
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}

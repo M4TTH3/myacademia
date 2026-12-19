@@ -141,7 +141,8 @@ func TestMCPFileTools(t *testing.T) {
 	key, _ := ts.createKey(s, "claude", false)
 	cs := connectMCP(t, ts, key)
 
-	want := []string{"checkpoint", "delete", "edit_file", "file_history", "get_links", "get_skill", "list_folder", "move", "read_file", "search", "write_file"}
+	want := []string{"add_schedule_item", "checkpoint", "delete", "edit_file", "file_history", "get_links", "get_skill", "list_folder", "move",
+		"query_schedule", "read_file", "record_schedule_sync", "schedule_changes", "search", "update_schedule_item", "write_file"}
 	if got := toolNames(t, cs); !slices.Equal(got, want) {
 		t.Fatalf("tools: %v", got)
 	}
@@ -256,7 +257,7 @@ func TestMCPReadOnlyKey(t *testing.T) {
 	key, _ := ts.createKey(s, "reader", true)
 	cs := connectMCP(t, ts, key)
 
-	if got := toolNames(t, cs); !slices.Equal(got, []string{"file_history", "get_links", "get_skill", "list_folder", "read_file", "search"}) {
+	if got := toolNames(t, cs); !slices.Equal(got, []string{"file_history", "get_links", "get_skill", "list_folder", "query_schedule", "read_file", "schedule_changes", "search"}) {
 		t.Fatalf("read-only tools: %v", got)
 	}
 	if !strings.Contains(cs.InitializeResult().Instructions, "read-only") {

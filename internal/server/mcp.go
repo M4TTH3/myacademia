@@ -86,6 +86,10 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private" },
 	})
 	s.addTools(srv, readOnly)
+	s.addScheduleTools(srv, readOnly)
+	if !readOnly {
+		srv.AddReceivingMiddleware(s.staleMiddleware)
+	}
 
 	// Skill files are read as resources under skill://<name>/<path>.
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
@@ -181,6 +185,8 @@ Skills: at the start of a conversation that uses the vault, load the skills how-
 Reading: read_file returns a file's hash and text a page at a time. Pass nextOffset as offset to read on. Images come back as images. PDFs and other binary files need the HTTP API (skill vault-over-http).
 
 Changing: write_file and edit_file need the baseHash from your last read of that file. On a conflict the file changed since you read it, usually because the user edited it: read it again and redo the change, never overwrite blindly. busy means the user has the file open in the editor: wait. delete moves to .trash/. Every change is kept in history with your key's name.
+
+Schedule: each term has a Schedule.md of deadlines under a heading per course. query_schedule lists them by due date, course or status. add_schedule_item and update_schedule_item change one line in place, with the schedule's hash from query_schedule as baseHash. Calendar sync goes through your own calendar tools: load the schedule-and-calendar skill first.
 
 Notes are Obsidian-flavoured markdown: [[wikilinks]] by file name, ![[deck.pdf#page=7]] embeds a slide, callouts, task lines with dates, inline $...$ and display $$...$$ LaTeX.`
 

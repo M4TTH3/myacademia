@@ -159,6 +159,47 @@ var migrations = []string{
 		dest  TEXT    NOT NULL,
 		note  TEXT    NOT NULL
 	) STRICT;`,
+
+	// 3: the parsed schedules and the change feed for calendar sync.
+	`CREATE TABLE schedules (
+		path   TEXT    PRIMARY KEY,
+		hash   TEXT    NOT NULL,
+		parser INTEGER NOT NULL, -- parser version, so a newer one reads it again
+		doc    TEXT    NOT NULL  -- JSON: title and courses
+	) STRICT;
+
+	-- Also what the change feed compares a new parse with, so it is not
+	-- cleared by an index rebuild.
+	CREATE TABLE schedule_items (
+		id   TEXT    PRIMARY KEY,
+		path TEXT    NOT NULL,
+		seq  INTEGER NOT NULL, -- order in the file
+		item TEXT    NOT NULL  -- JSON
+	) STRICT;
+	CREATE INDEX schedule_items_path ON schedule_items (path);
+
+	-- Item changes, kept until every sync target has seen them.
+	CREATE TABLE schedule_changes (
+		seq  INTEGER PRIMARY KEY AUTOINCREMENT,
+		at   INTEGER NOT NULL, -- Unix milliseconds
+		id   TEXT    NOT NULL,
+		kind TEXT    NOT NULL CHECK (kind IN ('added', 'changed', 'removed')),
+		item TEXT    NOT NULL  -- JSON, after the change (before it for removed)
+	) STRICT;
+
+	CREATE TABLE sync_targets (
+		name      TEXT    PRIMARY KEY,
+		cursor    INTEGER NOT NULL, -- the last schedule_changes seq it has seen
+		synced_at INTEGER NOT NULL  -- Unix milliseconds
+	) STRICT;
+
+	-- The calendar event each item maps to, per target.
+	CREATE TABLE sync_events (
+		target TEXT NOT NULL REFERENCES sync_targets (name) ON DELETE CASCADE,
+		item   TEXT NOT NULL,
+		event  TEXT NOT NULL,
+		PRIMARY KEY (target, item)
+	) STRICT;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

@@ -85,6 +85,29 @@ func exerciseMCP(h *harness) {
 	call("delete", map[string]any{"path": moved, "baseHash": edited}, false)
 	call("delete", map[string]any{"path": ".trash/" + moved, "baseHash": edited}, true)
 
+	// The schedule and the calendar feed.
+	sched := call("query_schedule", map[string]any{"course": "CS451", "courses": true}, false)
+	var snap struct {
+		Schedules []struct{ Hash string }
+		Items     []struct{ ID, Title string }
+	}
+	json.Unmarshal([]byte(sched[0]), &snap)
+	if len(snap.Schedules) != 1 || len(snap.Items) == 0 {
+		h.t.Fatalf("[%s] query_schedule: %v", h.step, sched)
+	}
+	call("query_schedule", map[string]any{"from": pw}, true)
+	call("add_schedule_item", map[string]any{"course": "CS451", "title": "A3 Inverted Index", "due": "2026-10-26", "baseHash": pw}, true)
+	sh := hashIn(call("add_schedule_item", map[string]any{"course": "CS451", "title": "A3 Inverted Index", "due": "2026-10-26", "baseHash": snap.Schedules[0].Hash}, false))
+	first := snap.Items[0].ID
+	call("update_schedule_item", map[string]any{"id": first, "done": true, "baseHash": pw}, true)
+	call("update_schedule_item", map[string]any{"id": first, "done": true, "baseHash": sh}, false)
+	call("schedule_changes", map[string]any{"target": pw}, true)
+	feed := call("schedule_changes", map[string]any{"target": "google-calendar"}, false)
+	var cur struct{ Cursor int64 }
+	json.Unmarshal([]byte(feed[0]), &cur)
+	call("record_schedule_sync", map[string]any{"target": "google-calendar", "cursor": cur.Cursor + 1000, "events": map[string]any{first: pw}}, true)
+	call("record_schedule_sync", map[string]any{"target": "google-calendar", "cursor": cur.Cursor, "events": map[string]any{first: "canary-event-mcp"}}, false)
+
 	// Skills, through the extension and through the fallback tool.
 	call("get_skill", nil, false)
 	call("get_skill", map[string]any{"name": "how-i-learn"}, false)
@@ -110,7 +133,7 @@ func exerciseMCP(h *harness) {
 	// A read-only key reads and gets no write tools.
 	ro := h.mcpConnect(h.reader)
 	tools, err := ro.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 6 {
+	if err != nil || len(tools.Tools) != 8 {
 		h.t.Fatalf("[%s] read-only tools: %v %v", h.step, tools, err)
 	}
 	if _, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": notePath}}); err != nil {

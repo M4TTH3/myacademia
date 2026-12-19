@@ -62,6 +62,10 @@ func (s *Server) rebuildIndex(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, "rebuild index", err)
 		return
 	}
+	if err := s.schedule.Reconcile(r.Context()); err != nil {
+		s.internalError(w, r, "reconcile schedule", err)
+		return
+	}
 	s.log.Info("index rebuilt", "files", st.Files)
 	writeJSON(w, http.StatusOK, st)
 }

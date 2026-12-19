@@ -73,6 +73,7 @@ var exercises = []struct {
 	{"search, links and the index", exerciseSearch},
 	{"history", exerciseHistory},
 	{"read-only key on the vault", exerciseReadOnlyVault},
+	{"schedule and calendar feed", exerciseSchedule},
 	{"live event stream", exerciseEvents},
 	{"MCP endpoint and served skills", exerciseMCP},
 	{"failed sign-ins up to the rate limit", exerciseFailedSignIns},

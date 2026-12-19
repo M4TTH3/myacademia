@@ -6,8 +6,10 @@ materials, a reader that works on a phone, and a door for Claude. See
 
 Built so far: the server with sign-in and API keys, the vault API (files,
 revisions, leases, uploads, zips, search, links, jj history), the web app
-(reader, editor, viewers, search, history, skills, settings, live refresh)
-and the Claude door (MCP tools and served skills at `/mcp`).
+(reader, editor, viewers, search, history, skills, settings, live refresh),
+the Claude door (MCP tools and served skills at `/mcp`), and the schedule
+(each term's `Schedule.md` read into deadlines, the dashboard, and calendar
+sync through Claude).
 
 ## Run locally
 
@@ -36,7 +38,9 @@ cookie work without TLS. Never use it on a public server.
 | `-trusted-proxies` | none | comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted |
 
 The username and password come only from `ACADEMIA_USERNAME` and
-`ACADEMIA_PASSWORD`. Changing either signs out every browser. API keys keep
+`ACADEMIA_PASSWORD`. Changing either signs out every browser. `TZ` (such as
+`America/Toronto`) sets the server's time zone, which decides the date a
+deadline ticked off through the API or by Claude is marked done. API keys keep
 working until you revoke them in Settings. Cgo is never used, so `CGO_ENABLED=0` works on machines
 without a C compiler. The Makefile sets it.
 
@@ -96,6 +100,27 @@ skills, in their own history commit:
 | `slide-notes` | rewrite a lecture deck into a study note with each slide embedded |
 | `schedule-and-calendar` | read and update `Schedule.md`, sync your calendar |
 | `vault-over-http` | uploads, downloads and bulk work with curl |
+
+## Schedule
+
+Each term folder can hold a `Schedule.md`: a `## CODE - Name` heading per
+course with its links and details as bullets, its deadlines as
+[Obsidian Tasks](https://publish.obsidian.md/tasks/) lines
+(`- [ ] A3 Inverted Index 📅 2026-10-26 ⏰ 19:00`) and its grade weights as
+a table. See `testdata/sample-vault/Fall 2026/Schedule.md`. The server
+keeps the deadlines in its index and updates them as the file changes.
+
+The app opens on the dashboard: what is due this week (or as one list,
+soonest first), and a card per course with its deadlines, progress, weights,
+links and details. Ticking a deadline off there, or having Claude add, move
+or tick one, edits only that line of the file.
+
+The server never holds calendar credentials. Claude syncs your calendar
+through its own calendar connector: it asks the server what changed since
+the calendar last synced, makes those changes, and records which event
+belongs to each deadline. When the calendar is behind, Claude is told so
+when it connects. The `schedule-and-calendar` skill teaches the routine, and
+the API is in [docs/api.md](docs/api.md#schedule).
 
 ## Use an API key
 
@@ -160,8 +185,8 @@ Content-Security-Policy allows nothing else.
   page. Raw HTML in notes shows as text.
 - `src/lib/links.ts` resolves `[[links]]` like the server's
   `internal/index/links.go`. Keep the two in step.
-- The CSRF token lives in memory only. `localStorage` holds only the theme
-  and the sidebar state.
+- The CSRF token lives in memory only. `localStorage` holds only the theme,
+  the sidebar state and the dashboard's Week or List choice.
 
 ## Test
 

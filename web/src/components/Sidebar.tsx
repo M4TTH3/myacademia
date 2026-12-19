@@ -1,4 +1,4 @@
-// Dashboard and Sessions join the sidebar in later milestones.
+// Sessions join the sidebar in milestone 6.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useApp } from "../app/context.tsx";
@@ -14,11 +14,14 @@ export function Sidebar({ open, current, file }: { open: boolean; current: strin
   const { openPalette } = useApp();
   return (
     <aside className={open ? "side is-open" : "side"} aria-label="Main">
-      <a className="brand" href="/files/"><span className="brand-mark">m</span>MyAcademia</a>
+      <a className="brand" href="/"><span className="brand-mark">m</span>MyAcademia</a>
       <button className="search-btn" type="button" onClick={openPalette}>
         <Icon name="search" />Search <kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
       <nav>
+        <a className={"nav-item" + (current === "/" ? " is-current" : "")} href="/" aria-current={current === "/" ? "page" : undefined}>
+          <Icon name="home" />Dashboard
+        </a>
         <div className="nav-label">Files</div>
         <Tree current={file} />
         <a className={"nav-item trash-link" + (current === "/trash" ? " is-current" : "")} href="/trash">

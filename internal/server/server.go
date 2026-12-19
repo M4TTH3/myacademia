@@ -18,6 +18,7 @@ import (
 	"myacademia/internal/history"
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
+	"myacademia/internal/schedule"
 	"myacademia/internal/vault"
 )
 
@@ -31,11 +32,12 @@ type Options struct {
 	Limiter     *auth.SignInLimiter
 	FrontendDir string
 
-	Vault   *vault.Vault
-	Index   *index.Index
-	History *history.History
-	Leases  *lease.Store
-	TempDir string // private scratch space (state/tmp) for old versions being served
+	Vault    *vault.Vault
+	Index    *index.Index
+	History  *history.History
+	Leases   *lease.Store
+	Schedule *schedule.Store
+	TempDir  string // private scratch space (state/tmp) for old versions being served
 
 	// PlainHTTP is for local development without TLS. The session cookie
 	// loses Secure and its __Host- prefix, and HSTS is not sent.
@@ -59,13 +61,14 @@ type Server struct {
 	cookieName     string
 	handler        http.Handler
 
-	vault   *vault.Vault
-	index   *index.Index
-	history *history.History
-	leases  *lease.Store
-	tempDir string
-	hub     *eventHub
-	mcp     http.Handler
+	vault    *vault.Vault
+	index    *index.Index
+	history  *history.History
+	leases   *lease.Store
+	schedule *schedule.Store
+	tempDir  string
+	hub      *eventHub
+	mcp      http.Handler
 
 	untrustedXFF sync.Once
 }
@@ -73,7 +76,7 @@ type Server struct {
 // New builds a Server. The frontend directory must exist and hold index.html.
 func New(o Options) (*Server, error) {
 	if o.Logger == nil || o.Sessions == nil || o.Keys == nil || o.Limiter == nil ||
-		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.TempDir == "" {
+		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.Schedule == nil || o.TempDir == "" {
 		return nil, errors.New("server: missing a required option")
 	}
 	if o.Username == "" {
@@ -103,6 +106,7 @@ func New(o Options) (*Server, error) {
 		index:          o.Index,
 		history:        o.History,
 		leases:         o.Leases,
+		schedule:       o.Schedule,
 		tempDir:        o.TempDir,
 		hub:            newEventHub(),
 	}
@@ -195,6 +199,14 @@ var routes = []route{
 	{"POST /api/checkpoint", signedIn, (*Server).checkpoint},
 
 	{"GET /api/events", signedIn, (*Server).events},
+
+	// The schedule parsed from each Schedule.md, edits to single items, and
+	// the change feed for calendar sync.
+	{"GET /api/schedule", signedIn, (*Server).getSchedule},
+	{"POST /api/schedule/items", signedIn, (*Server).addScheduleItem},
+	{"POST /api/schedule/items/{id}", signedIn, (*Server).updateScheduleItem},
+	{"GET /api/schedule/changes", signedIn, (*Server).scheduleChanges},
+	{"POST /api/schedule/sync", signedIn, (*Server).scheduleSync},
 
 	// Skills and Claude's MCP door. Every MCP call is a POST, so read-only
 	// keys reach /mcp and get a server with only the read tools.

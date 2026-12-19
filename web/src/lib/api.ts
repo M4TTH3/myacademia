@@ -60,6 +60,50 @@ export interface Backlink {
   title: string;
 }
 
+export interface CourseLink {
+  text: string;
+  target: string;
+  wiki?: boolean;
+}
+
+export interface Course {
+  code: string;
+  name: string;
+  line: number;
+  links: CourseLink[];
+  details: { label: string; text: string }[];
+  weights: { item: string; weight: string }[];
+}
+
+export interface ScheduleFile {
+  path: string;
+  term: string;
+  title: string;
+  hash: string;
+  courses: Course[];
+}
+
+export interface ScheduleItem {
+  id: string;
+  path: string;
+  term: string;
+  line: number;
+  course: string;
+  title: string;
+  due: string;
+  time: string;
+  start: string;
+  done: boolean;
+  doneDate: string;
+  weight: string;
+  weightRow: string;
+}
+
+export interface Schedule {
+  schedules: ScheduleFile[];
+  items: ScheduleItem[];
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -149,6 +193,9 @@ export const api = {
   restore: (p: string, version: string, baseHash?: string) =>
     request<{ file: Written; restoredFrom: string }>("POST", file("restore", p), baseHash ? { version, baseHash } : { version }),
   skills: () => request<{ skills: Skill[] }>("GET", "/api/skills"),
+  schedule: () => request<Schedule>("GET", "/api/schedule"),
+  tickItem: (id: string, done: boolean, baseHash: string) =>
+    request<{ item: ScheduleItem; file: Written }>("POST", `/api/schedule/items/${id}`, { done, baseHash }),
   checkpoint: (message: string) => request<{ committed: boolean; id: string }>("POST", "/api/checkpoint", { message }),
 };
 
