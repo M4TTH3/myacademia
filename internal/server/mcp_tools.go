@@ -108,6 +108,12 @@ func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
 	}, s.toolDelete)
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "upload_key",
+		Title:       "Upload key",
+		Description: "Upload files from your shell with no key setup: get a single-use upload key for a vault folder, then send one HTTP request of up to 100 files to the url it returns. File names may hold subfolders. The key lasts 10 minutes, works once, and only creates new files in that folder or below it. See the skill vault-over-http.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, s.toolUploadKey)
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "checkpoint",
 		Title:       "Checkpoint history",
 		Description: "Checkpoint the vault's history now with a message, such as after a large change. Changes are also saved on a timer.",

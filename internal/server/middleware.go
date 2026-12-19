@@ -150,8 +150,9 @@ func (s *Server) guard(rt route) http.Handler {
 	return s.requireAuth(rt.access, h)
 }
 
-// requireAuth signs the request in by API key or session cookie. An
-// Authorization header decides alone: a bad key fails even with a good cookie.
+// requireAuth signs the request in by API key, upload key or session cookie.
+// An Authorization header decides alone: a bad key fails even with a good
+// cookie. An upload key works only on uploadable routes, and only once.
 func (s *Server) requireAuth(level access, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -159,27 +160,38 @@ func (s *Server) requireAuth(level access, next http.Handler) http.Handler {
 		var p auth.Principal
 
 		if header := r.Header.Get("Authorization"); header != "" {
-			var key auth.Key
 			var err error = auth.ErrNotFound
-			if token, ok := bearerToken(header); ok {
+			token, ok := bearerToken(header)
+			upload := ok && strings.HasPrefix(token, auth.UploadPrefix)
+			switch {
+			case upload && level == uploadable:
+				var up auth.Upload
+				up, err = s.keys.ClaimUpload(ctx, token)
+				p = auth.Principal{Via: auth.ViaKey, KeyID: up.Key.ID, KeyName: up.Key.Name, Upload: true, Folder: up.Folder}
+			case ok && !upload:
+				var key auth.Key
 				key, err = s.keys.Authenticate(ctx, token)
+				p = auth.Principal{Via: auth.ViaKey, KeyID: key.ID, KeyName: key.Name, ReadOnly: key.ReadOnly}
 			}
 			if errors.Is(err, auth.ErrNotFound) {
 				w.Header().Set("WWW-Authenticate", "Bearer")
-				writeError(w, http.StatusUnauthorized, "invalid API key")
+				msg := "invalid API key"
+				if upload {
+					msg = "invalid upload key: it is unknown, used, expired or not for this route. Get a new one with the upload_key tool"
+				}
+				writeError(w, http.StatusUnauthorized, msg)
 				return
 			}
 			if err != nil {
 				s.internalError(w, r, "authenticate key", err)
 				return
 			}
-			p = auth.Principal{Via: auth.ViaKey, KeyID: key.ID, KeyName: key.Name, ReadOnly: key.ReadOnly}
 			setActor(r, p)
 			if level == sessionOnly {
 				writeError(w, http.StatusForbidden, "this needs a signed-in browser session; API keys cannot use it")
 				return
 			}
-			if unsafe && key.ReadOnly {
+			if unsafe && p.ReadOnly {
 				writeError(w, http.StatusForbidden, "this API key is read-only")
 				return
 			}

@@ -4,21 +4,32 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
-	"path"
+	"strings"
 
+	"myacademia/internal/auth"
+	"myacademia/internal/skills"
 	"myacademia/internal/vault"
 )
 
 const maxUploadFiles = 100
 
 // upload puts the files of a multipart body in the folder in the URL, all
-// or none. Each file streams to a temporary file next to its target, never
-// to memory. An optional "baseHashes" field maps file names to the hashes
-// they replace.
+// or none. A file name may hold subfolders, such as "Slides/05 - Graphs.pdf".
+// Each file streams to a temporary file, never to memory. An optional
+// "baseHashes" field maps file names to the hashes they replace. An upload
+// key may only create files, in its folder or below it, outside Skills and
+// hidden folders.
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	folder, ok := s.pathParam(w, r, true)
 	if !ok {
+		return
+	}
+	p, _ := auth.PrincipalFrom(r.Context())
+	if p.Upload && !within(folder, p.Folder) {
+		writeError(w, http.StatusForbidden, "this upload key is for another folder")
 		return
 	}
 	mr, err := r.MultipartReader()
@@ -33,7 +44,8 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			st.Discard()
 		}
 	}()
-	names := map[string]bool{}
+	var names []string
+	seen := map[string]bool{}
 	bases := map[string]string{}
 	for {
 		part, err := mr.NextPart()
@@ -44,9 +56,13 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid multipart body")
 			return
 		}
-		name := part.FileName()
+		name := fileName(part)
 		if name == "" {
 			if part.FormName() == "baseHashes" {
+				if p.Upload {
+					writeError(w, http.StatusBadRequest, "an upload key can only create files, not replace them")
+					return
+				}
 				b, err := io.ReadAll(io.LimitReader(part, 256<<10))
 				if err != nil || json.Unmarshal(b, &bases) != nil {
 					writeError(w, http.StatusBadRequest, "baseHashes must be a JSON object of file name to hash")
@@ -63,11 +79,16 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		if folder != "" {
 			target = folder + "/" + name
 		}
-		if _, err := vault.Clean(target); err != nil || names[name] {
+		if _, err := vault.Clean(target); err != nil || seen[target] {
 			writeJSON(w, http.StatusBadRequest, problem{Error: "invalid or repeated file name", Code: "bad_path"})
 			return
 		}
-		names[name] = true
+		if p.Upload && !uploadKeyMay(target) {
+			writeError(w, http.StatusForbidden, "an upload key cannot write in Skills or hidden folders")
+			return
+		}
+		seen[target] = true
+		names = append(names, name)
 		st, err := s.vault.Stage(target, func(w io.Writer) error {
 			_, err := io.Copy(w, part)
 			return err
@@ -87,13 +108,22 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p.Upload {
+		if _, err := s.keys.Writable(r.Context(), p.KeyID); errors.Is(err, auth.ErrNotFound) {
+			writeError(w, http.StatusUnauthorized, "the API key behind this upload key was revoked")
+			return
+		} else if err != nil {
+			s.internalError(w, r, "check upload key", err)
+			return
+		}
+	}
 	puts := make([]vault.Put, len(staged))
 	for i, st := range staged {
-		puts[i] = vault.Put{Staged: st, BaseHash: bases[path.Base(st.Path)]}
+		puts[i] = vault.Put{Staged: st, BaseHash: bases[names[i]]}
 	}
 	written, err := s.vault.Commit(r.Context(), actor(r), puts)
 	if be, ok := errors.AsType[*vault.BatchError](err); ok {
-		s.uploadRefused(w, r, staged, be)
+		s.uploadRefused(w, r, staged, names, be)
 		return
 	}
 	if err != nil {
@@ -108,7 +138,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 
 // uploadRefused lists the refused files of an upload that wrote nothing.
 // The status is that of the first refusal: 409, 423, or 403 for a protected file.
-func (s *Server) uploadRefused(w http.ResponseWriter, r *http.Request, staged []*vault.Staged, be *vault.BatchError) {
+func (s *Server) uploadRefused(w http.ResponseWriter, r *http.Request, staged []*vault.Staged, names []string, be *vault.BatchError) {
 	out := problem{Error: "some files were refused; nothing was written", Code: "upload_refused"}
 	status := 0
 	for i, err := range be.Errs {
@@ -123,7 +153,44 @@ func (s *Server) uploadRefused(w http.ResponseWriter, r *http.Request, staged []
 		if status == 0 {
 			status = st
 		}
-		out.Files = append(out.Files, fileProblem{Name: path.Base(staged[i].Path), Path: staged[i].Path, problem: p})
+		// An upload key cannot replace files, so it learns no hashes or editors.
+		if up, _ := auth.PrincipalFrom(r.Context()); up.Upload {
+			p = problem{Error: p.Error, Code: p.Code}
+			if p.Code == "exists" {
+				p.Error = "the file already exists; an upload key cannot replace it"
+			}
+		}
+		out.Files = append(out.Files, fileProblem{Name: names[i], Path: staged[i].Path, problem: p})
 	}
 	writeJSON(w, status, out)
+}
+
+// fileName is a part's file name as sent, subfolders included.
+// Part.FileName keeps only the last element.
+func fileName(part *multipart.Part) string {
+	_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+	if err != nil {
+		return ""
+	}
+	return params["filename"]
+}
+
+// uploadKeyMay reports whether an upload key may create p. Skills are
+// Claude's instructions and hidden folders hold app settings and the trash,
+// so a key that leaks cannot plant anything there.
+func uploadKeyMay(p string) bool {
+	if p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return false
+		}
+	}
+	return true
+}
+
+// within reports whether folder is scope or below it. "" is the vault root.
+func within(folder, scope string) bool {
+	return scope == "" || folder == scope || strings.HasPrefix(folder, scope+"/")
 }

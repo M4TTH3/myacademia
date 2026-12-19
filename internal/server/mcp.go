@@ -25,8 +25,12 @@ import (
 // read-only key gets a server that has only the read tools, and every write
 // tool checks the key again.
 
-// principalKey holds the caller's auth.Principal in the SDK's TokenInfo.
-const principalKey = "principal"
+// principalKey holds the caller's auth.Principal in the SDK's TokenInfo, and
+// originKey the server's address as the caller reached it.
+const (
+	principalKey = "principal"
+	originKey    = "origin"
+)
 
 // newMCP builds the handler for /mcp.
 func (s *Server) newMCP() http.Handler {
@@ -62,7 +66,7 @@ func (s *Server) verifyKey(ctx context.Context, token string, r *http.Request) (
 	}
 	p := auth.Principal{Via: auth.ViaKey, KeyID: key.ID, KeyName: key.Name, ReadOnly: key.ReadOnly}
 	setActor(r, p)
-	return &mcpauth.TokenInfo{UserID: p.Actor(), Extra: map[string]any{principalKey: p}}, nil
+	return &mcpauth.TokenInfo{UserID: p.Actor(), Extra: map[string]any{principalKey: p, originKey: s.publicOrigin(r)}}, nil
 }
 
 func principalFromToken(ti *mcpauth.TokenInfo) (auth.Principal, bool) {
@@ -211,7 +215,7 @@ const mcpInstructions = `myacademia is the user's study vault: markdown notes an
 
 Skills: at the start of a conversation that uses the vault, load the skills how-i-learn (the user's standing preferences) and using-the-vault. If your client did not load this server's skills, call get_skill to list them and get_skill with a name to read one.
 
-Reading: read_file returns a file's hash and text a page at a time. Pass nextOffset as offset to read on. Images come back as images. read_slide shows one page of a PDF, such as a lecture slide, as an image. Other binary files need the HTTP API (skill vault-over-http).
+Reading: read_file returns a file's hash and text a page at a time. Pass nextOffset as offset to read on. Images come back as images. read_slide shows one page of a PDF, such as a lecture slide, as an image. Other binary files go over HTTP (skill vault-over-http). To upload from a shell, call upload_key: it needs no setup.
 
 Status: status says what changed in the vault since this key was last here, by the user, other keys or outside the app, with the open session and calendar sync. Call it when a conversation picks up earlier work.
 

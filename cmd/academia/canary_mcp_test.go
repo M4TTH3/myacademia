@@ -79,6 +79,25 @@ func exerciseMCP(h *harness) {
 	call("read_file", map[string]any{"path": notePath, "version": pw}, true)
 	call("list_folder", map[string]any{"path": "Fall 2026", "recursive": true}, false)
 	call("list_folder", map[string]any{}, false)
+
+	// An upload key passes through Claude's context and must reach no log,
+	// database, vault file or history. It works once. The canary as one
+	// fails, and so does the canary as a folder.
+	var up struct{ Key, URL string }
+	json.Unmarshal([]byte(call("upload_key", map[string]any{"folder": "Fall 2026/CS451"}, false)[0]), &up)
+	if up.Key == "" || up.URL == "" {
+		h.t.Fatalf("[%s] upload_key gave %+v", h.step, up)
+	}
+	h.addSecret("upload key", up.Key)
+	// The response that hands out the key is the one place it may appear.
+	h.responses[len(h.responses)-2].allow = up.Key
+	ct, body := multipartUpload(nil, map[string][]byte{"Images/from-claude.png": []byte("\x89PNG made-up")})
+	upload := request{method: "POST", path: vp("upload", "Fall 2026/CS451"), key: up.Key, raw: body, header: map[string]string{"Content-Type": ct}}
+	h.expect(upload, 200)
+	h.expect(upload, 401)
+	upload.key = "myup_" + pw
+	h.expect(upload, 401)
+	call("upload_key", map[string]any{"folder": "../" + pw}, true)
 	call("read_file", map[string]any{"path": "Fall 2026/CS451/Slides/frontier.png"}, false)
 	call("checkpoint", map[string]any{"message": "Canary checkpoint from Claude"}, false)
 	moved := "Fall 2026/CS451/From Claude (moved).md"

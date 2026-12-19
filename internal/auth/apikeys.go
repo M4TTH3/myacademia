@@ -96,7 +96,8 @@ func (k *Keys) List(ctx context.Context) ([]Key, error) {
 	return keys, rows.Err()
 }
 
-// Revoke deletes a key. It returns ErrNotFound if there is no such key.
+// Revoke deletes a key, and with it its upload keys. It returns ErrNotFound
+// if there is no such key.
 func (k *Keys) Revoke(ctx context.Context, id int64) error {
 	res, err := k.db.ExecContext(ctx, `DELETE FROM api_keys WHERE id = ?`, id)
 	if err != nil {

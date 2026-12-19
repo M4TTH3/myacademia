@@ -166,7 +166,7 @@ func TestMCPFileTools(t *testing.T) {
 
 	want := []string{"add_schedule_item", "checkpoint", "close_session", "delete", "edit_file", "file_history", "get_links", "get_skill",
 		"list_folder", "list_sessions", "move", "open_session", "query_schedule", "read_file", "read_slide", "record_schedule_sync", "resume_session",
-		"schedule_changes", "search", "set_aliases", "status", "update_schedule_item", "write_file"}
+		"schedule_changes", "search", "set_aliases", "status", "update_schedule_item", "upload_key", "write_file"}
 	if got := toolNames(t, cs); !slices.Equal(got, want) {
 		t.Fatalf("tools: %v", got)
 	}

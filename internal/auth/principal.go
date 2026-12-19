@@ -16,6 +16,11 @@ type Principal struct {
 	KeyID    int64  // set when Via is ViaKey
 	KeyName  string // set when Via is ViaKey
 	ReadOnly bool   // a read-only API key
+
+	// Upload marks a single-use upload key acting for the API key. It may
+	// only create files in Folder or below it.
+	Upload bool
+	Folder string
 }
 
 // Actor names p in logs, edit leases and commit messages: "web" or "key:<name>".

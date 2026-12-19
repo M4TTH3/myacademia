@@ -221,6 +221,13 @@ var migrations = []string{
 	CREATE INDEX vault_log_at ON vault_log (at);
 	ALTER TABLE api_keys ADD COLUMN connected_at INTEGER; -- Unix seconds, the latest MCP connect
 	ALTER TABLE api_keys ADD COLUMN last_here_at INTEGER; -- the latest connect before this visit`,
+	// 6: single-use upload keys made over MCP, stored as hashes.
+	`CREATE TABLE upload_keys (
+		token_hash TEXT    PRIMARY KEY,
+		key_id     INTEGER NOT NULL REFERENCES api_keys (id) ON DELETE CASCADE, -- the API key it acts for
+		folder     TEXT    NOT NULL, -- uploads land in this folder or below it
+		expires_at INTEGER NOT NULL  -- Unix seconds
+	) STRICT;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

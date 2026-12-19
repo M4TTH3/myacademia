@@ -32,6 +32,38 @@ func (s *Server) clientIP(r *http.Request) string {
 	return peer.String()
 }
 
+// publicOrigin is the server's address as the client reached it, such as
+// https://academia.example.com. From a trusted proxy X-Forwarded-Host
+// counts, since a proxy may send its own Host.
+func (s *Server) publicOrigin(r *http.Request) string {
+	host := r.Host
+	if peer := remoteAddr(r); peer.IsValid() && s.trusted(peer) {
+		fwd, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+		if fwd = strings.TrimSpace(fwd); validHost(fwd) {
+			host = fwd
+		}
+	}
+	scheme := "https"
+	if s.plainHTTP {
+		scheme = "http"
+	}
+	return scheme + "://" + host
+}
+
+// validHost reports whether h is a plain host, with an optional port.
+func validHost(h string) bool {
+	if h == "" || len(h) > 255 {
+		return false
+	}
+	for _, c := range h {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune(".-:[]", c)
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // warnUntrustedXFF warns once when X-Forwarded-For comes from an untrusted
 // peer. Then every client shares the proxy's address, and a few wrong
 // sign-ins would lock the owner out. The header's value is not logged.

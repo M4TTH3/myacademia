@@ -43,7 +43,7 @@ not deleted.
 | `using-the-vault` | where things live and how to change notes |
 | `slide-notes` | rewrite a deck into a study note |
 | `schedule-and-calendar` | update `Schedule.md` and sync your calendar |
-| `vault-over-http` | uploads, downloads and bulk work with curl |
+| `vault-over-http` | uploads (no key setup, through `upload_key`), downloads and bulk work with curl |
 | `session-recap` | learning sessions and their recap |
 
 ## Schedule

@@ -20,6 +20,7 @@ Every route has one access level:
 | signed in | a browser session (cookie) or an API key (`Authorization: Bearer myac_…`) |
 | session only | a browser session. API keys get 403 |
 | key only | an API key, checked by the MCP handler itself. Cookies are ignored |
+| uploadable | signed in, or a single-use upload key (`Authorization: Bearer myup_…`). Only `POST /api/upload/{folder}` |
 
 - **Read-only API keys** may only use `GET` and `HEAD`. Every read in this
   API is a `GET`, every change is `PUT`, `POST` or `DELETE`, so read-only
@@ -29,6 +30,13 @@ Every route has one access level:
   (from sign-in or `GET /api/auth/me`). Cross-site browser requests are
   refused (403).
 - An invalid or revoked key gets 401 even if a valid cookie is also sent.
+- **Upload keys** come from the MCP tool `upload_key`, made by a read-write
+  API key. Each one works for a single upload request, lasts 10 minutes,
+  and may only create new files in its folder or below it, never in
+  `Skills/` or a hidden folder. It acts as its API key in history and logs,
+  and dies with it, even mid-upload. A key holds at most 20
+  unused ones. Only their hashes are stored. On any other route an upload
+  key gets 401 and is not used up.
 
 ### Vault paths
 
@@ -312,19 +320,26 @@ restore the files. The server reindexes and commits them at its next start.
 
 `multipart/form-data` with one or more file parts (any field name, the
 part's file name is used) and optionally a `baseHashes` field: a JSON
-object from file name to the hash of the file it replaces. The folder is
-created if missing (`/api/upload/` is the root). Up to 100 files, each at
-most the server's `-max-upload-mb`. Files are streamed to disk as they
-arrive, never held in memory.
+object from file name to the hash of the file it replaces. A file name may
+hold subfolders under the folder, such as `Slides/05 - Graphs.pdf`, and
+missing folders are created (`/api/upload/` is the root). Up to 100 files,
+each at most the server's `-max-upload-mb`. Files are streamed to disk as
+they arrive, never held in memory.
 
 All or nothing: every file is checked (name, lease, existing file and base
 hash) before any is written.
 
 ```bash
 curl -H "Authorization: Bearer $KEY" \
-  -F "file=@05 - Graphs.pdf" -F "file=@frontier.png" \
-  "https://academia.example.com/api/upload/Fall%202026/CS451/Slides"
+  -F "file=@05 - Graphs.pdf;filename=Slides/05 - Graphs.pdf" -F "file=@frontier.png" \
+  "https://academia.example.com/api/upload/Fall%202026/CS451"
 ```
+
+With an upload key, the folder in the URL must be the key's folder or
+below it, and no file may land in `Skills/` or a hidden folder (403
+otherwise). `baseHashes` is refused (400), so a file that exists is
+refused with `exists`, without its hash. The key is used up when the
+request starts, whatever the outcome.
 
 Response: 200 `{"files": [Written, …]}`.
 
@@ -339,7 +354,8 @@ refused files:
             "code": "exists", "currentHash": "9f86d0…"}]}
 ```
 
-Other errors: 400 (bad or repeated name, no files, too many), 413
+Other errors: 400 (bad or repeated name, a name leaving the folder, no
+files, too many), 401 (an upload key that is unknown, used or expired), 413
 `too_large`, 415 (not multipart), 507 `disk_full` (nothing was written).
 
 #### `PUT /api/leases/{path}` and `DELETE /api/leases/{path}`
@@ -862,6 +878,7 @@ the lease and until when.
 | `move` | no | rename or move a file (`baseHash`) or a folder |
 | `delete` | no | move a file (`baseHash`) or a folder to `.trash/`. Nothing in the trash can be deleted here |
 | `checkpoint` | no | commit to the history now, with a message |
+| `upload_key` | no | a single-use upload key for a `folder`: JSON (`key`, `url`, `expiresAt`, `example`). `url` is `POST /api/upload/{folder}` at the address Claude connected to (from a trusted proxy, its `X-Forwarded-Host`). See Upload keys under Authentication |
 | `query_schedule` | yes | today's date, each schedule's path and hash, and the items matching `from`, `to`, `course` and `status`, up to 150. `courses` adds each course's links, details and weights |
 | `schedule_changes` | yes | `GET /api/schedule/changes` for a `target`, then what to do with it |
 | `add_schedule_item` | no | `POST /api/schedule/items`. Gives the item and the schedule's new hash |

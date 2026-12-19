@@ -160,6 +160,7 @@ const (
 	public      access = iota
 	signedIn           // a browser session or an API key
 	sessionOnly        // a browser session, API keys get 403
+	uploadable         // signedIn, or a single-use upload key
 	keyOnly            // an API key, checked by the MCP SDK's bearer middleware in the handler
 )
 
@@ -169,9 +170,9 @@ type route struct {
 	handle  func(*Server, http.ResponseWriter, *http.Request)
 }
 
-// routes is every endpoint the server has. For signedIn and sessionOnly
-// routes, guard also refuses read-only keys and missing CSRF tokens on
-// state-changing methods.
+// routes is every endpoint the server has. For signedIn, sessionOnly and
+// uploadable routes, guard also refuses read-only keys and missing CSRF
+// tokens on state-changing methods.
 var routes = []route{
 	{"GET /api/health", public, (*Server).health},
 	{"POST /api/auth/signin", public, (*Server).signIn},
@@ -193,7 +194,7 @@ var routes = []route{
 	{"GET /api/raw/{path...}", signedIn, (*Server).raw},
 	{"GET /api/download/{path...}", signedIn, (*Server).download},
 	{"GET /api/backup", signedIn, (*Server).backup},
-	{"POST /api/upload/{path...}", signedIn, (*Server).upload},
+	{"POST /api/upload/{path...}", uploadable, (*Server).upload},
 	{"PUT /api/leases/{path...}", signedIn, (*Server).acquireLease},
 	{"DELETE /api/leases/{path...}", signedIn, (*Server).releaseLease},
 
