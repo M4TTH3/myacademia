@@ -1,4 +1,4 @@
-# The build needs only go.mod, go.sum, cmd/, internal/ and web/.
+# The build needs only flake.nix, flake.lock, go.mod, go.sum, cmd/, internal/ and web/.
 .git
 .jj
 .env
@@ -14,5 +14,6 @@ web/node_modules/
 *.db-wal
 *.db-shm
 /academia
+/result
 *.test
 *.out

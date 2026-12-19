@@ -826,10 +826,11 @@ first. Cookies do not count. There is no OAuth, and nothing is served at
 instructions say so. Calling a write tool with one is an unknown tool. The
 write tools also check the key themselves.
 
-**Instructions** (under 2 KB) tell Claude what the vault is, to load the
+**Instructions** (under 2.5 KB) tell Claude what the vault is, to load the
 skills `how-i-learn` and `using-the-vault`, how pages and `baseHash`
-conflicts work, the schedule tools, learning sessions (load
-`session-recap`, then open or resume one), and the note syntax. For a
+conflicts work, that `read_slide` reads PDF pages, what `status` is for,
+the schedule tools, learning sessions (load `session-recap`, then open or
+resume one), and the note syntax. For a
 read-write key they can end with two notes. When a sync target is behind
 the schedule, one names it and how many items changed, and asks Claude to
 load `schedule-and-calendar` and offer the user a sync. When a session is
@@ -854,6 +855,8 @@ the lease and until when.
 | `get_links` | yes | a note's links, resolved, and its backlinks |
 | `file_history` | yes | a file's versions, newest first, up to 100, with who made each |
 | `get_skill` | yes | no `name`: every skill, with any problem. A `name`: that skill's `SKILL.md` and the names of its other files. For clients that do not load served skills |
+| `read_slide` | yes | one page of a PDF (`path`, `page` from 1) as two blocks: JSON (`path`, `page`, `pages`), then the page as an image. See Slides below |
+| `status` | yes | what changed since the key was last here, the open session and the calendar. See Status below |
 | `write_file` | no | create a file (no `baseHash`) or replace it (`baseHash` from your last read). Text only |
 | `edit_file` | no | replace `oldText` with `newText` in a text file, which must occur once (or set `replaceAll`). Needs `baseHash` |
 | `move` | no | rename or move a file (`baseHash`) or a folder |
@@ -870,9 +873,52 @@ the lease and until when.
 | `close_session` | no | close the session open for the key, or one by `name` |
 | `set_aliases` | no | name the session's files (`aliases`: `path` and `alias` pairs), in the open session or one named by `session` |
 
-While a session is open for the key, `read_file`, `write_file`,
-`edit_file` and `move` are recorded in it (see Sessions). A read-only key
-can list sessions but records nothing.
+While a session is open for the key, `read_file`, `read_slide`,
+`write_file`, `edit_file` and `move` are recorded in it (see Sessions). A
+read-only key can list sessions but records nothing.
+
+**Slides.** `read_slide` runs poppler's `pdfinfo` and `pdftoppm` on the PDF
+as it is now (old versions stay on the HTTP door). It sends no page text:
+Claude reads the slide from the image, and extracted text is often out of
+order. The image is a PNG whose longest side is 1568 px, the most a
+standard-resolution Claude model keeps, so a slide costs about 1,600 to
+2,400 image tokens. A PNG over 1 MiB is sent as a JPEG (quality 85). The
+file is opened like every other vault file, so a symlink or a path out of
+the vault is `not_found` or `bad_path`, and poppler gets only the open
+file, never a path. There is no shell, the tools get an empty environment,
+their messages are discarded, the runs share a 30 second deadline, each
+one's output is capped, and at most two pages are read at once. Errors:
+`not_pdf` (not a `.pdf`), `bad_page` (gives the page count), `bad_pdf`
+(damaged, not a PDF, or needs a password), `too_large` (over 1 MiB even as
+a JPEG), `timeout`, and `unavailable` when the server has no
+poppler-utils.
+
+**Status.** `status` takes no arguments. *Last here* is the key's latest
+MCP connect (`initialize` or `server/discover`) before its current visit.
+Connects less than 10 minutes apart are one visit, so a client that
+reconnects mid-conversation keeps its window. Before a key's second visit
+it is when the key was created. The result is JSON, then a short summary
+in words:
+
+```json
+{"lastHere": "2026-12-18T17:02:11-05:00", "since": "your previous visit",
+ "changes": 37, "files": 12, "byActor": {"web": 30, "outside the app": 5, "key:phone": 2},
+ "latest": [{"path": "Fall 2026/CS451/Q&A.md", "change": "edited", "at": "…", "times": 14, "by": ["web"]},
+            {"path": "Fall 2026/CS451/old.md", "change": "moved", "to": "Fall 2026/CS451/new.md", "at": "…", "times": 1, "by": ["web"]}],
+ "note": "…", "session": {…}, "calendar": [{"name": "google-calendar", "pending": 4, …}]}
+```
+
+`since` is `your previous visit`, `this key was created`, or `the start of
+the change log`. The key's own changes are left out. `latest` has a line
+per path, newest first, up to 50 (and 20 KB), with its latest change:
+`created`, `edited`, `restored`, `created folder`, `moved`, `moved to the
+trash`, `deleted for good` or `changed outside the app`. `note` counts the
+rest. Changes made in the app are logged as they happen. Changes made
+outside it are found by the next history commit, within the sync
+interval. The log keeps 90 days. For a read-write key `session` is the
+session open for it, and the summary ends with the same calendar and
+session notes as the instructions at connect time. A read-only key gets
+the changes and `calendar` only.
 
 **Skills.** The server offers the skills extension
 (`io.modelcontextprotocol/skills`): `skills/list` and `skills/get` describe

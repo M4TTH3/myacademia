@@ -137,6 +137,41 @@ func (k *Keys) Authenticate(ctx context.Context, token string) (Key, error) {
 	return key, nil
 }
 
+// VisitGap is how long a key must be away before its next MCP connect
+// starts a new visit. Clients may reconnect within a conversation.
+const VisitGap = 10 * time.Minute
+
+// Connected records that key id connected over MCP. A connect at least
+// VisitGap after the one before starts a new visit, and that one becomes
+// when the key was last here.
+func (k *Keys) Connected(ctx context.Context, id int64) error {
+	now := k.now().Unix()
+	_, err := k.db.ExecContext(ctx, `UPDATE api_keys SET
+		last_here_at = CASE WHEN connected_at IS NULL OR ? - connected_at >= ? THEN connected_at ELSE last_here_at END,
+		connected_at = ?
+		WHERE id = ?`, now, int64(VisitGap/time.Second), now, id)
+	return err
+}
+
+// LastHere is when key id was last here: its latest MCP connect before the
+// current visit. Before a second visit it is when the key was created, and
+// first is true.
+func (k *Keys) LastHere(ctx context.Context, id int64) (at time.Time, first bool, err error) {
+	var created int64
+	var last sql.NullInt64
+	err = k.db.QueryRowContext(ctx, `SELECT created_at, last_here_at FROM api_keys WHERE id = ?`, id).Scan(&created, &last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, ErrNotFound
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if !last.Valid {
+		return time.Unix(created, 0), true, nil
+	}
+	return time.Unix(last.Int64, 0), false, nil
+}
+
 func scanKey(row interface{ Scan(...any) error }) (Key, error) {
 	var (
 		key      Key

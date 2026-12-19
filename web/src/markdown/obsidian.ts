@@ -1,4 +1,4 @@
-// The markdown-it plugin for Obsidian syntax (PLAN.md section 10):
+// The markdown-it plugin for Obsidian syntax:
 //
 //   [[target#heading|alias]]   wikilinks       -> "wikilink" tokens
 //   ![[target#page=3|400]]     embeds          -> "wikilink" tokens, meta.embed

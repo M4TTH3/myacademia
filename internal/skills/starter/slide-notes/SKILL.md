@@ -7,25 +7,13 @@ description: Rewrite a lecture slide deck into a study note, with each slide emb
 
 The reader **did not attend the lecture**. They have the slides and nothing else. Supply the commentary that went with each slide and explain anything the slide assumes. Write for someone meeting the material for the first time.
 
-## Before writing: pull the deck's written notes
+## Reading the deck
 
-Most decks carry **notes under each slide**: the lecturer's written commentary, often explaining a diagram or adding a point the slide leaves implicit. Use them as the backbone of your text. Download the deck (see the vault-over-http skill), then:
+Read each slide with `read_slide`: the deck's vault path and the PDF page, counting from 1. It gives the page count and an image of the page, as a screenshot would show it.
 
-```bash
-pdftotext -f 7 -l 7 "05 - Graphs.pdf" -
-```
-
-The output is the slide's text first, then its notes.
+Most decks carry **notes under each slide**: the lecturer's written commentary, often explaining a diagram or adding a point the slide leaves implicit. A notes-page export puts the slide in the top third of a portrait page and the notes below it, so read them from the same image. Use them as the backbone of your text.
 
 **Treat them as a guide, not a transcript.** They are not a record of what was said: they can be terse, stale, written for an earlier term, or at odds with the slide. Never attribute them as speech ("he said", "in class he explained"). If a note contradicts the slide or looks out of date, trust the slide and say nothing about it. If a note is cryptic, explain the idea in your own words.
-
-**A deck with no text layer can still have notes.** Check first:
-
-```bash
-pdftotext "05 - Graphs.pdf" - | wc -w   # 0 means image only
-```
-
-A notes-page export puts the slide in the top third of a portrait page and the notes as part of the image below it. Read those pages visually. Their notes are blockquoted like any other deck's.
 
 ## Embedding slides
 
@@ -35,7 +23,7 @@ Embed each slide straight from the PDF. Never extract slide images:
 ![[05 - Graphs.pdf#page=7]]
 ```
 
-**The printed slide number drifts from the PDF page number.** A hidden slide is left out of the export but still counted in the corner numbering, so the deck runs printed = PDF, then PDF + 1, and so on. Always use the PDF page number, and check a few embeds against the rendered page before trusting a whole run.
+**The printed slide number drifts from the PDF page number.** A hidden slide is left out of the export but still counted in the corner numbering, so the deck runs printed = PDF, then PDF + 1, and so on. Always use the PDF page number, the one `read_slide` takes, and compare the printed number in its image now and then before trusting a whole run.
 
 ## The format
 

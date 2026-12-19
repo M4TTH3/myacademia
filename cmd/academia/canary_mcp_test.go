@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -23,7 +26,7 @@ const mcpNote = "Fall 2026/CS451/From Claude.md"
 // exerciseMCP connects as Claude would with the read-write and the
 // read-only key, calls every tool and reads every served skill. The canary
 // goes in a header on every MCP request, a wrong bearer token, a stale base
-// hash, a version id and a search query.
+// hash, a version id, a search query and a slide's path.
 func exerciseMCP(h *harness) {
 	pw := h.password
 	rpc := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
@@ -108,6 +111,24 @@ func exerciseMCP(h *harness) {
 	call("record_schedule_sync", map[string]any{"target": "google-calendar", "cursor": cur.Cursor + 1000, "events": map[string]any{first: pw}}, true)
 	call("record_schedule_sync", map[string]any{"target": "google-calendar", "cursor": cur.Cursor, "events": map[string]any{first: "canary-event-mcp"}}, false)
 
+	// Slides: a real deck, the made-up one, and the canary as a path.
+	deck, err := os.ReadFile(filepath.Join("..", "..", "testdata", "sample-vault", "Fall 2026", "CS451", "Slides", "05 - Graphs.pdf"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.upload("Fall 2026/CS451/Slides", nil, map[string][]byte{"06 - Real.pdf": deck}, 200)
+	_, noPoppler := exec.LookPath("pdftoppm")
+	call("read_slide", map[string]any{"path": "Fall 2026/CS451/Slides/06 - Real.pdf", "page": 2}, noPoppler != nil)
+	call("read_slide", map[string]any{"path": "Fall 2026/CS451/Slides/06 - Real.pdf", "page": 99}, true)
+	call("read_slide", map[string]any{"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "page": 1}, true)
+	call("read_slide", map[string]any{"path": pw + ".pdf", "page": 1}, true)
+
+	// Status: changes since the key was last here, the session and the calendar.
+	status := call("status", nil, false)
+	if !strings.Contains(status[0], `"since":"this key was created"`) {
+		h.t.Fatalf("[%s] status: %v", h.step, status)
+	}
+
 	// Skills, through the extension and through the fallback tool.
 	call("get_skill", nil, false)
 	call("get_skill", map[string]any{"name": "how-i-learn"}, false)
@@ -133,11 +154,17 @@ func exerciseMCP(h *harness) {
 	// A read-only key reads and gets no write tools.
 	ro := h.mcpConnect(h.reader)
 	tools, err := ro.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 9 {
+	if err != nil || len(tools.Tools) != 11 {
 		h.t.Fatalf("[%s] read-only tools: %v %v", h.step, tools, err)
 	}
-	if _, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": notePath}}); err != nil {
-		h.t.Fatal(err)
+	for tool, args := range map[string]map[string]any{
+		"read_file":  {"path": notePath},
+		"read_slide": {"path": "Fall 2026/CS451/Slides/06 - Real.pdf", "page": 1},
+		"status":     nil,
+	} {
+		if _, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args}); err != nil {
+			h.t.Fatal(err)
+		}
 	}
 	res, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: "write_file", Arguments: map[string]any{"path": "Fall 2026/ro.md", "content": "x"}})
 	if err == nil && !res.IsError {

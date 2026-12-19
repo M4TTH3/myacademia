@@ -44,11 +44,7 @@ curl -sS -H "$H" -o "05 - Graphs.pdf" "$MYACADEMIA_URL/api/raw/Fall%202026/CS451
 curl -sS -H "$H" -o CS451.zip "$MYACADEMIA_URL/api/download/Fall%202026/CS451"
 ```
 
-Read a slide's text and its speaker notes from a downloaded deck:
-
-```bash
-pdftotext -f 7 -l 7 "05 - Graphs.pdf" -
-```
+To see one slide, use the `read_slide` tool instead.
 
 List everything, or search:
 

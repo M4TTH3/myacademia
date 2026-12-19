@@ -47,9 +47,13 @@ func (h *History) Record(ctx context.Context, c vault.Change) {
 			actor += " (session " + name + ")"
 		}
 	}
+	now := time.Now().UnixMilli()
 	_, err := h.db.ExecContext(ctx,
 		`INSERT INTO vault_changes (at, actor, op, path, dest, note) VALUES (?, ?, ?, ?, ?, ?)`,
-		time.Now().UnixMilli(), actor, string(c.Op), c.Path, c.To, c.Note)
+		now, actor, string(c.Op), c.Path, c.To, c.Note)
+	if err == nil {
+		err = h.logChange(ctx, now, c.Actor, string(c.Op), c.Path, c.To)
+	}
 	if err != nil {
 		h.log.Error("record vault change", "err", err.Error())
 	}
@@ -65,11 +69,16 @@ func (h *History) Commit(ctx context.Context, title string) (string, error) {
 		if err != nil {
 			return err
 		}
+		var outside []string
 		id, err = h.repo.commit(ctx, func(changed []string) string {
-			return message(title, recs, changed)
+			outside = uncovered(changed, recs)
+			return message(title, recs, outside)
 		})
 		if err != nil {
 			return err
+		}
+		if id != "" {
+			h.logOutside(ctx, outside)
 		}
 		if maxID == 0 {
 			return nil
@@ -118,7 +127,8 @@ const outsideActor = "outside the app"
 //	outside the app: changed Fall 2026/Schedule.md
 //
 // title, if set, replaces the first line. Repeated changes are listed once.
-func message(title string, recs []record, changed []string) string {
+// outside are the paths jj saw change that no record covers.
+func message(title string, recs []record, outside []string) string {
 	var lines, actors []string
 	seen := map[string]bool{}
 	for _, r := range recs {
@@ -131,14 +141,10 @@ func message(title string, recs []record, changed []string) string {
 			actors = append(actors, r.actor)
 		}
 	}
-	outside := 0
-	for _, p := range changed {
-		if !covered(p, recs) {
-			lines = append(lines, outsideActor+": changed "+p)
-			outside++
-		}
+	for _, p := range outside {
+		lines = append(lines, outsideActor+": changed "+p)
 	}
-	if outside > 0 {
+	if len(outside) > 0 {
 		actors = append(actors, outsideActor)
 	}
 	if title == "" {
@@ -176,6 +182,17 @@ func describe(r record) string {
 		return "moved " + r.path + " to the trash"
 	}
 	return r.op + " " + r.path
+}
+
+// uncovered are the paths in changed that no recorded change explains.
+func uncovered(changed []string, recs []record) []string {
+	var out []string
+	for _, p := range changed {
+		if !covered(p, recs) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // covered reports whether a recorded change explains a path jj saw change.

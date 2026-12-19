@@ -272,6 +272,54 @@ func TestAPIKeys(t *testing.T) {
 	}
 }
 
+func TestKeyVisits(t *testing.T) {
+	ctx := context.Background()
+	clock := newClock()
+	k := NewKeys(testDB(t))
+	k.now = clock.now
+	_, key, err := k.Create(ctx, "claude", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := clock.t
+	lastHere := func(wantFirst bool, want time.Time) {
+		t.Helper()
+		at, first, err := k.LastHere(ctx, key.ID)
+		if err != nil || first != wantFirst || !at.Equal(want) {
+			t.Fatalf("LastHere = %v %v %v, want %v %v", at, first, err, want, wantFirst)
+		}
+	}
+	connect := func(after time.Duration) {
+		t.Helper()
+		clock.advance(after)
+		if err := k.Connected(ctx, key.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Until a second visit, last here is when the key was created.
+	lastHere(true, created)
+	connect(time.Hour)
+	lastHere(true, created)
+	// Reconnects within the gap are the same visit.
+	connect(VisitGap - time.Second)
+	connect(VisitGap - time.Second)
+	lastHere(true, created)
+	latest := clock.t
+	// A connect after the gap starts a new visit: last here is the latest
+	// connect of the visit before.
+	connect(VisitGap)
+	lastHere(false, latest)
+	connect(time.Minute)
+	lastHere(false, latest)
+	connect(24 * time.Hour)
+	lastHere(false, clock.t.Add(-24*time.Hour))
+
+	if _, _, err := k.LastHere(ctx, key.ID+100); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("LastHere of no key: %v", err)
+	}
+}
+
 func TestKeyNames(t *testing.T) {
 	good := map[string]string{
 		"laptop":                   "laptop",

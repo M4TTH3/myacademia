@@ -18,6 +18,7 @@ import (
 	"myacademia/internal/history"
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
+	"myacademia/internal/pdf"
 	"myacademia/internal/schedule"
 	"myacademia/internal/sessions"
 	"myacademia/internal/vault"
@@ -40,6 +41,7 @@ type Options struct {
 	Schedule *schedule.Store
 	Learning *sessions.Store // learning sessions, not sign-in sessions
 	TempDir  string          // private scratch space (state/tmp) for old versions being served
+	PDF      *pdf.Poppler    // reads slides. Nil, or without poppler, the slides tool says so
 
 	// PlainHTTP is for local development without TLS. The session cookie
 	// loses Secure and its __Host- prefix, and HSTS is not sent.
@@ -70,6 +72,7 @@ type Server struct {
 	schedule *schedule.Store
 	learning *sessions.Store
 	tempDir  string
+	pdf      *pdf.Poppler
 	hub      *eventHub
 	mcp      http.Handler
 
@@ -112,7 +115,11 @@ func New(o Options) (*Server, error) {
 		schedule:       o.Schedule,
 		learning:       o.Learning,
 		tempDir:        o.TempDir,
+		pdf:            o.PDF,
 		hub:            newEventHub(),
+	}
+	if s.pdf == nil {
+		s.pdf = &pdf.Poppler{}
 	}
 	o.Vault.Observe(s.hub.publish)
 	s.mcp = s.newMCP()

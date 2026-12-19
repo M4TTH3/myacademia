@@ -89,8 +89,11 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private" },
 	})
 	s.addTools(srv, readOnly)
+	s.addSlideTool(srv)
 	s.addScheduleTools(srv, readOnly)
 	s.addSessionTools(srv, readOnly)
+	s.addStatusTool(srv)
+	srv.AddReceivingMiddleware(s.visitMiddleware)
 	if !readOnly {
 		srv.AddReceivingMiddleware(s.connectMiddleware)
 	}
@@ -208,7 +211,9 @@ const mcpInstructions = `myacademia is the user's study vault: markdown notes an
 
 Skills: at the start of a conversation that uses the vault, load the skills how-i-learn (the user's standing preferences) and using-the-vault. If your client did not load this server's skills, call get_skill to list them and get_skill with a name to read one.
 
-Reading: read_file returns a file's hash and text a page at a time. Pass nextOffset as offset to read on. Images come back as images. PDFs and other binary files need the HTTP API (skill vault-over-http).
+Reading: read_file returns a file's hash and text a page at a time. Pass nextOffset as offset to read on. Images come back as images. read_slide shows one page of a PDF, such as a lecture slide, as an image. Other binary files need the HTTP API (skill vault-over-http).
+
+Status: status says what changed in the vault since this key was last here, by the user, other keys or outside the app, with the open session and calendar sync. Call it when a conversation picks up earlier work.
 
 Changing: write_file and edit_file need the baseHash from your last read of that file. On a conflict the file changed since you read it, usually because the user edited it: read it again and redo the change, never overwrite blindly. busy means the user has the file open in the editor: wait. delete moves to .trash/. Every change is kept in history with your key's name.
 

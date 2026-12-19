@@ -1,6 +1,6 @@
 package main
 
-// The canary test is the standing test from PLAN.md section 6. It runs the
+// The canary test is the standing secrets test. It runs the
 // real server in a child process with a canary username and password,
 // drives every endpoint, then searches everything the server wrote or sent
 // for the password, the raw API keys and the raw session tokens. None may

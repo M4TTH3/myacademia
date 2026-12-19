@@ -208,6 +208,19 @@ var migrations = []string{
 		session TEXT    NOT NULL, -- the session's folder name under Sessions/
 		used_at INTEGER NOT NULL  -- Unix milliseconds, for the idle timeout
 	) STRICT;`,
+	// 5: what changed in the vault and who changed it, kept after commits
+	// for the status tool, and when each API key connected over MCP.
+	`CREATE TABLE vault_log (
+		id    INTEGER PRIMARY KEY,
+		at    INTEGER NOT NULL, -- Unix milliseconds
+		actor TEXT    NOT NULL, -- "web", "key:<name>", "server" or "outside the app"
+		op    TEXT    NOT NULL, -- a vault op, or "change" for one made outside the app
+		path  TEXT    NOT NULL,
+		dest  TEXT    NOT NULL
+	) STRICT;
+	CREATE INDEX vault_log_at ON vault_log (at);
+	ALTER TABLE api_keys ADD COLUMN connected_at INTEGER; -- Unix seconds, the latest MCP connect
+	ALTER TABLE api_keys ADD COLUMN last_here_at INTEGER; -- the latest connect before this visit`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

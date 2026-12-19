@@ -26,6 +26,7 @@ import (
 	"myacademia/internal/history"
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
+	"myacademia/internal/pdf"
 	"myacademia/internal/schedule"
 	"myacademia/internal/server"
 	"myacademia/internal/sessions"
@@ -128,6 +129,13 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		log.Info("skills created", "folder", skills.Dir, "starter", seeded, "built_in", strings.Join(builtIn, ","), "commit", id)
 	}
 
+	// Slides are read with poppler. Without it the server runs and the
+	// slides tool says so.
+	poppler, err := pdf.Look()
+	if err != nil {
+		log.Warn("the slides tool cannot read PDFs", "err", err.Error())
+	}
+
 	creds := auth.NewCredentials(cfg.Username, cfg.Password.Reveal())
 	srv, err := server.New(server.Options{
 		Logger:         log,
@@ -144,6 +152,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		Schedule:       sched,
 		Learning:       learning,
 		TempDir:        data.Temp,
+		PDF:            poppler,
 		PlainHTTP:      cfg.PlainHTTP,
 		TrustedProxies: cfg.TrustedProxies,
 	})
