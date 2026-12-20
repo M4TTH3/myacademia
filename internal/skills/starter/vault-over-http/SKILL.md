@@ -14,7 +14,7 @@ Uploads need no setup. Call the `upload_key` tool with the vault folder the file
 ```bash
 KEY='<key from upload_key>'
 URL='<url from upload_key>'
-curl -fsS -H "Authorization: Bearer $KEY" \
+curl -sS --fail-with-body -H "Authorization: Bearer $KEY" \
   -F "file=@./05 - Graphs.pdf;filename=Slides/05 - Graphs.pdf" \
   -F "file=@./frontier.png;filename=Images/frontier.png" \
   "$URL"
@@ -25,6 +25,7 @@ curl -fsS -H "Authorization: Bearer $KEY" \
 - A file that already exists is refused with `exists`, and nothing in that request is written. Leave it out and send the rest with a new key. Replacing a file needs the user's OK and the API key below.
 - If a local name holds `,` or `;`, wrap it in double quotes: `-F 'file=@"a;b.pdf"'`.
 - Don't print the key or save it in a file. A used or expired key gets `401`: get a new one.
+- If `upload_key` is missing from your tools, the connector has an old tool list. Ask the user to reconnect it.
 
 ## Downloading, searching and replacing
 

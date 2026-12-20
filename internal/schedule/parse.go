@@ -278,7 +278,8 @@ func readTable(c *Course, text string, lines []span, n int) int {
 	return last
 }
 
-// cells splits a table row at unescaped pipes.
+// cells splits a table row at unescaped pipes and drops markdown escapes,
+// so "6 \* 9%" reads "6 * 9%".
 func cells(row string) []string {
 	row = strings.TrimSpace(row)
 	row = strings.TrimPrefix(row, "|")
@@ -289,8 +290,8 @@ func cells(row string) []string {
 	var b strings.Builder
 	for i := 0; i < len(row); i++ {
 		switch {
-		case row[i] == '\\' && i+1 < len(row) && row[i+1] == '|':
-			b.WriteByte('|')
+		case row[i] == '\\' && i+1 < len(row) && strings.IndexByte(punctuation, row[i+1]) >= 0:
+			b.WriteByte(row[i+1])
 			i++
 		case row[i] == '|':
 			out = append(out, strings.TrimSpace(b.String()))
@@ -301,6 +302,9 @@ func cells(row string) []string {
 	}
 	return append(out, strings.TrimSpace(b.String()))
 }
+
+// punctuation is what a backslash escapes in markdown.
+const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
 // parseTask reads a task line. It reports false for other lines and for
 // tasks with no title.
@@ -359,7 +363,8 @@ func ValidID(s string) bool { return idRE.MatchString(s) }
 // matchWeight finds the weight row an item counts toward: a row named like
 // the start of its title ("Midterm", "Final exam"), else a group whose
 // first word is the item's kind ("Quizzes" for "Quiz 1", "Assignments" for
-// "A3 Inverted Index").
+// "A3 Inverted Index"). A group's name ends in a plural, so "Project
+// proposal" is no group for "Project presentation".
 func matchWeight(ws []Weight, title string) (weight, row string) {
 	t := strings.ToLower(title)
 	best := -1
@@ -377,6 +382,11 @@ func matchWeight(ws []Weight, title string) (weight, row string) {
 		kind = "assignment"
 	}
 	for _, w := range ws {
+		name, _, _ := strings.Cut(strings.ToLower(w.Item), "(")
+		words := strings.Fields(name)
+		if len(words) == 0 || singular(words[len(words)-1]) == words[len(words)-1] {
+			continue
+		}
 		if g := singular(strings.ToLower(firstWord(w.Item))); g != "" && g == kind {
 			return w.Weight, w.Item
 		}

@@ -45,7 +45,7 @@ func (s *Server) toolUploadKey(ctx context.Context, req *mcp.CallToolRequest, in
 		"key":       token,
 		"url":       target,
 		"expiresAt": expires.UTC().Format(time.RFC3339),
-		"example":   `curl -fsS -H "Authorization: Bearer $KEY" -F "file=@./05 - Graphs.pdf;filename=Slides/05 - Graphs.pdf" "$URL"`,
+		"example":   `curl -sS --fail-with-body -H "Authorization: Bearer $KEY" -F "file=@./05 - Graphs.pdf;filename=Slides/05 - Graphs.pdf" "$URL"`,
 	}), nil, nil
 }
 

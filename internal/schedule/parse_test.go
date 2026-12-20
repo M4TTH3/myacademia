@@ -173,10 +173,11 @@ func TestIDsSurviveEdits(t *testing.T) {
 }
 
 func TestMatchWeight(t *testing.T) {
-	ws := []Weight{{"A0", "2%"}, {"Case studies (best 6 of 7)", "50%"}, {"Final", "40%"}, {"Final project", "15%"}, {"Quizzes (best 3 of 4)", "40%"}}
+	ws := []Weight{{"A0", "2%"}, {"Case studies (best 6 of 7)", "50%"}, {"Final", "40%"}, {"Final project", "15%"}, {"Quizzes (best 3 of 4)", "40%"}, {"Project Proposal", "5%"}}
 	for title, want := range map[string]string{
 		"A0 Introduction": "A0", "Case 3 Basketball": "Case studies (best 6 of 7)", "Final exam": "Final",
 		"Final project report": "Final project", "Quiz 2": "Quizzes (best 3 of 4)", "Guest reflection": "",
+		"Project proposal draft": "Project Proposal", "Project team list": "", "Project presentation": "",
 	} {
 		if _, row := matchWeight(ws, title); row != want {
 			t.Errorf("%s: %q, want %q", title, row, want)
@@ -190,5 +191,13 @@ func TestParseTime(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("%q: %q %v, want %q", in, got, ok, want)
 		}
+	}
+}
+
+func TestCells(t *testing.T) {
+	got := cells(`| A1\|A2 | 6 \* 9% | \_x\_ \\ | C:\dir |`)
+	want := []string{"A1|A2", "6 * 9%", `_x_ \`, `C:\dir`}
+	if !slices.Equal(got, want) {
+		t.Errorf("cells = %q, want %q", got, want)
 	}
 }
