@@ -81,6 +81,28 @@ func exerciseSessions(h *harness) {
 	h.expect(request{method: "POST", path: "/api/sessions/current", session: true, body: map[string]string{"session": opened.Session.ID}}, 200)
 	h.put("Fall 2026/CS451/Attached by the web.md", "# Mine\n", "", "", 201)
 	h.expect(request{method: "POST", path: "/api/sessions/current", session: true, body: map[string]string{"session": ""}}, 200)
+
+	// Tabs and panes, in the default workspace and in the session's. The
+	// canary as a session, a path or a field is refused unechoed.
+	tabs := func(paths ...string) map[string]any {
+		var t []map[string]any
+		for _, p := range paths {
+			t = append(t, map[string]any{"path": p, "line": 12})
+		}
+		return map[string]any{"tabs": t, "main": map[string]any{"path": notePath, "line": 12}, "side": nil}
+	}
+	h.expect(request{method: "GET", path: "/api/workspace", session: true}, 200)
+	h.expect(request{method: "GET", path: "/api/workspace", key: h.agent}, 403)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": "", "baseVersion": 0, "workspace": tabs(notePath)}}, 200)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": "", "baseVersion": 0, "workspace": tabs(notePath)}}, 409)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": "", "baseVersion": 1, "workspace": tabs("../" + pw)}}, 400)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": pw, "baseVersion": 0, "workspace": tabs()}}, 404)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, raw: `{"session":"","baseVersion":1,"` + pw + `":1}`}, 400)
+	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": pw}}, 404)
+	h.expect(request{method: "POST", path: "/api/workspace/enter", key: h.agent, body: map[string]string{"session": ""}}, 403)
+	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": opened.Session.ID}}, 200)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": opened.Session.ID, "baseVersion": 0, "workspace": tabs(notePath)}}, 200)
+	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": ""}}, 200)
 	call("close_session", nil, false)
 
 	// The built-in skill: never emptied, reset to its default.

@@ -14,6 +14,10 @@ export interface EditorHandle {
   reset(text: string): void;
   /** Resolves once pasted or dropped files are uploaded and their embeds inserted. */
   settled(): Promise<unknown>;
+  /** The line, from 1, at height y on the screen. */
+  lineAt(y: number): number;
+  /** Where line n starts on the screen. */
+  lineTop(n: number): number;
 }
 
 interface Props {
@@ -27,6 +31,8 @@ interface Props {
   /** Uploads pasted or dropped files and resolves to the text to insert. */
   onFiles: (files: File[]) => Promise<string>;
   label: string;
+  /** Called once handle is filled in. */
+  onReady?: () => void;
 }
 
 // Its look is set here, not in app.css, because of the shadow root. The colour variables still reach it.
@@ -54,7 +60,7 @@ function insertAt(v: EditorView, text: string, at: number) {
   v.focus();
 }
 
-export function Editor({ handle, initial, atEnd, onChange, onSave, onFiles, label }: Props) {
+export function Editor({ handle, initial, atEnd, onChange, onSave, onFiles, label, onReady }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const props = useRef({ onChange, onSave, onFiles });
   props.current = { onChange, onSave, onFiles };
@@ -107,7 +113,10 @@ export function Editor({ handle, initial, atEnd, onChange, onSave, onFiles, labe
       value: () => v.state.sliceDoc(),
       reset: (text) => v.setState(state(text)),
       settled: () => Promise.all(uploads),
+      lineAt: (y) => v.state.doc.lineAt(v.lineBlockAtHeight(y - v.documentTop).from).number,
+      lineTop: (n) => v.documentTop + v.lineBlockAt(v.state.doc.line(Math.min(Math.max(1, n), v.state.doc.lines)).from).top,
     };
+    onReady?.();
     return () => {
       destroyed = true;
       v.destroy();

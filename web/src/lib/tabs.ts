@@ -1,0 +1,331 @@
+// The workspace store wired to the server and the vault's events, and the hooks views use to keep
+// their place in a file.
+
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { PaneContext, ScrollRoot } from "../app/context.tsx";
+import { toast } from "../components/Toasts.tsx";
+import { api, ApiError, why } from "./api.ts";
+import { onVaultEvent } from "./events.ts";
+import { decodePath, fileUrl } from "./paths.ts";
+import { navigate } from "./router.ts";
+import { reloadSessions, sessionUrl } from "./sessions.ts";
+import { Gone, MAX_TABS, normalize, Stale, WorkspaceStore, type Pane, type Place, type Snapshot, type Spot, type State } from "./workspace.ts";
+
+function snapshot(b: Record<string, unknown>): Snapshot {
+  const s: Snapshot = { session: String(b.session ?? ""), version: Number(b.version) || 0, workspace: normalize(b.workspace) };
+  if (typeof b.left === "string" && b.left) s.left = b.left;
+  return s;
+}
+
+export const workspace = new WorkspaceStore({
+  get: async () => snapshot(await api.workspace()),
+  put: async (session, base, ws, keepalive) => {
+    try {
+      return (await api.saveWorkspace(session, base, ws, keepalive)).version;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) throw new Stale(snapshot(e.body));
+      // Gone, or refused: retrying would never help.
+      if (e instanceof ApiError && [400, 404, 413].includes(e.status)) throw new Gone();
+      throw e;
+    }
+  },
+  enter: async (session) => snapshot(await api.enterWorkspace(session)),
+});
+
+const SESSIONS = "Sessions/";
+
+// Registered first, so the workspace has followed a move before any view reacts to it.
+onVaultEvent((e) => {
+  if (e.type === "reconnect") return void refresh();
+  const c = e.change;
+  if (c.op === "move" && c.to) workspace.follow(c.path, c.to);
+  // The session in use went away: the server says where to go.
+  const s = workspace.get().session;
+  const folder = SESSIONS + s;
+  if (s && (c.op === "delete" || c.op === "move") && (c.path === folder || folder.startsWith(c.path + "/"))) void refresh();
+});
+
+let lastRefresh = 0;
+function refresh() {
+  lastRefresh = Date.now();
+  return workspace.refresh().catch(() => {});
+}
+
+/** Where a workspace switch lands: its main file, else the session's page or home. */
+function goTo(s: Snapshot) {
+  const m = s.workspace.main;
+  navigate(m ? fileUrl(m.path) : s.session ? sessionUrl(s.session) : "/");
+}
+
+/** Records each pane's place now, for a page about to close. */
+const unrecorded = new Set<() => void>();
+
+/** Loads the workspace, then keeps it in step with other windows and saves it as the page closes. */
+export function useWorkspaceSync() {
+  useEffect(() => {
+    workspace.onSwitch = (s) => {
+      toast(s.left ? `The session "${s.left}" no longer exists, so your usual tabs are back.`
+        : s.session ? `Now in the session "${s.session}", entered in another window.`
+        : "Back in your usual tabs, left in another window.");
+      goTo(s);
+    };
+    void refresh();
+    const onHide = () => {
+      for (const fn of unrecorded) fn();
+      workspace.flushOnClose();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") onHide();
+      else if (Date.now() - lastRefresh > 2000) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      workspace.onSwitch = () => {};
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, []);
+}
+
+/** A part of the workspace. sel must return a value that only changes when the part does. */
+export function useWs<T>(sel: (s: State) => T): T {
+  return useSyncExternalStore(workspace.subscribe, () => sel(workspace.get()));
+}
+
+/** Enters a session's workspace, or the usual one for "", and goes to where it was left. */
+export async function enterSession(id: string) {
+  try {
+    const s = await workspace.enter(id);
+    reloadSessions(); // entering records edits in the session, leaving stops
+    goTo(s);
+  } catch (e) {
+    toast(e instanceof ApiError && e.status === 404 ? "That session no longer exists." : why(e));
+  }
+}
+
+/** path's tab, with its place, or path at the top. */
+export function placeFor(path: string): Place {
+  const tab = workspace.get().workspace.tabs.find((t) => t.path === path);
+  return tab ? { ...tab } : { path };
+}
+
+/** Shows path in a pane, at its tab's place. */
+export function openIn(pane: Pane, path: string) {
+  if (pane === "main") navigate(fileUrl(path));
+  else if (workspace.get().workspace.side?.path !== path) workspace.do({ op: "show", pane, place: placeFor(path) });
+}
+
+/** The main pane shows path: it takes the place of the file's tab. Called as the address changes. */
+export function showMain(path: string) {
+  const ws = workspace.get().workspace;
+  if (!path || ws.main?.path === path) return;
+  workspace.do({ op: "show", pane: "main", place: placeFor(path) });
+}
+
+export const closeSide = () => workspace.do({ op: "show", pane: "side", place: null });
+
+/** Opens the next tab, or the previous for -1, in pane. here is what the pane shows. */
+export function stepTab(pane: Pane, here: string | null, dir: 1 | -1) {
+  const tabs = workspace.get().workspace.tabs;
+  if (!tabs.length) return;
+  const i = tabs.findIndex((t) => t.path === here);
+  const next = i < 0 ? (dir > 0 ? 0 : tabs.length - 1) : (i + dir + tabs.length) % tabs.length;
+  openIn(pane, tabs[next].path);
+}
+
+export const pinned = (path: string) => workspace.get().workspace.tabs.some((t) => t.path === path);
+
+/** Keeps path as a tab at where pane is in it, or closes its tab. */
+export function togglePin(pane: Pane, path: string) {
+  if (!path) return;
+  if (pinned(path)) return workspace.do({ op: "unpin", path });
+  const ws = workspace.get().workspace;
+  if (ws.tabs.length >= MAX_TABS) return toast(`You can keep up to ${MAX_TABS} tabs. Close one first.`);
+  const here = ws[pane];
+  workspace.do({ op: "pin", place: here?.path === path ? { ...here } : { path } });
+}
+
+/** Navigation that stays in the side pane when it starts there. */
+export function usePaneNavigate() {
+  const pane = useContext(PaneContext);
+  return useCallback((url: string, opts?: { replace?: boolean }) => {
+    const path = url.startsWith("/files/") ? decodePath(url.slice(7).split("#")[0]).replace(/\/+$/, "") : "";
+    if (pane === "side" && path) openIn("side", path);
+    else navigate(url, opts);
+  }, [pane]);
+}
+
+/** Records where a pane is in path. Spots from before the workspace loads would undo its saved ones. */
+export function recordSpot(pane: Pane, path: string, spot: Spot) {
+  if (workspace.get().loaded) workspace.do({ op: "spot", pane, path, spot });
+}
+
+/** Where a pane last was in path: its own place if it shows path, else the file's tab. */
+export function savedSpot(pane: Pane, path: string): Spot | null {
+  const ws = workspace.get().workspace;
+  const own = ws[pane];
+  if (own && own.path === path) return own;
+  return ws.tabs.find((t) => t.path === path) ?? null;
+}
+
+/** Finds spots on the screen: y is a height in client coordinates. */
+export interface Locator {
+  at(y: number): Spot | null;
+  /** Where s is on the screen, or null if it is not there yet. */
+  top(s: Spot): number | null;
+}
+
+const shown = (r: DOMRect) => r.width > 0 || r.height > 0;
+
+/** A rendered note, whose blocks carry data-line. Their tops grow in document order. */
+export function noteLocator(content: HTMLElement): Locator {
+  const blocks = () => content.querySelectorAll<HTMLElement>("[data-line]");
+  return {
+    at(y) {
+      let line = 0;
+      for (const el of blocks()) {
+        const r = el.getBoundingClientRect();
+        if (!shown(r)) continue;
+        if (r.top > y + 2) break;
+        line = Number(el.dataset.line) || line;
+      }
+      return line ? { line } : null;
+    },
+    top(s) {
+      if (!s.line) return null;
+      let best: number | null = null;
+      for (const el of blocks()) {
+        if (Number(el.dataset.line) > s.line) break;
+        const r = el.getBoundingClientRect();
+        if (shown(r)) best = r.top;
+      }
+      return best;
+    },
+  };
+}
+
+/** The editor, by its own lines. */
+export function editorLocator(ed: { lineAt(y: number): number; lineTop(n: number): number }): Locator {
+  return {
+    at: (y) => ({ line: ed.lineAt(y) }),
+    top: (s) => (s.line ? ed.lineTop(s.line) : null),
+  };
+}
+
+/** Anything else: how far down it is scrolled. */
+export const byFraction = "fraction";
+
+/** The top of what the reader sees: below the page's sticky bar. */
+function viewTop(scroller: HTMLElement): number {
+  const bar = scroller.querySelector<HTMLElement>(":scope > .bar");
+  return scroller.getBoundingClientRect().top + (bar?.offsetHeight ?? 0);
+}
+
+function read(scroller: HTMLElement, loc: Locator | typeof byFraction): Spot | null {
+  if (scroller.scrollTop < 4) return {}; // the top
+  if (loc === byFraction) {
+    const room = scroller.scrollHeight - scroller.clientHeight;
+    return room > 0 ? { frac: Math.min(1, Math.round((scroller.scrollTop / room) * 1e4) / 1e4) } : {};
+  }
+  return loc.at(viewTop(scroller));
+}
+
+/** Goes to s and keeps it in place while late content (images, slides, maths) grows above it. */
+function restore(scroller: HTMLElement, loc: Locator | typeof byFraction, s: Spot): () => void {
+  const go = () => {
+    if (loc === byFraction) {
+      if (s.frac) scroller.scrollTop = s.frac * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      return;
+    }
+    const y = loc.top(s);
+    if (y !== null) scroller.scrollTop += y - viewTop(scroller);
+  };
+  go();
+  const ro = new ResizeObserver(go);
+  for (const c of scroller.children) ro.observe(c);
+  // The reader taking over ends it, and so does time.
+  const off = onReader(scroller, () => stop());
+  const timer = setTimeout(() => stop(), 4000);
+  const stop = () => {
+    ro.disconnect();
+    clearTimeout(timer);
+    off();
+  };
+  return stop;
+}
+
+/** Calls fn when the reader scrolls, touches, clicks or types, and returns how to stop. */
+function onReader(scroller: HTMLElement, fn: () => void) {
+  const events = ["wheel", "touchstart", "pointerdown"];
+  for (const ev of events) scroller.addEventListener(ev, fn, { passive: true });
+  window.addEventListener("keydown", fn);
+  return () => {
+    for (const ev of events) scroller.removeEventListener(ev, fn);
+    window.removeEventListener("keydown", fn);
+  };
+}
+
+/**
+ * Keeps this pane's place in path: goes back to the saved spot once loc is ready, unless the address
+ * names a spot of its own, then records where the reader is as they scroll.
+ */
+export function usePlace(path: string, loc: Locator | typeof byFraction | null, ownSpot = false) {
+  const scroller = useContext(ScrollRoot);
+  const pane = useContext(PaneContext);
+  const loaded = useWs((s) => s.loaded);
+  // Only the reader's own scrolling is a place: not the offset left by the view before (as with Edit
+  // and Done), and not a restore cut short at the end of the page. A link to a spot is the reader's.
+  const acted = useRef(false);
+
+  useLayoutEffect(() => {
+    acted.current = ownSpot;
+    if (!scroller) return;
+    return onReader(scroller, () => void (acted.current = true));
+  }, [scroller, pane, path, ownSpot]);
+
+  useLayoutEffect(() => {
+    // A late load must not pull back a reader who has already moved.
+    if (!scroller || !loc || ownSpot || !loaded || acted.current) return;
+    const s = savedSpot(pane, path);
+    if (s && (s.line || s.frac)) return restore(scroller, loc, s);
+  }, [scroller, loc, pane, path, ownSpot, loaded]);
+
+  useEffect(() => {
+    if (!scroller || !loc) return;
+    let latest: Spot | null = null;
+    let throttle: ReturnType<typeof setTimeout> | undefined;
+    let save: ReturnType<typeof setTimeout> | undefined;
+    const record = () => {
+      if (latest) recordSpot(pane, path, latest);
+      latest = null;
+    };
+    const onScroll = () => {
+      if (throttle || !acted.current) return;
+      throttle = setTimeout(() => {
+        throttle = undefined;
+        latest = read(scroller, loc);
+        clearTimeout(save);
+        save = setTimeout(record, 300);
+      }, 120);
+    };
+    const now = () => {
+      if (throttle) latest = read(scroller, loc);
+      clearTimeout(throttle);
+      clearTimeout(save);
+      throttle = undefined;
+      record();
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    unrecorded.add(now);
+    // A link's jump to its spot may come before this listens.
+    if (acted.current) onScroll();
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      unrecorded.delete(now);
+      clearTimeout(throttle);
+      clearTimeout(save);
+      record();
+    };
+  }, [scroller, loc, pane, path]);
+}

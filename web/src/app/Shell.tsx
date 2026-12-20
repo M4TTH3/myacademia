@@ -1,18 +1,22 @@
 // The prototype's shell: the sidebar on the canvas, the page as a sheet, the source panel beside it.
+// Over the page, the tabs. Beside it, when split, a second page.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { DialogHost } from "../components/Dialog.tsx";
 import { Palette } from "../components/Palette.tsx";
 import { Sidebar } from "../components/Sidebar.tsx";
 import { SourcePanel } from "../components/SourcePanel.tsx";
+import { TabStrip } from "../components/Tabs.tsx";
 import { Toasts } from "../components/Toasts.tsx";
 import { api, type Entry } from "../lib/api.ts";
 import { useVaultEvents } from "../lib/events.ts";
 import { LinkIndex } from "../lib/links.ts";
-import { courseCode, decodePath, isHidden, kindOf } from "../lib/paths.ts";
+import { courseCode, decode, decodePath, isHidden, kindOf } from "../lib/paths.ts";
 import { forgetPdf } from "../lib/pdf.ts";
 import { interceptLinks, navigate, useLocation } from "../lib/router.ts";
 import { useSchedule } from "../lib/schedule.ts";
+import { closeSide, openIn, showMain, stepTab, togglePin, useWorkspaceSync, useWs } from "../lib/tabs.ts";
+import type { Pane } from "../lib/workspace.ts";
 import { Dashboard } from "../views/Dashboard.tsx";
 import { FileRoute } from "../views/FileRoute.tsx";
 import { HistoryView } from "../views/History.tsx";
@@ -21,9 +25,21 @@ import { SettingsView } from "../views/Settings.tsx";
 import { SessionsView, SessionView } from "../views/Session.tsx";
 import { SkillsView } from "../views/Skills.tsx";
 import { TrashView } from "../views/Trash.tsx";
-import { AppContext, ScrollRoot, type AppState, type SourceRef } from "./context.tsx";
+import { AppContext, PaneContext, ScrollRoot, type AppState, type SourceRef } from "./context.tsx";
 
-const narrow = () => window.matchMedia("(max-width:860px)").matches;
+const phone = window.matchMedia("(max-width:860px)");
+const narrow = () => phone.matches;
+const watchNarrow = (fn: () => void) => {
+  phone.addEventListener("change", fn);
+  return () => phone.removeEventListener("change", fn);
+};
+
+// For key events without a key position.
+const byKey: Record<string, string> = { ".": "Period", ",": "Comma", p: "KeyP", "\\": "Backslash" };
+
+/** Keys typed into a field or the editor are text, not shortcuts. */
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || !!t.closest(".editor-host"));
 
 const sameShape = (a: Entry[], b: Entry[]) => a.length === b.length && a.every((e, i) => e.path === b[i].path && e.type === b[i].type);
 
@@ -42,6 +58,14 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const [source, setSource] = useState<SourceRef | null>(null);
   const [palette, setPalette] = useState(false);
   const [main, setMain] = useState<HTMLElement | null>(null);
+  const [focus, setFocus] = useState<Pane>("main");
+
+  useWorkspaceSync();
+  const loaded = useWs((s) => s.loaded);
+  const sidePath = useWs((s) => s.workspace.side?.path ?? null);
+  // A phone shows one pane: the second one stays saved for a wider screen.
+  const split = !useSyncExternalStore(watchNarrow, narrow) && sidePath !== null;
+  const pane: Pane = split ? focus : "main";
 
   const reloadTree = useCallback(() => {
     api.tree().then((t) => {
@@ -131,8 +155,20 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   useEffect(() => {
     setSideOpen(false);
     setSource(null);
+    setFocus("main");
     main?.scrollTo(0, 0);
   }, [loc.path, main]);
+
+  const p = loc.path;
+  const file = p.startsWith("/files/") ? decodePath(p.slice(7)).replace(/\/+$/, "") : null;
+
+  // The main pane's place follows the address. Not before the workspace loads, or its saved place would go.
+  useEffect(() => {
+    if (loaded && file) showMain(file);
+  }, [file, loaded]);
+
+  const keys = useRef({ file, pane, sidePath, split });
+  keys.current = { file, pane, sidePath, split };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -145,13 +181,23 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
         setSource(null);
         setSideOpen(false);
       }
+      // Alt+. and Alt+, step through the tabs, Alt+P keeps a tab, Alt+\ splits. By key position, so other layouts work.
+      if (!e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
+      const k = keys.current;
+      const here = k.pane === "side" ? k.sidePath : k.file;
+      const code = e.code || byKey[e.key.toLowerCase()];
+      if (code === "Period" || code === "Comma") stepTab(k.pane, here, code === "Period" ? 1 : -1);
+      else if (code === "KeyP" && here) togglePin(k.pane, here);
+      else if (code === "Backslash" && !narrow()) {
+        if (k.split) closeSide();
+        else if (k.file) openIn("side", k.file);
+      } else return;
+      e.preventDefault();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const p = loc.path;
-  const file = p.startsWith("/files/") ? decodePath(p.slice(7)).replace(/\/+$/, "") : null;
   let view;
   if (p === "/") view = <Dashboard />;
   else if (p === "/files") view = <Redirect to="/files/" />;
@@ -169,15 +215,61 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
       <div className={collapsed ? "app is-collapsed" : "app"}>
         <Sidebar open={sideOpen} current={p} file={file} />
         {sideOpen && <div className="scrim" onClick={() => setSideOpen(false)} />}
-        <main className="main" ref={setMain}>
-          <ScrollRoot.Provider value={main}>{view}</ScrollRoot.Provider>
-        </main>
+        <div className="work">
+          <TabStrip file={file} focus={pane} />
+          <div className={split ? "panes is-split" : "panes"}>
+            <main className={split && pane === "main" ? "main is-focused" : "main"} ref={setMain}
+              onPointerDownCapture={() => setFocus("main")} onFocusCapture={() => setFocus("main")}>
+              <ScrollRoot.Provider value={main}>{view}</ScrollRoot.Provider>
+            </main>
+            {split && <SidePane path={sidePath} focused={pane === "side"} onFocus={() => setFocus("side")} />}
+          </div>
+        </div>
         {source && <SourcePanel source={source} onClose={() => setSource(null)} />}
       </div>
       {palette && <Palette onClose={() => setPalette(false)} />}
       <DialogHost />
       <Toasts />
     </AppContext.Provider>
+  );
+}
+
+/** The second pane: a file or folder page of its own. Links to files in it open in it. */
+function SidePane({ path, focused, onFocus }: { path: string; focused: boolean; onFocus: () => void }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  // A heading a link asked for, kept with its file so it applies once that file is shown.
+  const [target, setTarget] = useState({ path: "", hash: "" });
+  // A block: scrollTo returns a promise in newer browsers, which React would take for a cleanup.
+  useEffect(() => {
+    el?.scrollTo(0, 0);
+  }, [path, el]);
+
+  const onClick = (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as Element).closest?.("a");
+    const href = a && !a.target && !a.hasAttribute("download") ? a.getAttribute("href") ?? "" : "";
+    let to = "";
+    let hash = "";
+    if (href.startsWith("#")) [to, hash] = [path, decode(href.slice(1))];
+    else if (href.startsWith("/files/")) {
+      const [p, h = ""] = href.slice(7).split("#");
+      [to, hash] = [decodePath(p).replace(/\/+$/, ""), decode(h)];
+    }
+    if (!to) return; // the vault's root and other pages open in the main pane
+    e.preventDefault();
+    setTarget({ path: to, hash });
+    openIn("side", to);
+  };
+
+  return (
+    <section className={focused ? "main pane-side is-focused" : "main pane-side"} ref={setEl} aria-label="Second pane"
+      onPointerDownCapture={onFocus} onFocusCapture={onFocus} onClick={onClick}>
+      <PaneContext.Provider value="side">
+        <ScrollRoot.Provider value={el}>
+          {el && <FileRoute key={path} path={path} hash={target.path === path ? target.hash : ""} />}
+        </ScrollRoot.Provider>
+      </PaneContext.Provider>
+    </section>
   );
 }
 

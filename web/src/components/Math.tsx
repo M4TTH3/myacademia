@@ -14,7 +14,7 @@ const options = {
   maxExpand: 1000,
 };
 
-export function TeX({ tex, display }: { tex: string; display: boolean }) {
+export function TeX({ tex, display, line }: { tex: string; display: boolean; line?: number }) {
   const ref = useRef<HTMLElement>(null);
   const katex = useModule(katexLib);
   useLayoutEffect(() => {
@@ -32,6 +32,6 @@ export function TeX({ tex, display }: { tex: string; display: boolean }) {
     }
   }, [katex, tex, display]);
   return display
-    ? <div className="math-display" ref={ref as RefObject<HTMLDivElement>} />
+    ? <div className="math-display" data-line={line} ref={ref as RefObject<HTMLDivElement>} />
     : <span className="math" ref={ref as RefObject<HTMLSpanElement>} />;
 }

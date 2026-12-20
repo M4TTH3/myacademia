@@ -172,6 +172,9 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `GET /api/sessions/{id}` | signed in | a session and the files it touched |
 | `POST /api/sessions/{id}/aliases` | signed in | name a session's files |
 | `POST /api/sessions/current` | signed in | record the caller's changes in a session, or stop |
+| `GET /api/workspace` | session only | the tabs and panes in use |
+| `PUT /api/workspace` | session only | save a workspace |
+| `POST /api/workspace/enter` | session only | switch to a session's workspace, or back |
 | `POST /mcp` | key only | the MCP endpoint for Claude |
 
 ### Sign-in and API keys
@@ -822,6 +825,66 @@ Response: the session as `GET /api/sessions/{id}` gives it. 400
 session (the web app uses it to attach your own edits), and `{"session":
 ""}` stops. Response: `{"current": "CS451 questions"}`. 404 `not_found` for
 an unknown id. Read-only keys cannot call it.
+
+### Workspaces
+
+The web app's tabs and panes. There is one **workspace** for no session
+and one for each session that has been entered, and one of them is **in
+use**. They live in the database, not the vault, so they have no history.
+Only a signed-in browser can use these endpoints: API keys get 403.
+
+**Workspace**:
+
+```json
+{"tabs": [{"path": "Fall 2026/CS451/Q&A.md", "line": 42},
+          {"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "page": 3}],
+ "main": {"path": "Fall 2026/CS451/Q&A.md", "line": 42},
+ "side": {"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "page": 3}}
+```
+
+A **place** is a path and where you were in it: `line` (a note's source
+line, from 1), `page` (a PDF's page) or `frac` (how far down, 0 to 1).
+Absent means the top. `main` is the last file shown in the main pane, and
+`side` is the second pane, `null` when the view is not split. There are at
+most 40 tabs, each path once. Paths must be clean vault paths, and the
+saved JSON is at most 64 KiB. Anything else gets 400 `bad_request`.
+
+Paths follow the vault. A move made through the app rewrites every
+workspace that names the item or a folder holding it, and a tab that would
+then repeat another is dropped. A deleted file keeps its tab, so it comes
+back when the file is restored. Renaming a session's folder within
+`Sessions/` keeps its workspace, and so does deleting and restoring it. A
+new session named like a deleted one starts with an empty workspace.
+
+#### `GET /api/workspace`
+
+`{"session": "", "version": 7, "workspace": Workspace}`. `session` is the
+workspace in use, `""` for none. When the session in use no longer exists,
+the default workspace becomes the one in use and the answer adds
+`"left": "<id>"`, once.
+
+#### `PUT /api/workspace`
+
+```json
+{"session": "", "baseVersion": 7, "workspace": Workspace}
+```
+
+Saves a workspace, which need not be the one in use. `baseVersion` is the
+version you read, 0 for one never saved. Response: `{"version": 8}`. 409
+`stale` when it has changed since, with the saved one as `session`,
+`version` and `workspace`, so a client can redo its change on it. A save
+to a session renamed since goes to its new name, and the rename changed the
+version, so it gets 409 with the new name as `session`. 404 `not_found` for
+an unknown session.
+
+#### `POST /api/workspace/enter`
+
+`{"session": "CS451 questions"}` makes that session's workspace the one in
+use and records the web app's changes in the session, as
+`POST /api/sessions/current` does. `{"session": ""}` goes back to the
+default workspace, and stops recording if the session left was the one
+recording. Response: as `GET /api/workspace`. 404 `not_found` for an
+unknown session.
 
 ## MCP endpoint
 

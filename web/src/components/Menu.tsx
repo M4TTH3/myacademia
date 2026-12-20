@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { PaneContext } from "../app/context.tsx";
 import { deleteItem, renameItem } from "../lib/actions.ts";
 import { downloadUrl, encodePath, fileUrl, parentOf } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
+import { openIn, usePaneNavigate } from "../lib/tabs.ts";
 import { Icon } from "./Icon.tsx";
 
 /** The prototype's overflow menu: a <details> that closes on a choice, an outside click or Esc. */
@@ -31,14 +33,17 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
 
 /** A file page's menu. download adds a Download item for pages without their own button. */
 export function FileMenu({ path, download = false }: { path: string; download?: boolean }) {
+  const go = usePaneNavigate();
+  const main = useContext(PaneContext) === "main";
   return (
     <Menu label="More actions">
+      {main && <button type="button" className="hide-sm" onClick={() => openIn("side", path)}><Icon name="split" />Open beside</button>}
       <button type="button" onClick={() => navigate("/history/" + encodePath(path))}><Icon name="history" />History</button>
       {download && <a href={downloadUrl(path)} download><Icon name="download" />Download</a>}
-      <button type="button" onClick={() => renameItem(path, false, (to) => navigate(fileUrl(to), { replace: true }))}>
+      <button type="button" onClick={() => renameItem(path, false, (to) => go(fileUrl(to), { replace: true }))}>
         <Icon name="edit" />Rename or move
       </button>
-      <button type="button" onClick={() => deleteItem(path, false, () => navigate(fileUrl(parentOf(path))))}>
+      <button type="button" onClick={() => deleteItem(path, false, () => go(fileUrl(parentOf(path))))}>
         <Icon name="trash" />Delete
       </button>
     </Menu>

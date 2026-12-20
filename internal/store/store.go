@@ -228,6 +228,16 @@ var migrations = []string{
 		folder     TEXT    NOT NULL, -- uploads land in this folder or below it
 		expires_at INTEGER NOT NULL  -- Unix seconds
 	) STRICT;`,
+	// 7: the web app's tabs and panes: one workspace with no session
+	// entered (""), and one per learning session, by its id. current marks
+	// the one entered.
+	`CREATE TABLE workspaces (
+		session TEXT    PRIMARY KEY,
+		data    TEXT    NOT NULL, -- JSON: tabs, main and side
+		version INTEGER NOT NULL,
+		current INTEGER NOT NULL DEFAULT 0 CHECK (current IN (0, 1))
+	) STRICT;
+	CREATE UNIQUE INDEX workspaces_current ON workspaces (current) WHERE current = 1;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

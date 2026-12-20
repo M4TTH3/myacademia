@@ -1,6 +1,7 @@
 // /files/<path>: a folder, a note or a file viewer, kept current and followed when it moves.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { PaneContext } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import { api, ApiError, actorName, type FileData, type FolderData } from "../lib/api.ts";
 import { useVaultEvents, parents, touches } from "../lib/events.ts";
@@ -15,6 +16,7 @@ type Loaded = { type: "folder"; data: FolderData } | { type: "file"; data: FileD
 export function FileRoute({ path, hash }: { path: string; hash: string }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<{ status: number; why?: string } | null>(null);
+  const pane = useContext(PaneContext);
   const seq = useRef(0);
   // While a note is in the editor, the editor follows changes to it and Done fetches it again.
   // Fetching on its own autosaves would only repeat what the editor already has.
@@ -42,9 +44,9 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
       return;
     }
     const c = e.change;
-    // This item, or a folder holding it, moved: follow it.
+    // This item, or a folder holding it, moved: follow it. The side pane's place followed already.
     if (c.op === "move" && c.to && (c.path === path || (c.folder && path.startsWith(c.path + "/")))) {
-      navigate(fileUrl(c.to + path.slice(c.path.length)), { replace: true });
+      if (pane === "main") navigate(fileUrl(c.to + path.slice(c.path.length)), { replace: true });
       return;
     }
     if (c.op === "delete" && (c.path === path || (c.folder && path.startsWith(c.path + "/")))) {

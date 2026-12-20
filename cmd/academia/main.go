@@ -33,6 +33,7 @@ import (
 	"myacademia/internal/skills"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
+	"myacademia/internal/workspace"
 )
 
 func main() {
@@ -91,11 +92,13 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	sched := schedule.NewStore(data.DB, v, idx, log)
 	learning := sessions.NewStore(data.DB, v, log)
 	hist.NameSessions(learning.OpenFor)
+	workspaces := workspace.NewStore(data.DB, log)
 	// Changes update the index and are journalled for the next commit message.
 	// The schedule reads the index, so it comes after it.
 	v.Observe(idx.Apply)
 	v.Observe(hist.Record)
 	v.Observe(sched.Apply)
+	v.Observe(workspaces.Apply)
 
 	// Catch up with anything changed on disk while the server was down.
 	st, err := idx.Reconcile(ctx)
@@ -151,6 +154,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		Leases:         leases,
 		Schedule:       sched,
 		Learning:       learning,
+		Workspaces:     workspaces,
 		TempDir:        data.Temp,
 		PDF:            poppler,
 		PlainHTTP:      cfg.PlainHTTP,

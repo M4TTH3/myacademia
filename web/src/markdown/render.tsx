@@ -50,6 +50,9 @@ function nest(tokens: Token[]): (Node | Token)[] {
 
 const isNode = (x: Node | Token): x is Node => "token" in x;
 
+/** A block's first source line, for finding your place again. Notes embedded in this one have none. */
+const lineOf = (t: Token, o: RenderOptions) => (t.map && o.ancestors.length === 1 ? t.map[0] + 1 : undefined);
+
 export const Markdown = memo(function Markdown({ tokens, opts }: { tokens: Token[]; opts: RenderOptions }) {
   const tree = useMemo(() => nest(tokens), [tokens]);
   return <>{blocks(tree, opts)}</>;
@@ -65,11 +68,11 @@ function blockLeaf(t: Token, o: RenderOptions, key: number): ReactNode {
       return <Fragment key={key}>{inlines(t.children ?? [], o)}</Fragment>;
     case "fence":
     case "code_block":
-      return <Code key={key} code={t.content.replace(/\n$/, "")} lang={t.info} />;
+      return <Code key={key} code={t.content.replace(/\n$/, "")} lang={t.info} line={lineOf(t, o)} />;
     case "math_display":
-      return <TeX key={key} tex={t.content} display />;
+      return <TeX key={key} tex={t.content} display line={lineOf(t, o)} />;
     case "hr":
-      return <hr key={key} />;
+      return <hr key={key} data-line={lineOf(t, o)} />;
     default:
       return null; // front matter, and anything unknown
   }
@@ -85,6 +88,7 @@ function align(t: Token): string | undefined {
 function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): ReactNode {
   const t = n.token;
   const kids = () => blocks(n.children, o);
+  const line = lineOf(t, o);
   switch (t.type) {
     case "paragraph_open": {
       const inline = n.children.find((c) => !isNode(c) && c.type === "inline") as Token | undefined;
@@ -93,45 +97,45 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
       if (t.hidden) return <span key={key} className={cls}>{content}</span>;
       // A paragraph holding a slide, a note or a web page cannot be a <p>.
       return hasBlockEmbed(inline, o)
-        ? <div key={key} className={cls ? "para " + cls : "para"}>{content}</div>
-        : <p key={key} className={cls}>{content}</p>;
+        ? <div key={key} className={cls ? "para " + cls : "para"} data-line={line}>{content}</div>
+        : <p key={key} className={cls} data-line={line}>{content}</p>;
     }
     case "heading_open": {
       const H = t.tag as "h1";
-      return <H key={key} id={attr(t, "id") || undefined}>{kids()}</H>;
+      return <H key={key} id={attr(t, "id") || undefined} data-line={line}>{kids()}</H>;
     }
     case "blockquote_open":
-      return <blockquote key={key}>{kids()}</blockquote>;
+      return <blockquote key={key} data-line={line}>{kids()}</blockquote>;
     case "callout_open": {
       const c = meta<CalloutInfo>(t);
       const [title, ...body] = n.children;
       const titleContent = isNode(title) ? blocks(title.children, o) : null;
       if (c.fold) {
         return (
-          <details key={key} className={"callout callout-" + c.kind} open={c.fold === "+"}>
+          <details key={key} className={"callout callout-" + c.kind} open={c.fold === "+"} data-line={line}>
             <summary className="callout-title">{titleContent}</summary>
             {blocks(body, o)}
           </details>
         );
       }
       return (
-        <div key={key} className={"callout callout-" + c.kind}>
+        <div key={key} className={"callout callout-" + c.kind} data-line={line}>
           <div className="callout-title">{titleContent}</div>
           {blocks(body, o)}
         </div>
       );
     }
     case "bullet_list_open":
-      return <ul key={key}>{kids()}</ul>;
+      return <ul key={key} data-line={line}>{kids()}</ul>;
     case "ordered_list_open": {
       const start = Number(attr(t, "start") || 1);
-      return <ol key={key} start={start !== 1 ? start : undefined}>{kids()}</ol>;
+      return <ol key={key} start={start !== 1 ? start : undefined} data-line={line}>{kids()}</ol>;
     }
     case "list_item_open": {
       const task = t.meta?.task as TaskInfo | undefined;
-      if (!task) return <li key={key}>{kids()}</li>;
+      if (!task) return <li key={key} data-line={line}>{kids()}</li>;
       return (
-        <li key={key} className={task.checked ? "task is-done" : "task"}>
+        <li key={key} className={task.checked ? "task is-done" : "task"} data-line={line}>
           <button type="button" className="task-tick" disabled={!o.onTask}
             aria-label={task.checked ? "Mark as not done" : "Mark as done"} aria-pressed={task.checked}
             onClick={() => o.onTask?.(task, !task.checked)}>
@@ -142,13 +146,13 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
       );
     }
     case "table_open":
-      return <div key={key} className="table-wrap"><table>{kids()}</table></div>;
+      return <div key={key} className="table-wrap" data-line={line}><table>{kids()}</table></div>;
     case "thead_open":
       return <thead key={key}>{kids()}</thead>;
     case "tbody_open":
       return <tbody key={key}>{kids()}</tbody>;
     case "tr_open":
-      return <tr key={key}>{kids()}</tr>;
+      return <tr key={key} data-line={line}>{kids()}</tr>;
     case "th_open":
       return <th key={key} className={align(t)}>{kids()}</th>;
     case "td_open":

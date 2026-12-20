@@ -1,6 +1,7 @@
 // The API in docs/api.md. The CSRF token lives only in this module's memory, never in storage, URLs or logs.
 
 import { encodePath } from "./paths.ts";
+import type { Workspace } from "./workspace.ts";
 
 export interface Entry {
   path: string;
@@ -236,6 +237,10 @@ export const api = {
     request<SessionDetail>("POST", `/api/sessions/${encodeURIComponent(id)}/aliases`, { aliases }),
   /** Records the web app's edits in a session, or stops when id is "". */
   attachSession: (id: string) => request<{ current: string }>("POST", "/api/sessions/current", { session: id }),
+  workspace: () => request<Record<string, unknown>>("GET", "/api/workspace"),
+  saveWorkspace: (session: string, baseVersion: number, workspace: Workspace, keepalive: boolean) =>
+    request<{ version: number }>("PUT", "/api/workspace", { session, baseVersion, workspace }, keepalive),
+  enterWorkspace: (session: string) => request<Record<string, unknown>>("POST", "/api/workspace/enter", { session }),
   schedule: () => request<Schedule>("GET", "/api/schedule"),
   tickItem: (id: string, done: boolean, baseHash: string) =>
     request<{ item: ScheduleItem; file: Written }>("POST", `/api/schedule/items/${id}`, { done, baseHash }),

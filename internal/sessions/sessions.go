@@ -286,6 +286,15 @@ func (s *Store) Touching(ctx context.Context, p string) ([]Session, error) {
 	return out, nil
 }
 
+// Exists reports whether there is a session with id.
+func (s *Store) Exists(id string) bool {
+	if !validID(id) {
+		return false
+	}
+	e, err := s.v.Stat(folderOf(id) + "/" + MetaFile)
+	return err == nil && !e.IsFolder()
+}
+
 // load reads a session folder. ok is false when it has no session.yaml.
 func (s *Store) load(id string) (Session, bool, error) {
 	folder := folderOf(id)
@@ -770,6 +779,22 @@ func (s *Store) Attach(ctx context.Context, actor, id string) error {
 		return err
 	}
 	return s.bind(ctx, actor, id)
+}
+
+// Detach stops recording actor's changes in a session, if that is still
+// where they go. ids are its names: a rename reaches the bindings late.
+func (s *Store) Detach(ctx context.Context, actor string, ids ...string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	args := []any{actor}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM session_bindings WHERE actor = ? AND session IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+	return err
 }
 
 func (s *Store) bind(ctx context.Context, actor, id string) error {

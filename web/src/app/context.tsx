@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Entry } from "../lib/api.ts";
 import type { LinkIndex } from "../lib/links.ts";
+import type { Pane } from "../lib/workspace.ts";
 
 export interface SourceRef {
   path: string;
@@ -33,3 +34,6 @@ export function useApp(): AppState {
 
 /** The element pages scroll in, the sheet or the source panel, for lazy drawing. */
 export const ScrollRoot = createContext<HTMLElement | null>(null);
+
+/** Which pane of a split view a page is in. */
+export const PaneContext = createContext<Pane>("main");

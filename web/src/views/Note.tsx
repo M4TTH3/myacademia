@@ -6,12 +6,14 @@ import { ScrollRoot, useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import type { EditorHandle } from "../components/Editor.tsx";
 import { FileMenu } from "../components/Menu.tsx";
+import { PinButton } from "../components/Tabs.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { takeEditRequest } from "../lib/actions.ts";
 import { api, ApiError, actorName, diskFull, upload, why, type Backlink, type FileData } from "../lib/api.ts";
 import { useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
+import { editorLocator, noteLocator, usePlace } from "../lib/tabs.ts";
 import { baseName, fileUrl, joinPath, kindOf, parentOf, slugify } from "../lib/paths.ts";
 import type { TaskInfo } from "../markdown/obsidian.ts";
 import { parse } from "../markdown/parse.ts";
@@ -89,12 +91,17 @@ function ReadNote({ file, hash, reload, edit, refused }: {
     timer.current = setTimeout(loadBacklinks, 800);
   });
 
-  // Open at the heading the address names, once the note is on the page.
+  // Open at the heading the address names, once the note is on the page. Looked up in this pane only.
   useLayoutEffect(() => {
     if (!hash || !scroller) return;
-    const el = document.getElementById(hash) ?? document.getElementById(slugify(hash));
-    el?.scrollIntoView({ block: "start" });
+    const find = (id: string) => scroller.querySelector<HTMLElement>("#" + CSS.escape(id));
+    (find(hash) ?? find(slugify(hash)))?.scrollIntoView({ block: "start" });
   }, [hash, scroller]);
+
+  // Otherwise back where it was left.
+  const [content, setContent] = useState<HTMLElement | null>(null);
+  const loc = useMemo(() => (content ? noteLocator(content) : null), [content]);
+  usePlace(path, loc, !!hash);
 
   const onTask = useCallback(async (task: TaskInfo, done: boolean) => {
     const next = setTask(text, task.line, done, today());
@@ -119,6 +126,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
   return (
     <>
       <Bar path={path}>
+        <PinButton path={path} />
         <button className="btn" type="button" onClick={edit}>Edit</button>
         <FileMenu path={path} download />
       </Bar>
@@ -130,7 +138,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
               {refused && <div className="notice is-strong" role="alert"><span>{refused}</span></div>}
             </div>
           )}
-          <article className="prose">
+          <article className="prose" ref={setContent}>
             <Markdown tokens={parsed.tokens} opts={opts} />
           </article>
           {(outline.length > 0 || mentions.length > 0 || sessions.length > 0) && (
@@ -182,6 +190,10 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
   const [problem, setProblem] = useState("");
   const conflictRef = useRef<Conflict | null>(null);
   conflictRef.current = conflict;
+  // The editor keeps the place too, so Edit and Done stay on the same lines. A new note starts at its end.
+  const [ready, setReady] = useState(false);
+  const loc = useMemo(() => (ready && editor.current ? editorLocator(editor.current) : null), [ready]);
+  usePlace(path, loc, fresh);
   // A failed save keeps the text in the editor, so say that it is still here.
   const report = (e: unknown) => setProblem(diskFull(e)
     ? "The server's disk is full, so your latest changes were not saved. They are still here in the editor. Free some space on the server, then try again."
@@ -378,7 +390,8 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
             </div>
           ) : !conflict && <p className="lease">You have this note open for editing. Claude will wait until you are done.</p>}
           {cm ? (
-            <cm.Editor handle={editor} initial={file.text ?? ""} atEnd={fresh} onChange={changed} onSave={save} onFiles={onFiles} label="Markdown source" />
+            <cm.Editor handle={editor} initial={file.text ?? ""} atEnd={fresh} onChange={changed} onSave={save} onFiles={onFiles}
+              label="Markdown source" onReady={() => setReady(true)} />
           ) : <div className="editor-host" />}
         </div>
       </div>

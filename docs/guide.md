@@ -70,3 +70,19 @@ Claude's working files. While it is open, every file Claude reads or
 changes is recorded in it. Sessions are in the sidebar and on the
 dashboard, and each has Copy resume prompt. The API is in
 [api.md](api.md#sessions).
+
+## Tabs and split view
+
+The pin button on a file, or `Alt+P`, keeps it as a tab above the page. A
+tab remembers where you were: the line of a note, the page of a PDF.
+`Alt+.` and `Alt+,` go through the tabs. Open beside in a file's menu, or
+`Alt+\`, shows a second page next to the first. A tab opens in the page
+you last clicked in, and links in the second page stay there. A phone
+shows one page.
+
+A deleted file keeps its tab, struck through, until you close it or the
+file comes back. Moved files keep theirs.
+
+**Enter session** on a session's page gives it its own tabs and split, and
+records your edits in it. Leave, above the page, brings your usual tabs
+back. Tabs live on the server, so another browser picks them up.

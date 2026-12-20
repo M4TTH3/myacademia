@@ -23,6 +23,7 @@ import (
 	"myacademia/internal/skills"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
+	"myacademia/internal/workspace"
 )
 
 const (
@@ -84,6 +85,8 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 	v.Observe(idx.Apply)
 	v.Observe(hist.Record)
 	v.Observe(sched.Apply)
+	ws := workspace.NewStore(data.DB, log)
+	v.Observe(ws.Apply)
 	o := Options{
 		Logger:      log,
 		Username:    testUser,
@@ -98,6 +101,7 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 		Leases:      leases,
 		Schedule:    sched,
 		Learning:    sessions.NewStore(data.DB, v, log),
+		Workspaces:  ws,
 		TempDir:     data.Temp,
 	}
 	for _, m := range mutate {

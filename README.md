@@ -13,6 +13,7 @@ A self-hosted, single-user study vault, with a door for Claude.
 | Schedule | each term's `Schedule.md` becomes deadlines and a dashboard |
 | Calendar | synced by Claude, no credentials on the server |
 | Sessions | a recap of each learning thread with Claude |
+| Tabs | pinned files that keep your place, a split view, and tabs per session |
 | Backups | one zip from Settings |
 
 How each works: [docs/guide.md](docs/guide.md). The API:

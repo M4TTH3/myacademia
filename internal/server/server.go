@@ -22,6 +22,7 @@ import (
 	"myacademia/internal/schedule"
 	"myacademia/internal/sessions"
 	"myacademia/internal/vault"
+	"myacademia/internal/workspace"
 )
 
 // Options configures a Server. PlainHTTP and TrustedProxies are optional.
@@ -34,14 +35,15 @@ type Options struct {
 	Limiter     *auth.SignInLimiter
 	FrontendDir string
 
-	Vault    *vault.Vault
-	Index    *index.Index
-	History  *history.History
-	Leases   *lease.Store
-	Schedule *schedule.Store
-	Learning *sessions.Store // learning sessions, not sign-in sessions
-	TempDir  string          // private scratch space (state/tmp) for old versions being served
-	PDF      *pdf.Poppler    // reads slides. Nil, or without poppler, the slides tool says so
+	Vault      *vault.Vault
+	Index      *index.Index
+	History    *history.History
+	Leases     *lease.Store
+	Schedule   *schedule.Store
+	Learning   *sessions.Store // learning sessions, not sign-in sessions
+	Workspaces *workspace.Store
+	TempDir    string       // private scratch space (state/tmp) for old versions being served
+	PDF        *pdf.Poppler // reads slides. Nil, or without poppler, the slides tool says so
 
 	// PlainHTTP is for local development without TLS. The session cookie
 	// loses Secure and its __Host- prefix, and HSTS is not sent.
@@ -65,24 +67,28 @@ type Server struct {
 	cookieName     string
 	handler        http.Handler
 
-	vault    *vault.Vault
-	index    *index.Index
-	history  *history.History
-	leases   *lease.Store
-	schedule *schedule.Store
-	learning *sessions.Store
-	tempDir  string
-	pdf      *pdf.Poppler
-	hub      *eventHub
-	mcp      http.Handler
+	vault      *vault.Vault
+	index      *index.Index
+	history    *history.History
+	leases     *lease.Store
+	schedule   *schedule.Store
+	learning   *sessions.Store
+	workspaces *workspace.Store
+	tempDir    string
+	pdf        *pdf.Poppler
+	hub        *eventHub
+	mcp        http.Handler
 
 	untrustedXFF sync.Once
+	// enterMu keeps the workspace in use and the session recording edits in step.
+	enterMu sync.Mutex
 }
 
 // New builds a Server. The frontend directory must exist and hold index.html.
 func New(o Options) (*Server, error) {
 	if o.Logger == nil || o.Sessions == nil || o.Keys == nil || o.Limiter == nil ||
-		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.Schedule == nil || o.Learning == nil || o.TempDir == "" {
+		o.Vault == nil || o.Index == nil || o.History == nil || o.Leases == nil || o.Schedule == nil || o.Learning == nil ||
+		o.Workspaces == nil || o.TempDir == "" {
 		return nil, errors.New("server: missing a required option")
 	}
 	if o.Username == "" {
@@ -114,6 +120,7 @@ func New(o Options) (*Server, error) {
 		leases:         o.Leases,
 		schedule:       o.Schedule,
 		learning:       o.Learning,
+		workspaces:     o.Workspaces,
 		tempDir:        o.TempDir,
 		pdf:            o.PDF,
 		hub:            newEventHub(),
@@ -226,6 +233,11 @@ var routes = []route{
 	{"POST /api/sessions/current", signedIn, (*Server).attachSession},
 	{"GET /api/sessions/{id}", signedIn, (*Server).getSession},
 	{"POST /api/sessions/{id}/aliases", signedIn, (*Server).setAliases},
+
+	// The web app's tabs and panes, kept per learning session.
+	{"GET /api/workspace", sessionOnly, (*Server).getWorkspace},
+	{"PUT /api/workspace", sessionOnly, (*Server).putWorkspace},
+	{"POST /api/workspace/enter", sessionOnly, (*Server).enterWorkspace},
 
 	// Skills and Claude's MCP door. Every MCP call is a POST, so read-only
 	// keys reach /mcp and get a server with only the read tools.

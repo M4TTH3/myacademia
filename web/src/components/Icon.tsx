@@ -29,6 +29,8 @@ const paths = {
   web: <><circle cx="8" cy="8" r="5.75" /><path d="M2.25 8h11.5M8 2.25c1.6 1.6 2.4 3.5 2.4 5.75S9.6 12.15 8 13.75C6.4 12.15 5.6 10.25 5.6 8S6.4 3.85 8 2.25z" /></>,
   restore: <path d="M3.5 6.5h6.25a3.25 3.25 0 0 1 0 6.5H6M6 3.5l-3 3 3 3" />,
   external: <path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />,
+  pin: <path d="M5.5 2.5h5M6.5 2.5v3.75L4.5 9.5h7l-2-3.25V2.5M8 9.5v4" />,
+  split: <><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M8 3v10" /></>,
 };
 
 export type IconName = keyof typeof paths;

@@ -14,6 +14,7 @@ import { onVaultEvent } from "../lib/events.ts";
 import { baseName, displayName, fileUrl, parentOf } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
 import { reloadSessions, sessionSummary, sessionUrl, useSessions } from "../lib/sessions.ts";
+import { enterSession, useWs } from "../lib/tabs.ts";
 import { relative } from "../lib/time.ts";
 import { parse } from "../markdown/parse.ts";
 import { Markdown, type RenderOptions } from "../markdown/render.tsx";
@@ -74,6 +75,7 @@ export function SessionsView() {
 export function SessionView({ id }: { id: string }) {
   const app = useApp();
   const state = useSessions();
+  const inside = useWs((s) => s.session === id);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [recap, setRecap] = useState<FileData | null>(null);
   const [error, setError] = useState(0);
@@ -208,6 +210,10 @@ export function SessionView({ id }: { id: string }) {
   return (
     <>
       <Bar here={detail.title} trail={[...trail, ...up]}>
+        <button className={inside ? "btn" : "btn btn-primary"} type="button" onClick={() => enterSession(inside ? "" : detail.id)}
+          title={inside ? "Go back to your usual tabs" : "Switch to this session's own tabs, and record your edits in it"}>
+          {inside ? "Leave session" : "Enter session"}
+        </button>
         <button className="btn" type="button" onClick={copyPrompt} title="Copy a prompt that resumes this session">
           <Icon name="copy" /><span className="hide-sm">Copy resume prompt</span>
         </button>
