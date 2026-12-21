@@ -1,15 +1,17 @@
 ---
 name: vault-over-http
-description: Upload, download and bulk work in the myacademia vault over plain HTTP with curl, for PDFs, images, zips and many files at once. Use from a shell when the MCP tools cannot move a binary file.
+description: Upload, download and bulk work in the myacademia vault over plain HTTP with curl, for PDFs, images, zips and many files a program changed at once. Use from a shell when the MCP tools would mean retyping a file.
 ---
 
 # The vault over HTTP
 
-The MCP tools handle text. For binary files and bulk work, use the vault's HTTP API from a shell (Claude Code).
+## MCP or HTTP
+
+Use the MCP tools for anything you write or edit as text: notes, edits, the schedule and sessions. Use HTTP from a shell (Claude Code) only for bytes you don't type: binary files such as PDFs and images, and files a program on your machine made, such as a bulk conversion or an import. Sending those through `write_file` would mean retyping them, which is slow and can change them by accident. Never use HTTP just to avoid typing a note.
 
 ## Uploading
 
-Uploads need no setup. Call the `upload_key` tool with the vault folder the files go in. It returns a single-use `key` and the `url` to send them to. The key works for one request of up to 100 files, lasts 10 minutes, and only creates new files in that folder or below it, never in `Skills/` or hidden folders.
+Uploads need no setup. Call the `upload_key` tool with the vault folder the files go in. It returns a single-use `key` and the `url` to send them to. The key works for one request of up to 100 files, lasts 10 minutes, and writes only in that folder or below it, never in `Skills/` or hidden folders. Get a new key for each request.
 
 ```bash
 KEY='<key from upload_key>'
@@ -22,7 +24,9 @@ curl -sS --fail-with-body -H "Authorization: Bearer $KEY" \
 
 - `filename=` is the file's path under the folder. Missing folders are created.
 - A request is all or nothing. For more than 100 files, get a new key for each batch of 100.
-- A file that already exists is refused with `exists`, and nothing in that request is written. Leave it out and send the rest with a new key. Replacing a file needs the user's OK and the API key below.
+- To replace a file, send the hash `read_file` gives for it (`limit` 1 reads little else): `-F 'baseHashes={"Notes/a.md":"<hash>"}'`, named as in `filename=`. Without it a file that exists is refused with `exists`. A stale hash is a `conflict`: read the file again. Either way nothing in that request is written.
+- A note is checked as with `write_file`: one that adds syntax problems fails with `bad_syntax`, and one over 1 MiB with `too_large`.
+- Before changing many files at once, tell the user what will change.
 - If a local name holds `,` or `;`, wrap it in double quotes: `-F 'file=@"a;b.pdf"'`.
 - Don't print the key or save it in a file. A used or expired key gets `401`: get a new one.
 - If `upload_key` is missing from your tools, the connector has an old tool list. Ask the user to reconnect it.

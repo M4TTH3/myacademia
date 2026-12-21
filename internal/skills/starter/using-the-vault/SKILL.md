@@ -25,7 +25,7 @@ Look before you create: `list_folder` and `search` with kind `name` show where a
 - `busy` means the user has the file open in the editor. Wait, or tell them. Don't work around it by writing somewhere else.
 - `delete` moves a file or folder to the trash. `move` renames or moves. Writes create missing folders.
 - `file_history` lists a file's saved versions, and `read_file` with `version` reads one. After a large change, `checkpoint` saves a named point in history.
-- `read_file` returns an image as an image. `read_slide` shows one page of a PDF, such as a lecture slide, as an image. Pages count from 1, and it gives the page count. Other binary files (zips, audio, whole PDFs) and bulk work go over HTTP. See the vault-over-http skill.
+- `read_file` returns an image as an image. `read_slide` shows one page of a PDF, such as a lecture slide, as an image. Pages count from 1, and it gives the page count. Write notes with these tools. Binary files (zips, audio, whole PDFs), and many files a program changed at once, go over HTTP with a key from `upload_key`. See the vault-over-http skill.
 - `status` says what changed in the vault since your key was last here: files the user, other keys or outside programs changed, the open session and calendar sync. Call it when a conversation picks up earlier work, and read a file again before you change it.
 - While a learning session is open for your key (`open_session`, `resume_session`), every file you read or change is recorded in it. `list_sessions` shows them.
 

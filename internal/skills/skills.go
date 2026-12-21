@@ -497,8 +497,10 @@ var oldDefaults = map[string]string{
 	"1a1476ba9ab87e644846ba915ac7d03530729c2095909ab1a7a8c28cac969307": "using-the-vault/SKILL.md",
 	"b1f43a3e6b096ca7fb742975ceba2cbbb04b09841329a25fd21eb5d5df58f3ed": "using-the-vault/SKILL.md",
 	"b1f65ee24b6d4d3e5e2058726f17949cedbc961fdb1df810b03e88f7d12c82bb": "using-the-vault/SKILL.md",
+	"8d0277a09edea718b9e58efdb3e5b511d2f81e2a5d2e8085800fdccbb9a2c952": "using-the-vault/SKILL.md",
 	"4f1dc079b732441b4cc9c6d647078aa72c5cf84cf631a521eab307cbb2eea561": "vault-over-http/SKILL.md",
 	"994387eea56596b0b2472ee3ef5bac7552918eccc474e6f3cb2f264b9576810e": "vault-over-http/SKILL.md",
 	"9e3adf9a0f7a7f91d66544c190318cc1b634025c37b71256e12b653e317acf2f": "vault-over-http/SKILL.md",
 	"b255502233b340a8611a13897a8aeb65e5ffa8f49d633cd3b912ccf19d504b08": "vault-over-http/SKILL.md",
+	"78e5e11a629f096f6980efea3846867b99d05491f00980d6aa0f8a4cebb7fc88": "vault-over-http/SKILL.md",
 }

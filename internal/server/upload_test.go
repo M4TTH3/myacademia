@@ -88,15 +88,24 @@ func TestUploadKey(t *testing.T) {
 	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS4510", nil, map[string]string{"x.png": "x"}), http.StatusForbidden)
 	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", nil, map[string]string{"../x.png": "x"}), http.StatusBadRequest)
 
-	// Create only: no replacing, with or without baseHashes. A refusal tells
-	// an upload key no hash.
+	// Replacing needs the hash the file has now. A refusal tells an upload
+	// key no hash, so a leaked one cannot learn what to replace.
 	w = ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", nil, map[string]string{"Images/a.png": "PNG 2"})
 	expect(t, w, http.StatusConflict)
-	if p := decode[problem](t, w); len(p.Files) != 1 || p.Files[0].Code != "exists" || p.Files[0].CurrentHash != "" {
+	if p := decode[problem](t, w); len(p.Files) != 1 || p.Files[0].Code != "exists" || p.Files[0].CurrentHash != "" || !strings.Contains(p.Files[0].Error, "baseHashes") {
+		t.Fatalf("refused: %s", w.Body)
+	}
+	stale, _ := json.Marshal(map[string]string{"Images/a.png": vault.HashBytes([]byte("old"))})
+	w = ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(stale)}, map[string]string{"Images/a.png": "PNG 2"})
+	expect(t, w, http.StatusConflict)
+	if p := decode[problem](t, w); len(p.Files) != 1 || p.Files[0].Code != "conflict" || p.Files[0].CurrentHash != "" {
 		t.Fatalf("refused: %s", w.Body)
 	}
 	bases, _ := json.Marshal(map[string]string{"Images/a.png": vault.HashBytes([]byte("PNG"))})
-	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(bases)}, map[string]string{"Images/a.png": "PNG 2"}), http.StatusBadRequest)
+	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(bases)}, map[string]string{"Images/a.png": "PNG 2"}), http.StatusOK)
+	if w := ts.do(req{method: "GET", path: api("raw", "Fall 2026/CS451/Images/a.png"), session: s}); w.Body.String() != "PNG 2" {
+		t.Fatalf("replaced file reads %q", w.Body)
+	}
 
 	// A note is checked as Claude's writes over MCP are, and nothing is
 	// written. The user's own uploads are not checked.
@@ -108,6 +117,11 @@ func TestUploadKey(t *testing.T) {
 	expect(t, ts.do(req{method: "GET", path: api("files", "Fall 2026/CS451/ok.png"), session: s}), http.StatusNotFound)
 	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", nil, map[string]string{"Notes/Graphs.md": "See {link}`Lectures`."}), http.StatusOK)
 	expect(t, ts.upload(s, "Fall 2026/CS451", nil, map[string]string{"Notes/Old.md": "See [[Lectures]]."}), http.StatusOK)
+	// A replaced note may keep the problems it had, but not gain any.
+	old, _ := json.Marshal(map[string]string{"Notes/Old.md": vault.HashBytes([]byte("See [[Lectures]]."))})
+	w = ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(old)}, map[string]string{"Notes/Old.md": "See [[Lectures]] and [[Graphs]]."})
+	refused(t, w, http.StatusBadRequest, "bad_syntax")
+	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(old)}, map[string]string{"Notes/Old.md": "See [[Lectures]], then {link}`Graphs`."}), http.StatusOK)
 
 	// Not in Skills, where files become Claude's instructions, nor in hidden
 	// folders, even with the root as scope.

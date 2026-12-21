@@ -21,8 +21,8 @@ const maxUploadFiles = 100
 // or none. A file name may hold subfolders, such as "Slides/05 - Graphs.pdf".
 // Each file streams to a temporary file, never to memory. An optional
 // "baseHashes" field maps file names to the hashes they replace. An upload
-// key may only create files, in its folder or below it, outside Skills and
-// hidden folders. A note from a key is checked as over MCP.
+// key writes only in its folder or below it, outside Skills and hidden
+// folders. A note from a key is checked as over MCP.
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	folder, ok := s.pathParam(w, r, true)
 	if !ok {
@@ -61,10 +61,6 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		name := fileName(part)
 		if name == "" {
 			if part.FormName() == "baseHashes" {
-				if p.Upload {
-					writeError(w, http.StatusBadRequest, "an upload key can only create files, not replace them")
-					return
-				}
 				b, err := io.ReadAll(io.LimitReader(part, 256<<10))
 				if err != nil || json.Unmarshal(b, &bases) != nil {
 					writeError(w, http.StatusBadRequest, "baseHashes must be a JSON object of file name to hash")
@@ -187,11 +183,12 @@ func (s *Server) uploadRefused(w http.ResponseWriter, r *http.Request, staged []
 		if status == 0 {
 			status = st
 		}
-		// An upload key cannot replace files, so it learns no hashes or editors.
+		// An upload key learns no hashes or editors. A leaked one cannot
+		// find what to replace. Claude reads hashes over MCP.
 		if up, _ := auth.PrincipalFrom(r.Context()); up.Upload {
 			p = problem{Error: p.Error, Code: p.Code}
 			if p.Code == "exists" {
-				p.Error = "the file already exists; an upload key cannot replace it"
+				p.Error = "the file already exists; to replace it, send the hash read_file gives in baseHashes"
 			}
 		}
 		out.Files = append(out.Files, fileProblem{Name: names[i], Path: staged[i].Path, problem: p})
@@ -209,7 +206,7 @@ func fileName(part *multipart.Part) string {
 	return params["filename"]
 }
 
-// uploadKeyMay reports whether an upload key may create p. Skills are
+// uploadKeyMay reports whether an upload key may write p. Skills are
 // Claude's instructions and hidden folders hold app settings and the trash,
 // so a key that leaks cannot plant anything there.
 func uploadKeyMay(p string) bool {

@@ -110,7 +110,7 @@ func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "upload_key",
 		Title:       "Upload key",
-		Description: "Upload files from your shell with no key setup: get a single-use upload key for a vault folder, then send one HTTP request of up to 100 files to the url it returns. File names may hold subfolders. The key lasts 10 minutes, works once, and only creates new files in that folder or below it. See the skill vault-over-http.",
+		Description: "Upload files from your shell with no key setup: get a single-use upload key for a vault folder, then send one HTTP request of up to 100 files to the url it returns. File names may hold subfolders. The key lasts 10 minutes, works once, and writes only in that folder or below it. To replace a file, send the hash read_file gave in baseHashes. Use it for binary files and for bulk changes a program made, not to save typing a note. See the skill vault-over-http.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 	}, s.toolUploadKey)
 	mcp.AddTool(srv, &mcp.Tool{

@@ -32,8 +32,8 @@ Every route has one access level:
 - An invalid or revoked key gets 401 even if a valid cookie is also sent.
 - **Upload keys** come from the MCP tool `upload_key`, made by a read-write
   API key. Each one works for a single upload request, lasts 10 minutes,
-  and may only create new files in its folder or below it, never in
-  `Skills/` or a hidden folder. It acts as its API key in history and logs,
+  and writes only in its folder or below it, never in `Skills/` or a
+  hidden folder. It replaces a file only with the hash it has now. It acts as its API key in history and logs,
   and dies with it, even mid-upload. A key holds at most 20
   unused ones. Only their hashes are stored. On any other route an upload
   key gets 401 and is not used up.
@@ -344,9 +344,10 @@ curl -H "Authorization: Bearer $KEY" \
 
 With an upload key, the folder in the URL must be the key's folder or
 below it, and no file may land in `Skills/` or a hidden folder (403
-otherwise). `baseHashes` is refused (400), so a file that exists is
-refused with `exists`, without its hash. The key is used up when the
-request starts, whatever the outcome.
+otherwise). A file that exists is replaced only with its current hash in
+`baseHashes`, which Claude reads over MCP. A refusal tells an upload key no
+hash and no editor, so a leaked key cannot learn what to replace. The key
+is used up when the request starts, whatever the outcome.
 
 With any key, a `.md` file is checked as over MCP, against the version its
 base hash names: one with new syntax problems fails the upload with 400

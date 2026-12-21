@@ -203,8 +203,8 @@ var currentDefaults = map[string]string{
 	"how-i-learn/SKILL.md":           "e19175163d954e1a96e22d4b6a8ce13f626dd88abaee30369b20b15bd2a1d393",
 	"schedule-and-calendar/SKILL.md": "cb8d838917af476494dd1b46ee91846c3a5a5a9296866fd27cc55d1c745ce36e",
 	"slide-notes/SKILL.md":           "fe0d05d4b8abe9a11497cd0dcc1b8a106e8d40bcb2e256edcde00c250cf43819",
-	"using-the-vault/SKILL.md":       "8d0277a09edea718b9e58efdb3e5b511d2f81e2a5d2e8085800fdccbb9a2c952",
-	"vault-over-http/SKILL.md":       "78e5e11a629f096f6980efea3846867b99d05491f00980d6aa0f8a4cebb7fc88",
+	"using-the-vault/SKILL.md":       "b563d40f62199cee5aea14238db798ed8601dff46be490ae4dde74b15973c954",
+	"vault-over-http/SKILL.md":       "e8be0302dd2bad28345e46bcfeebf43568d597abea520dc7a3240b1923ae2a20",
 }
 
 func TestCurrentDefaults(t *testing.T) {
