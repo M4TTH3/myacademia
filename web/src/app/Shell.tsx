@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { DialogHost } from "../components/Dialog.tsx";
 import { Palette } from "../components/Palette.tsx";
+import { Shortcuts } from "../components/Shortcuts.tsx";
 import { Sidebar } from "../components/Sidebar.tsx";
 import { SourcePanel } from "../components/SourcePanel.tsx";
 import { TabStrip } from "../components/Tabs.tsx";
@@ -57,6 +58,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const [sideOpen, setSideOpen] = useState(false); // on a phone
   const [source, setSource] = useState<SourceRef | null>(null);
   const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   const [main, setMain] = useState<HTMLElement | null>(null);
   const [focus, setFocus] = useState<Pane>("main");
 
@@ -146,10 +148,11 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   }, [onSignedOut]);
 
   const openPalette = useCallback(() => setPalette(true), []);
+  const openShortcuts = useCallback(() => setShortcuts(true), []);
 
   const state: AppState = useMemo(() => ({
-    username, tree: visible, treeLoaded, folders, links, courseClass, codeClass, openSource: setSource, openPalette, toggleSidebar, signOut,
-  }), [username, visible, treeLoaded, folders, links, courseClass, codeClass, openPalette, toggleSidebar, signOut]);
+    username, tree: visible, treeLoaded, folders, links, courseClass, codeClass, openSource: setSource, openPalette, openShortcuts, toggleSidebar, signOut,
+  }), [username, visible, treeLoaded, folders, links, courseClass, codeClass, openPalette, openShortcuts, toggleSidebar, signOut]);
 
   // A new page starts at the top, with the phone's sidebar and the source panel closed.
   useEffect(() => {
@@ -180,6 +183,10 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
         setPalette(false);
         setSource(null);
         setSideOpen(false);
+      }
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target) && !document.querySelector("dialog[open], .palette")) {
+        e.preventDefault();
+        setShortcuts(true);
       }
       // Alt+. and Alt+, step through the tabs, Alt+P keeps a tab, Alt+\ splits. By key position, so other layouts work.
       if (!e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
@@ -228,6 +235,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
         {source && <SourcePanel source={source} onClose={() => setSource(null)} />}
       </div>
       {palette && <Palette onClose={() => setPalette(false)} />}
+      {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
       <DialogHost />
       <Toasts />
     </AppContext.Provider>

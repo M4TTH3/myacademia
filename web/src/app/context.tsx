@@ -20,6 +20,7 @@ export interface AppState {
   codeClass: (code: string) => string;
   openSource: (ref: SourceRef) => void;
   openPalette: () => void;
+  openShortcuts: () => void;
   toggleSidebar: () => void;
   signOut: () => void;
 }

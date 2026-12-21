@@ -12,7 +12,7 @@ const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** current is the page's URL path, file the vault path it shows if any. */
 export function Sidebar({ open, current, file }: { open: boolean; current: string; file: string | null }) {
-  const { openPalette } = useApp();
+  const { openPalette, openShortcuts } = useApp();
   return (
     <aside className={open ? "side is-open" : "side"} aria-label="Main">
       <a className="brand" href="/"><span className="brand-mark">m</span>myacademia</a>
@@ -40,6 +40,9 @@ export function Sidebar({ open, current, file }: { open: boolean; current: strin
             aria-current={current === "/settings" ? "page" : undefined}>
             <Icon name="settings" />Settings
           </a>
+          <button className="btn icon-btn keys-btn" type="button" onClick={openShortcuts} aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
+            <Icon name="keyboard" />
+          </button>
           <button className="btn icon-btn" type="button" onClick={toggleTheme} aria-label="Switch between light and dark" title="Light or dark">
             <Icon name="theme" />
           </button>

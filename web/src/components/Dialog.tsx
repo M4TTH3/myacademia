@@ -64,6 +64,8 @@ function DialogView({ req }: { req: Req }) {
   const finish = (result: boolean | string | null) => {
     if (done.current) return;
     done.current = true;
+    // Closing it before it goes puts focus back where it was.
+    if (ref.current?.open) ref.current.close();
     if (req.kind === "confirm") req.resolve(result === true);
     else req.resolve(typeof result === "string" ? result : null);
     set(null);
