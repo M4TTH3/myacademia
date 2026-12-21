@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -46,19 +45,24 @@ type MirrorOptions struct {
 	Logger *slog.Logger
 }
 
-// Mirror pushes the history to the main branch of a git repository, in the
-// background after each commit. It pushes with git from jj's own store, so
-// jj keeps no remote state that a cut-off push could leave stale. It never
-// forces, never pushes a file over the limit and never pushes to a public
-// repository.
+// The jj remote and bookmark the history is pushed with.
+const (
+	remoteName = "origin"
+	bookmark   = "main"
+)
+
+// Mirror pushes the history to the main branch of a git repository with jj
+// git push, in the background after each commit. It never forces, never
+// pushes a file over the limit and never pushes to a public repository.
 type Mirror struct {
 	repo   *Repo
-	git    string // the git binary
-	gitDir string // jj's git store
+	git    string   // the git binary
+	config []string // jj flags for the git it runs
 	opts   MirrorOptions
 	env    []string
 	kick   chan struct{}
 	pushed string // the commit last pushed, used only by Run
+	gitDir string // jj's git store, set up by the first push
 
 	mu    sync.Mutex
 	state MirrorState
@@ -78,16 +82,12 @@ func NewMirror(repo *Repo, o MirrorOptions) (*Mirror, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := filepath.Join(repo.dir, ".jj", "repo", "store")
-	target, err := os.ReadFile(filepath.Join(store, "git_target"))
-	if err != nil {
-		return nil, fmt.Errorf("find jj's git store: %w", err)
-	}
-	gitDir := strings.TrimSpace(string(target))
-	if !filepath.IsAbs(gitDir) {
-		gitDir = filepath.Join(store, gitDir)
-	}
-	env := append(slices.Clone(repo.env), "GIT_TERMINAL_PROMPT=0")
+	// git runs no hooks, and no gc in jj's store while commits write to it,
+	// here or when jj runs it.
+	env := append(slices.Clone(repo.env), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/dev/null",
+		"GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0",
+		"GIT_CONFIG_KEY_2=maintenance.auto", "GIT_CONFIG_VALUE_2=false")
 	if o.Key != "" {
 		ssh, err := lookAbs("ssh")
 		if err != nil {
@@ -114,7 +114,7 @@ func NewMirror(repo *Repo, o MirrorOptions) (*Mirror, error) {
 	return &Mirror{
 		repo:   repo,
 		git:    git,
-		gitDir: gitDir,
+		config: []string{"--config", "git.executable-path=" + git},
 		opts:   o,
 		env:    env,
 		kick:   make(chan struct{}, 1),
@@ -180,33 +180,118 @@ func (m *Mirror) push(ctx context.Context) {
 			return
 		}
 	}
-	big, err := m.oversized(ctx, tip)
+	if err := m.setup(ctx); err != nil {
+		m.fail(ctx, "could not set up pushing: "+err.Error())
+		return
+	}
+	// jj's record of main in the repository is stale after a push cut off
+	// late, and jj git push then refuses, so it is fetched first.
+	if err := m.remote(ctx, "jj git fetch", "git", "fetch", "--remote", remoteName, "--branch", bookmark); err != nil {
+		m.fail(ctx, err.Error())
+		return
+	}
+	theirs, ok, err := m.remoteMain(ctx, tip)
 	if err != nil {
-		m.fail(ctx, "could not check file sizes: "+err.Error())
+		m.fail(ctx, "could not read the repository's main: "+err.Error())
 		return
 	}
-	if big != "" {
-		m.fail(ctx, fmt.Sprintf("%s in the history is over the %d MiB limit. Remove it from the history to push again.", big, m.opts.Limit>>20))
+	// jj git push would move main sideways over commits it lacks.
+	if !ok {
+		m.fail(ctx, "main in the repository has commits the vault's history lacks, and pushing would overwrite them. Use an empty repository.")
 		return
 	}
-	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
-	defer cancel()
-	stderr := &capWriter{left: 4 << 10}
-	cmd := m.command(pctx, "push", "--quiet", "--", m.opts.URL, tip+":refs/heads/main")
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		reason := gitSays(stderr.b.String())
-		if pctx.Err() != nil || reason == "" {
-			reason = err.Error()
+	if theirs != tip {
+		big, err := m.oversized(ctx, tip, theirs)
+		if err != nil {
+			m.fail(ctx, "could not check file sizes: "+err.Error())
+			return
 		}
-		m.fail(ctx, "git push failed: "+reason)
-		return
+		if big != "" {
+			m.fail(ctx, fmt.Sprintf("%s in the history is over the %d MiB limit. Remove it from the history to push again.", big, m.opts.Limit>>20))
+			return
+		}
+		// A fetch can leave the bookmark conflicted, which this resolves.
+		// main in the repository only moves forward, as checked above.
+		if _, err := m.repo.read(ctx, nil, "bookmark", "set", bookmark, "--allow-backwards", "-r", tip); err != nil {
+			m.fail(ctx, "could not set the bookmark: "+err.Error())
+			return
+		}
+		if err := m.remote(ctx, "jj git push", "git", "push", "--remote", remoteName, "--bookmark", bookmark); err != nil {
+			m.fail(ctx, err.Error())
+			return
+		}
 	}
 	m.pushed = tip
 	m.mu.Lock()
 	m.state = MirrorState{URL: m.opts.URL, Commit: tip, PushedAt: time.Now().UTC()}
 	m.mu.Unlock()
 	m.opts.Logger.Info("pushed the history", "commit", tip)
+}
+
+// setup points the jj remote at the URL and finds jj's git store, once. A
+// remote with another URL is replaced, so no record of the old
+// repository's main is left.
+func (m *Mirror) setup(ctx context.Context) error {
+	if m.gitDir != "" {
+		return nil
+	}
+	out, err := m.repo.read(ctx, nil, "git", "remote", "list")
+	if err != nil {
+		return err
+	}
+	url := ""
+	for line := range strings.Lines(string(out)) {
+		if name, u, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); name == remoteName {
+			url = u
+		}
+	}
+	if url != m.opts.URL {
+		if url != "" {
+			if _, err := m.repo.read(ctx, nil, "git", "remote", "remove", remoteName); err != nil {
+				return err
+			}
+		}
+		if _, err := m.repo.read(ctx, nil, "git", "remote", "add", "--", remoteName, m.opts.URL); err != nil {
+			return err
+		}
+	}
+	root, err := m.repo.read(ctx, nil, "git", "root")
+	if err != nil {
+		return err
+	}
+	m.gitDir = strings.TrimSpace(string(root))
+	return nil
+}
+
+// remote runs a jj git command that reaches the repository. Its error
+// says what jj and git said.
+func (m *Mirror) remote(ctx context.Context, what string, args ...string) error {
+	stderr := &capWriter{left: 4 << 10}
+	err := m.repo.remote(ctx, pushTimeout, m.env, stderr, slices.Concat(m.config, args)...)
+	if err == nil {
+		return nil
+	}
+	reason := gitSays(stderr.b.String())
+	if reason == "" || errors.Is(err, context.DeadlineExceeded) {
+		reason = err.Error()
+	}
+	return fmt.Errorf("%s failed: %s", what, reason)
+}
+
+// remoteMain returns the commit main has in the repository, as last
+// fetched, or "", and whether tip's history has it.
+func (m *Mirror) remoteMain(ctx context.Context, tip string) (string, bool, error) {
+	out, err := m.repo.read(ctx, nil, "log", "--no-graph", "-r", "present("+bookmark+"@"+remoteName+")",
+		"-T", `commit_id ++ if(self.contained_in("::`+tip+`"), " in") ++ "\n"`)
+	if err != nil {
+		return "", false, err
+	}
+	theirs, ok := "", true
+	for line := range strings.Lines(string(out)) {
+		id, in, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		theirs, ok = id, ok && in == "in"
+	}
+	return theirs, ok, nil
 }
 
 // fail records why a push did not happen, and logs it when it is new.
@@ -224,11 +309,11 @@ func (m *Mirror) fail(ctx context.Context, reason string) {
 }
 
 // oversized returns the path of a file over the limit in the commits up to
-// tip not pushed yet, or "".
-func (m *Mirror) oversized(ctx context.Context, tip string) (string, error) {
+// tip that are not in theirs, or "".
+func (m *Mirror) oversized(ctx context.Context, tip, theirs string) (string, error) {
 	revs := []string{tip}
-	if m.pushed != "" {
-		revs = append(revs, "--not", m.pushed)
+	if theirs != "" {
+		revs = append(revs, "--not", theirs)
 	}
 	// Blobs of at least limit+1 bytes are left out, and listed with a ~.
 	var oid string
@@ -284,9 +369,9 @@ func (m *Mirror) lines(ctx context.Context, each func(string) bool, args ...stri
 	return sc.Err()
 }
 
-// command runs git on jj's store with no hooks and no user config.
+// command runs git on jj's store with no user config.
 func (m *Mirror) command(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, m.git, slices.Concat([]string{"--git-dir=" + m.gitDir, "-c", "core.hooksPath=/dev/null"}, args)...)
+	cmd := exec.CommandContext(ctx, m.git, slices.Concat([]string{"--git-dir=" + m.gitDir}, args)...)
 	cmd.Dir = m.gitDir
 	cmd.Env = m.env
 	cmd.WaitDelay = 5 * time.Second
@@ -306,14 +391,20 @@ func (c *capWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// gitSays turns git's error output into one short line, without its hints.
+// gitSays turns jj's and git's error output into one short line, without
+// hints or progress.
 func gitSays(s string) string {
 	var parts []string
-	for line := range strings.Lines(s) {
+	for line := range strings.Lines(strings.ReplaceAll(s, "\r", "\n")) {
 		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "hint:") {
-			parts = append(parts, line)
+		line = strings.TrimSpace(strings.TrimPrefix(line, "git:"))
+		lower := strings.ToLower(line)
+		if line == "" || strings.HasPrefix(lower, "hint:") || strings.HasPrefix(line, "Fetching from") ||
+			strings.HasPrefix(line, "Changes to push") || strings.HasPrefix(line, "bookmark:") ||
+			strings.HasPrefix(line, "Error: Git process failed") {
+			continue
 		}
+		parts = append(parts, line)
 	}
 	out := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

@@ -177,11 +177,133 @@ func TestMirrorNeverForces(t *testing.T) {
 	f.commit(t, "")
 	m := newMirror(t, f, MirrorOptions{URL: remote})
 	m.push(ctx)
-	if p := m.State().Problem; !strings.HasPrefix(p, "git push failed: ") || !strings.Contains(p, "rejected") || strings.Contains(p, "hint:") {
+	if p := m.State().Problem; !strings.Contains(p, "pushing would overwrite them") {
 		t.Fatalf("problem %q", p)
 	}
 	if remoteMain(t, remote) != theirs {
 		t.Fatal("the remote's main was overwritten")
+	}
+	// The fetch brought their commit in, but it is not the vault's history.
+	if err := f.repo.HasFile(ctx, theirs, "theirs.md"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("their commit is readable: %v", err)
+	}
+
+	// A commit added on top of the vault's own pushed history is kept too.
+	f2 := newFixture(t, "")
+	f2.write(t, "web", "a.md", "one", "")
+	f2.commit(t, "")
+	remote2 := bare(t)
+	m2 := newMirror(t, f2, MirrorOptions{URL: remote2})
+	m2.push(ctx)
+	ahead := gitCommit(t, remote2, remoteMain(t, remote2))
+	f2.write(t, "web", "b.md", "two", "")
+	f2.commit(t, "")
+	m2.push(ctx)
+	if p := m2.State().Problem; !strings.Contains(p, "pushing would overwrite them") || remoteMain(t, remote2) != ahead {
+		t.Fatalf("ahead: %q", p)
+	}
+}
+
+// gitCommit adds an empty commit on parent to main in a bare repository.
+func gitCommit(t *testing.T, dir, parent string) string {
+	t.Helper()
+	out, err := exec.Command("git", "--git-dir="+dir, "-c", "user.name=x", "-c", "user.email=x@y",
+		"commit-tree", parent+"^{tree}", "-p", parent, "-m", "theirs").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSpace(string(out))
+	if err := exec.Command("git", "--git-dir="+dir, "update-ref", "refs/heads/main", id).Run(); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestMirrorRecoversFromACutOffPush(t *testing.T) {
+	f := newFixture(t, "")
+	remote := bare(t)
+	m := newMirror(t, f, MirrorOptions{URL: remote})
+	f.write(t, "web", "a.md", "one", "")
+	f.commit(t, "")
+	m.push(ctx)
+
+	// git updated the remote, but jj was stopped before it noted that.
+	f.write(t, "web", "b.md", "two", "")
+	second := f.commit(t, "")
+	if out, err := m.command(ctx, "push", "-q", remote, second+":refs/heads/main").CombinedOutput(); err != nil {
+		t.Fatalf("git push: %v %s", err, out)
+	}
+	f.write(t, "web", "c.md", "three", "")
+	third := f.commit(t, "")
+	m.push(ctx)
+	if s := m.State(); s.Problem != "" || remoteMain(t, remote) != third {
+		t.Fatalf("after a cut-off push: %+v", s)
+	}
+
+	// main deleted in the repository, to start it over.
+	if err := exec.Command("git", "--git-dir="+remote, "update-ref", "-d", "refs/heads/main").Run(); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "web", "d.md", "four", "")
+	fourth := f.commit(t, "")
+	m.push(ctx)
+	if s := m.State(); s.Problem != "" || remoteMain(t, remote) != fourth {
+		t.Fatalf("after main was deleted: %+v", s)
+	}
+}
+
+func TestMirrorFollowsANewURL(t *testing.T) {
+	f := newFixture(t, "")
+	old, fresh := bare(t), bare(t)
+	f.write(t, "web", "a.md", "one", "")
+	f.commit(t, "")
+	newMirror(t, f, MirrorOptions{URL: old}).push(ctx)
+
+	f.write(t, "web", "b.md", "two", "")
+	tip := f.commit(t, "")
+	m := newMirror(t, f, MirrorOptions{URL: fresh})
+	m.push(ctx)
+	if s := m.State(); s.Problem != "" || remoteMain(t, fresh) != tip {
+		t.Fatalf("new URL: %+v", s)
+	}
+	out, _ := f.repo.read(ctx, nil, "git", "remote", "list")
+	if string(out) != "origin "+fresh+"\n" {
+		t.Fatalf("remotes %q", out)
+	}
+}
+
+// Pushes run beside commits without the history lock, as jj merges
+// concurrent operations.
+func TestMirrorPushesWhileCommitting(t *testing.T) {
+	f := newFixture(t, "")
+	remote := bare(t)
+	m := newMirror(t, f, MirrorOptions{URL: remote})
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { m.Run(runCtx); close(done) }()
+	defer func() { stop(); <-done }()
+
+	base, last := "", ""
+	for i := range 15 {
+		base = f.write(t, "web", "a.md", strings.Repeat("x", i+1), base)
+		last = f.commit(t, "")
+		m.Kick()
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for remoteMain(t, remote) != last {
+		if time.Now().After(deadline) {
+			t.Fatalf("the last commit was not pushed: %+v", m.State())
+		}
+		m.Kick()
+		time.Sleep(20 * time.Millisecond)
+	}
+	vs, err := f.repo.Versions(ctx, "a.md", 100)
+	if err != nil || len(vs) != 15 || vs[0].ID != last {
+		t.Fatalf("history %d %v", len(vs), err)
+	}
+	f.write(t, "web", "b.md", "after", "")
+	if f.commit(t, "") == "" {
+		t.Fatal("no commit after the pushes")
 	}
 }
 

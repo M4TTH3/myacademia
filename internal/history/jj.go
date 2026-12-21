@@ -165,6 +165,18 @@ func (r *Repo) run(ctx context.Context, timeout time.Duration, stdout io.Writer,
 	return r.exec(ctx, timeout, stdout, slices.Concat(r.args, []string{"-R", r.dir}, args))
 }
 
+// remote runs a jj git command that reaches a remote repository, with env
+// in place of r's own for git and ssh. It never snapshots the working copy,
+// so it needs no lock and commits go on meanwhile. stderr gets jj's and
+// git's messages.
+func (r *Repo) remote(ctx context.Context, timeout time.Duration, env []string, stderr io.Writer, args ...string) error {
+	if !r.hasRepo() {
+		return ErrNoRepo
+	}
+	_, err := r.execEnv(ctx, timeout, env, nil, stderr, slices.Concat(r.args, []string{"-R", r.dir, "--ignore-working-copy"}, args))
+	return err
+}
+
 // jjError is a failed jj command. It leaves out jj's output.
 type jjError struct {
 	sub  string
@@ -177,11 +189,16 @@ func (e *jjError) Error() string {
 
 // exec runs jj with stdout to w, or else returns it. stderr is discarded.
 func (r *Repo) exec(ctx context.Context, timeout time.Duration, w io.Writer, args []string) ([]byte, error) {
+	return r.execEnv(ctx, timeout, r.env, w, nil, args)
+}
+
+func (r *Repo) execEnv(ctx context.Context, timeout time.Duration, env []string, w, stderr io.Writer, args []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, r.jj, args...)
 	cmd.Dir = r.dir
-	cmd.Env = r.env
+	cmd.Env = env
+	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
 	var out bytes.Buffer
 	lw := &limitedWriter{w: &out, left: maxOutput}
@@ -271,7 +288,8 @@ func revision(id string) (string, error) {
 	if !commitIDRE.MatchString(id) {
 		return "", ErrBadVersion
 	}
-	return "commit_id(" + id + ")", nil
+	// Only the vault's own history: a fetch can bring in other commits.
+	return "commit_id(" + id + ") & ::@", nil
 }
 
 // Version is one committed version of a file.

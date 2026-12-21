@@ -63,7 +63,9 @@ in the `academia-data` volume. A bind mount must be owned by uid 10001.
 
 With `ACADEMIA_REPO_URL` set, the server pushes the vault's history to the
 `main` branch of a git repository after each commit, as an offsite copy you
-can clone.
+can clone. It pushes with `jj git push`, through a remote named `origin` and
+a `main` bookmark in the vault's jj repository. A new address replaces the
+remote.
 
 1. Make an empty private repository, with no README.
 2. Make a key for it alone:
