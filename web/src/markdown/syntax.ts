@@ -17,6 +17,7 @@ type InlineRule = (state: StateInline, silent: boolean) => boolean;
 type BlockRule = (state: StateBlock, startLine: number, endLine: number, silent: boolean) => boolean;
 import { slugify } from "../lib/paths.ts";
 import { attrOf, check, clip, msg, parseHeader, parseInfo, splitWiki, target, type Call } from "./plugins.ts";
+import { column, Inside, maxDepth, Reader } from "./closing.ts";
 
 export interface TaskInfo {
   char: string;     // the character between the brackets
@@ -73,11 +74,8 @@ export interface ParseEnv extends Env {
   tableAt?: number;    // the line a table ended a paragraph at
   base?: number;       // where an image's alt text starts in its paragraph
   depth?: number;      // how many containers the parser is in
+  lists?: number;      // and lists
 }
-
-/** How deep containers nest. Each open one is asked about every line, so deep nesting costs
- * lines times depth. */
-const maxDepth = 20;
 
 const SPACE = (c: number) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d;
 
@@ -137,23 +135,29 @@ const lineAt = (state: StateBlock, n: number) => state.src.slice(state.bMarks[n]
 const colonOpen = /^(:{3,})\{/;
 const colonClose = /^:{3,}[ \t]*$/;
 
-/** A fence's character, length and info string. */
-function fenceOf(t: string): [string, number, string] {
-  if (t === "" || (t[0] !== "`" && t[0] !== "~")) return ["", 0, ""];
-  let n = 0;
-  while (n < t.length && t[n] === t[0]) n++;
-  return [t[0], n, t.slice(n).trim()];
+/** Line n as Go's reader has it in the block the parser is in: the whole line, read from the
+ * column that block's text starts at. A tab markdown-it leaves after a quote marker has had one
+ * column taken by the marker. */
+function readerAt(state: StateBlock, n: number): Reader {
+  const start = state.src.lastIndexOf("\n", state.bMarks[n] - 1) + 1;
+  const s = state.src.slice(start, state.eMarks[n]) + (state.src[state.eMarks[n]] === "\n" ? "\n" : "");
+  let i = state.bMarks[n] - start;
+  const want = column(s, i) + (s[i - 1] === ">" && s[i] === "\t" ? 1 : 0) + state.blkIndent;
+  while ((s[i] === " " || s[i] === "\t") && column(s, i + 1) <= want) i++;
+  const at = column(s, i);
+  return at < want && s[i] === "\t" ? new Reader(s, i + 1, column(s, i + 1) - want) : new Reader(s, i, 0);
 }
 
-function isFence(t: string): boolean {
-  const [ch, n, info] = fenceOf(t);
-  return n >= 3 && (ch === "~" || !info.includes("`"));
-}
-
-function closesFence(t: string, ch: string, size: number): boolean {
-  let n = 0;
-  while (n < t.length && t[n] === ch) n++;
-  return n >= size && /^[ \t]*$/.test(t.slice(n));
+/** The last line of the note that ends with $$, -1 if none does. */
+function lastDollar(state: StateBlock): number {
+  const env = state.env as ParseEnv;
+  if (env.lastDollar === undefined) {
+    const lines = srcLines(state);
+    let n = lines.length - 1;
+    while (n >= 0 && !endsDollar(lines[n])) n--;
+    env.lastDollar = n;
+  }
+  return env.lastDollar;
 }
 
 /** Reads "{name:command key=value} argument" into a call. */
@@ -161,41 +165,6 @@ function headerCall(form: Call["form"], s: string): Call {
   const end = s.indexOf("}");
   if (end < 0) return { form, name: "", command: "", attrs: [], arg: "", body: "", err: `bad plugin call ${clip(s)}: the braces are not closed` };
   return { form, arg: s.slice(end + 1).trim(), body: "", ...parseHeader(s.slice(1, end)) };
-}
-
-/** A fence or container inside a container: the colons or backticks it needs, the quote depth
- * it is at, and the column the text of the list item it is in starts at, or -1. */
-interface Inner {
-  colons: number;
-  depth: number;
-  indent: number;
-}
-
-const quoteMarks = /^[ \t]*(?:>[ \t]?[ \t]*)*/;
-const listMark = /^(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/;
-const blockStart = /^(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}|:{3,}|\$\$|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
-
-/** The column of s[i], a tab going to the next stop of 4. */
-function column(s: string, i: number): number {
-  let c = 0;
-  for (let k = 0; k < i; k++) c = s[k] === "\t" ? c + 4 - (c % 4) : c + 1;
-  return c;
-}
-
-/** The text of a line after the list and quote markers from i: the column it starts at if it had
- * a list marker, else -1, and how many quote markers it had. */
-function opener(full: string, i: number): [string, number, number] {
-  let rest = full.slice(i).replace(/^[ \t]+/, "");
-  let item = false;
-  let quotes = 0;
-  for (;;) {
-    const m = listMark.exec(rest);
-    if (m) item = true;
-    else if (rest[0] === ">") quotes++;
-    else break;
-    rest = rest.slice(m ? m[0].length : 1).replace(/^[ \t]+/, "");
-  }
-  return [rest, item ? column(full, full.length - rest.length) + (rest ? 0 : 1) : -1, quotes];
 }
 
 /** :::{name} containers, closed by a line of at least as many colons. They nest. */
@@ -213,80 +182,22 @@ function container(state: StateBlock, startLine: number, endLine: number, silent
     return true;
   }
 
-  // Find the closing line as Go's parser does. Fences are skipped and inner containers nest. A
-  // fence or container in a quote or list item ends with it, and the line that ends it closes
-  // nothing, as one inside was still open when it came.
-  const stack: Inner[] = [{ colons, depth: 0, indent: -1 }];
-  let fence: (Inner & { ch: string }) | null = null;
-  let para = false; // the line before was paragraph text, which a lazy line goes on with
-  let item = -1;     // the column the text of the list item it is in starts at
-  let itemDepth = 0; // the quote depth of that item
+  // Find the closing line as Go's parser does, following the blocks opened in the container.
+  const inside = new Inside(colons, outer);
   let next = startLine + 1;
   let closed = false;
   for (; next < endLine; next++) {
+    const blank = state.bMarks[next] + state.tShift[next] >= state.eMarks[next];
+    // goldmark ends the lists around it after an empty item and a blank line in it.
+    if (!blank && env.lists && inside.endsLists()) break;
     // A line left of the container, or one an outer quote found lazy, goes on with a paragraph
     // if one is open, and closes nothing. If none is, the container ends there, found below.
     if (state.sCount[next] < 0) continue;
-    const blank = state.bMarks[next] + state.tShift[next] >= state.eMarks[next];
     if (!blank && state.sCount[next] < state.blkIndent) continue;
-    const full = state.src.slice(state.bMarks[next], state.eMarks[next]);
-    const marks = quoteMarks.exec(full)![0];
-    const depth = marks.split(">").length - 1;
-    const t = full.slice(marks.length);
-    const at = column(full, marks.length + (t.length - t.replace(/^[ \t]+/, "").length));
-    const lazy: boolean = para && !blank && !blockStart.test(t);
-    // Where the line starts for a block at quote depth d: a quote marker past d starts it.
-    const gts: number[] = [];
-    for (let i = 0; i < marks.length; i++) if (marks[i] === ">") gts.push(column(full, i));
-    const startOf = (d: number) => (depth > d ? gts[d] : at);
-    const ends = (e: Inner) => (depth < e.depth || (!blank && e.indent >= 0 && startOf(e.depth) < e.indent)) && !lazy;
-    let ended = false;
-    if (fence && ends(fence)) {
-      fence = null;
-      ended = true;
+    if (inside.read(readerAt(state, next), next, lastDollar(state) > next)) {
+      closed = true;
+      break;
     }
-    while (stack.length > 1 && ends(stack[stack.length - 1])) {
-      stack.pop();
-      ended = true;
-    }
-    if (!blank && !lazy && item >= 0 && startOf(itemDepth) < item) item = -1;
-    const wasPara: boolean = para;
-    para = false;
-    if (fence) {
-      if (closesFence(t, fence.ch, fence.colons)) fence = null;
-      continue;
-    }
-    if (blank) continue;
-    // Indented as code, it opens nothing, but goes on with a paragraph.
-    const gt = marks.lastIndexOf(">");
-    const base = gt < 0 ? 0 : gt + (/[ \t]/.test(full[gt + 1] ?? "") ? 2 : 1);
-    const code = (item >= 0 ? at - item : depth === 0 ? state.sCount[next] - state.blkIndent : at - column(full, base)) >= 4;
-    const [o, indent, quotes] = opener(full, marks.length);
-    if (!code && indent >= 0) [item, itemDepth] = [indent, depth + quotes];
-    if (!code && isFence(o)) {
-      const [ch, n] = fenceOf(o);
-      fence = { ch, colons: n, depth: depth + quotes, indent: item };
-      continue;
-    }
-    const open = code || outer + stack.length >= maxDepth ? null : colonOpen.exec(o);
-    if (open) {
-      stack.push({ colons: open[1].length, depth: depth + quotes, indent: item });
-      continue;
-    }
-    if (code) {
-      para = wasPara;
-      if (!colonClose.test(t)) continue;
-    }
-    if (colonClose.test(t)) {
-      if (ended || t.trimEnd().length < stack[stack.length - 1].colons) continue;
-      stack.pop();
-      if (stack.length === 0) {
-        closed = true;
-        break;
-      }
-      continue;
-    }
-    para = !blockStart.test(t) || lazy;
   }
 
   const call = headerCall("container", first.slice(colons));
@@ -368,14 +279,7 @@ function oldMathBlock(state: StateBlock, startLine: number, endLine: number, sil
     if (first.length < 3) return false; // "$$$$" or "$$ $$"
   } else {
     if (first.includes("$$")) return false; // $$a$$ followed by text
-    const env = state.env as ParseEnv;
-    if (env.lastDollar === undefined) {
-      const lines = srcLines(state);
-      let n = lines.length - 1;
-      while (n >= 0 && !endsDollar(lines[n])) n--;
-      env.lastDollar = n;
-    }
-    if (env.lastDollar <= startLine) return false;
+    if (lastDollar(state) <= startLine) return false;
     for (next = startLine + 1; next < endLine; next++) {
       const at = state.bMarks[next] + state.tShift[next];
       const max = state.eMarks[next];
@@ -602,7 +506,8 @@ function task(tokens: Token[], i: number): void {
   const m = taskHead.exec(inline.content);
   if (!m) return;
   inline.content = inline.content.slice(m[0].length);
-  inline.meta = { ...(inline.meta ?? {}), task: true };
+  // Calls after a marker split over two lines, "[" and "]", stay on the second line.
+  inline.meta = { ...(inline.meta ?? {}), task: true, lines: m[1] === "\n" ? 1 : 0 };
   item.meta = { ...(item.meta ?? {}), task: { char: m[1], checked: m[1] !== " ", line: item.map[0] } satisfies TaskInfo };
 }
 
@@ -655,7 +560,7 @@ function inlines(state: StateCore): void {
     if (t.map) at = t.map[0];
     if (t.type === "inline" && t.children) {
       if (t.meta?.task) t.children = tidyDates(oldDates(state, t.children));
-      lineCalls(env, t, at);
+      lineCalls(env, t, at + (meta<{ lines?: number } | null>(t)?.lines ?? 0));
     }
     if (t.type === "heading_open" && tokens[i + 1]?.type === "inline") {
       const text = plainText(tokens[i + 1].children ?? []).trim();
@@ -877,6 +782,20 @@ function asTerminator(rule: BlockRule): BlockRule {
   };
 }
 
+/** markdown-it's list rule, counting the lists the parser is in. */
+function counted(rule: BlockRule): BlockRule {
+  return (state, startLine, endLine, silent) => {
+    if (silent) return rule(state, startLine, endLine, silent);
+    const env = state.env as ParseEnv;
+    env.lists = (env.lists ?? 0) + 1;
+    try {
+      return rule(state, startLine, endLine, silent);
+    } finally {
+      env.lists--;
+    }
+  };
+}
+
 /** markdown-it's table rule, taking only the tables GitHub takes. A line that starts a list,
  * heading or other block is not a header row, though markdown-it tries tables first. A table
  * that ends a paragraph is made where the paragraph ended, if no other block ends it there and
@@ -940,6 +859,8 @@ export function syntax(md: MarkdownIt): void {
   for (const r of md.block.ruler.__rules__) {
     if (r.alt.length) md.block.ruler.at(r.name, asTerminator(r.fn), { alt: r.alt });
   }
+  const list = md.block.ruler.__rules__.find((r) => r.name === "list")!;
+  md.block.ruler.at("list", counted(list.fn), { alt: list.alt });
   const table = md.block.ruler.__rules__.find((r) => r.name === "table")!;
   md.block.ruler.at("table", gfmTable(md, table.fn), { alt: table.alt });
   md.core.ruler.after("block", "syntax_blocks", blocks);

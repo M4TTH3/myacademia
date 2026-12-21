@@ -18,6 +18,8 @@ Content-Security-Policy allows nothing else.
   and `plugins.ts` its plugins. It follows `internal/syntax`, and both are
   tested against `internal/syntax/testdata/cases.json`: change a rule in
   both, then run `go test ./internal/syntax -args -update` and read the diff.
+  `closing.ts` finds the line that closes a `:::` container by following
+  goldmark's block rules, which differ from markdown-it's in places.
   Notes render as React elements, so raw HTML shows as text.
 - `src/lib/links.ts` resolves links like `internal/index/links.go`. Keep
   the two in step.

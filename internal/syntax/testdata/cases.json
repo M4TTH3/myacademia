@@ -1325,6 +1325,145 @@
     ]
   },
   {
+    "name": "fence after a container in a quoted list item",
+    "src": ":::{callout:note} Outer\n- a\n  > :::{callout:tip} Inner\n  > - b\n  >   :::\n  >   ```\n  > c\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "arg": "Inner",
+        "line": 3
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout:note} Outer",
+        "message": "{callout:note} is not closed. End it with a line of :::"
+      },
+      {
+        "line": 8,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
+    "name": "fence after a container in a list item",
+    "src": ":::{callout:note} Outer\n:::{callout:tip} Inner\n- item\n  :::\n  ~~~\ntext\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "arg": "Inner",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout:note} Outer",
+        "message": "{callout:note} is not closed. End it with a line of :::"
+      }
+    ]
+  },
+  {
+    "name": "container after an empty item ends with its list",
+    "src": ":::{callout:note} Outer\n- 1.\n  :::{callout:tip} Inner\ntext\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "arg": "Inner",
+        "line": 3
+      }
+    ],
+    "problems": [
+      {
+        "line": 3,
+        "text": ":::{callout:tip} Inner",
+        "message": "{callout:tip} is not closed. End it with a line of :::"
+      }
+    ]
+  },
+  {
+    "name": "quote marker indented as code",
+    "src": ":::{callout:note} X\n- t\n> x\n    > ```\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "X",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "list item text indented as code",
+    "src": ":::{callout:note} Outer\n*     :::{callout:tip} Inner\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "empty item and blank line end the lists around",
+    "src": "- :::{callout:note} Outer\n  -\n\n  :::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout:note} Outer",
+        "message": "{callout:note} is not closed. End it with a line of :::"
+      },
+      {
+        "line": 4,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
     "name": "reference definitions are text",
     "src": "[ref]: http://x.com\n\n[ref] {math}`a`\n",
     "nodes": [
@@ -2618,6 +2757,76 @@
         "line": 15,
         "text": "```{schedule:info}",
         "message": "line 1: write weight: row | share, such as weight: Assignments | 40%"
+      }
+    ]
+  },
+  {
+    "name": "weight: task marker split over lines",
+    "src": ":::{schedule:course code=X}\n```{schedule:info}\nweight: HW | 10%\n```\n\n- [\n  ] t {weight}`HW`\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "X"
+          }
+        ],
+        "line": 1
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: HW | 10%",
+        "line": 2
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "HW",
+        "line": 7,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      }
+    ],
+    "problems": [
+      {
+        "line": 7,
+        "text": "{weight}`HW`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      }
+    ]
+  },
+  {
+    "name": "task marker split over lines",
+    "src": "- [\n  ] t {due}`2026-01-01` {due}`x` 📅 2026-01-02\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-01-01",
+        "line": 2
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "x",
+        "line": 2,
+        "err": "\"x\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": "{due}`x`",
+        "message": "\"x\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      },
+      {
+        "line": 2,
+        "text": "📅 2026-01-02",
+        "message": "Obsidian task date. Write {due}`2026-01-02`"
       }
     ]
   }
