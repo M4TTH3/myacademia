@@ -1,6 +1,9 @@
 package schedule
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -199,5 +202,22 @@ func TestCells(t *testing.T) {
 	want := []string{"A1|A2", "6 * 9%", `_x_ \`, `C:\dir`}
 	if !slices.Equal(got, want) {
 		t.Errorf("cells = %q, want %q", got, want)
+	}
+}
+
+// parsedBy and parsedSum pin what Parse makes of the sample to parserVersion.
+// Stored schedules are read again only when parserVersion goes up.
+const parsedBy, parsedSum = 2, "ceb71448df8c82168888ab70f3e498c7d272efdfc9d4f97f5ce049a01dbbdf67"
+
+func TestParserVersion(t *testing.T) {
+	text := sample(t) + "\n## CS489 - NLP\n\n| Item | Weight |\n| --- | --- |\n| A1-A3 | 3 \\* 9% |\n"
+	doc := Parse(samplePath, text)
+	if w := doc.Courses[len(doc.Courses)-1].Weights; len(w) != 1 || w[0].Weight != "3 * 9%" {
+		t.Errorf("weights %+v", w)
+	}
+	b, _ := json.Marshal([]any{doc, doc.Items})
+	sum := fmt.Sprintf("%x", sha256.Sum256(b))
+	if parserVersion != parsedBy || sum != parsedSum {
+		t.Errorf("Parse output changed: bump parserVersion, then pin it and %s here", sum)
 	}
 }
