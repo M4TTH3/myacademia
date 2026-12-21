@@ -252,6 +252,31 @@ func TestMirrorRecoversFromACutOffPush(t *testing.T) {
 	}
 }
 
+// A repository whose main jj did not push, such as one an earlier version
+// pushed with git, is taken over once its main is in the vault's history.
+func TestMirrorTakesOverAnExistingMain(t *testing.T) {
+	f := newFixture(t, "")
+	remote := bare(t)
+	m := newMirror(t, f, MirrorOptions{URL: remote})
+	f.write(t, "web", "a.md", "one", "")
+	first := f.commit(t, "")
+	m.setup(ctx)
+	if out, err := m.command(ctx, "push", "-q", remote, first+":refs/heads/main").CombinedOutput(); err != nil {
+		t.Fatalf("git push: %v %s", err, out)
+	}
+
+	m.push(ctx) // up to date, so nothing to push
+	if s := m.State(); s.Problem != "" || s.Commit != first {
+		t.Fatalf("up to date: %+v", s)
+	}
+	f.write(t, "web", "b.md", "two", "")
+	second := f.commit(t, "")
+	m.push(ctx)
+	if s := m.State(); s.Problem != "" || remoteMain(t, remote) != second {
+		t.Fatalf("next push: %+v", s)
+	}
+}
+
 func TestMirrorFollowsANewURL(t *testing.T) {
 	f := newFixture(t, "")
 	old, fresh := bare(t), bare(t)

@@ -190,6 +190,12 @@ func (m *Mirror) push(ctx context.Context) {
 		m.fail(ctx, err.Error())
 		return
 	}
+	// jj refuses to push to a main it did not push or track, as when an
+	// earlier version pushed with git. It does nothing once tracked.
+	if _, err := m.repo.read(ctx, nil, "bookmark", "track", bookmark+"@"+remoteName); err != nil {
+		m.fail(ctx, "could not track the repository's main: "+err.Error())
+		return
+	}
 	theirs, ok, err := m.remoteMain(ctx, tip)
 	if err != nil {
 		m.fail(ctx, "could not read the repository's main: "+err.Error())
