@@ -128,7 +128,8 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
     case "call_open": {
       const { call, problem } = meta<CallMeta>(t);
       const [first, ...rest] = n.children;
-      const hasTitle = isNode(first) && first.token.type === "call_title_open";
+      // An empty block with no title has no children.
+      const hasTitle = first !== undefined && isNode(first) && first.token.type === "call_title_open";
       const title = hasTitle ? blocks(first.children, o) : null;
       const body = blocks(hasTitle ? rest : n.children, o);
       const note = problem && <Problem message={problem} />;
