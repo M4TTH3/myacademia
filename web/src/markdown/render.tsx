@@ -7,7 +7,7 @@ import { Code } from "../components/Code.tsx";
 import { Icon, kindIcon } from "../components/Icon.tsx";
 import { TeX } from "../components/Math.tsx";
 import { PdfPage, usePdf } from "../components/Pdf.tsx";
-import { api } from "../lib/api.ts";
+import { api, type CourseLink } from "../lib/api.ts";
 import { affects, useVaultEvents } from "../lib/events.ts";
 import type { LinkIndex } from "../lib/links.ts";
 import { baseName, decode, decodePath, displayName, fileUrl, kindOf, pageOf, rawUrl, slugify } from "../lib/paths.ts";
@@ -19,7 +19,7 @@ import { toast } from "../components/Toasts.tsx";
 import { useApp } from "../app/context.tsx";
 import { external, maxShown, resolveRelative, shownIn } from "./budget.ts";
 import { parse, section } from "./parse.ts";
-import { attrOf, callName, parseList, target, type Call } from "./plugins.ts";
+import { attrOf, callName, parseInfo, parseList, target, type Call } from "./plugins.ts";
 import { attr, meta, type CallMeta, type OldMeta, type TaskInfo } from "./syntax.ts";
 
 export interface RenderOptions {
@@ -80,7 +80,7 @@ function blockLeaf(t: Token, o: RenderOptions, key: number): ReactNode {
     case "code_block":
       return <Code key={key} code={t.content.replace(/\n$/, "")} lang={t.info} line={lineOf(t, o)} />;
     case "call_fence":
-      return <CallFence key={key} c={meta<CallMeta>(t)} source={t.content} line={lineOf(t, o)} shown={!!o.shown?.has(t)} />;
+      return <CallFence key={key} c={meta<CallMeta>(t)} source={t.content} line={lineOf(t, o)} shown={!!o.shown?.has(t)} o={o} />;
     case "old_block":
     case "old_fence": {
       const m = meta<OldMeta>(t);
@@ -132,7 +132,7 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
       const title = hasTitle ? blocks(first.children, o) : null;
       const body = blocks(hasTitle ? rest : n.children, o);
       const note = problem && <Problem message={problem} />;
-      const err = call.err || (call.name !== "callout" ? `{${callName(call)}} has no view here` : "");
+      const err = call.err || (call.name !== "callout" && call.name !== "schedule" ? `{${callName(call)}} has no view here` : "");
       if (err) {
         return (
           <Problem key={key} message={err} line={line}>
@@ -140,6 +140,9 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
             {body}
           </Problem>
         );
+      }
+      if (call.name === "schedule") {
+        return <CourseBlock key={key} code={attrOf(call, "code")} title={title} line={line}>{note}{body}</CourseBlock>;
       }
       const fold = attrOf(call, "fold");
       if (fold) {
@@ -291,6 +294,8 @@ function InlineCall({ call, source, o, shown }: { call: Call; source: string; o:
       return <span className="task-date" title={source}>{dateWords[call.name]} {shortDate(call.body)}</span>;
     case "time":
       return <span className="task-date" title={source}>{clock(call.body)}</span>;
+    case "weight":
+      return <span className="weight-tag" title={source}>{call.body.trim()}</span>;
     default:
       return <Bad text={source} message={`{${callName(call)}} has no view here`} />;
   }
@@ -305,7 +310,7 @@ function CallLink({ body, o }: { body: string; o: RenderOptions }) {
   return <VaultLink path={path} fragment={t.fragment} o={o}>{text}</VaultLink>;
 }
 
-function CallFence({ c, source, line, shown }: { c: CallMeta; source: string; line?: number; shown: boolean }) {
+function CallFence({ c, source, line, shown, o }: { c: CallMeta; source: string; line?: number; shown: boolean; o: RenderOptions }) {
   const { call } = c;
   const err = call.err || (call.name !== "math" && call.name !== "schedule" ? `{${callName(call)}} has no view here` : "");
   if (err) {
@@ -316,8 +321,59 @@ function CallFence({ c, source, line, shown }: { c: CallMeta; source: string; li
     );
   }
   if (call.name === "math") return <TeX tex={call.body} display line={line} />;
+  if (call.command === "info") {
+    const { info } = parseInfo(call.body);
+    return (
+      <div className="course-info" data-line={line}>
+        {info.links.length > 0 && <p className="course-links"><CourseLinks links={info.links.map((l) => ({ text: l.text, target: l.target, vault: !l.web }))} o={o} /></p>}
+        {info.weights.length > 0 && <Weights weights={info.weights.map((w) => ({ item: w.row, weight: w.share }))} />}
+      </div>
+    );
+  }
   if (!shown) return <p className="faint" data-line={line}>Only {maxShown} schedule lists are shown in one note.</p>;
   return <ScheduleList body={call.body} line={line} />;
+}
+
+/** A :::{schedule:course} block, in its course's colour. */
+function CourseBlock({ code, title, line, children }: { code: string; title: ReactNode; line?: number; children: ReactNode }) {
+  const { codeClass } = useApp();
+  return (
+    <section className={"course-block " + codeClass(code)} data-line={line}>
+      <div className="course-block-head">
+        <span className="dot" />
+        <span className="course-code">{code}</span>
+        {title && <span className="course-title">{title}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A course's links: web addresses open in a new tab, and notes and files in the vault here. */
+export function CourseLinks({ links, o }: { links: CourseLink[]; o: RenderOptions }) {
+  return links.map((l, n) => {
+    if (!l.vault) {
+      return /^https?:/i.test(l.target)
+        ? <a key={n} href={l.target} target="_blank" rel="noopener noreferrer">{l.text}</a>
+        : <span key={n} className="faint">{l.text}</span>;
+    }
+    const t = target(l.target);
+    const path = o.links.resolve(t.path, o.notePath);
+    return path
+      ? <VaultLink key={n} path={path} fragment={t.fragment} o={o}>{l.text}</VaultLink>
+      : <span key={n} className="faint" title={`No file named “${t.path}” yet`}>{l.text}</span>;
+  });
+}
+
+/** A course's grade weight rows. */
+export function Weights({ weights }: { weights: { item: string; weight: string }[] }) {
+  return (
+    <dl className="weights">
+      {weights.map((w, n) => (
+        <Fragment key={n}><dt>{w.item}</dt><dd className="num">{w.weight}</dd></Fragment>
+      ))}
+    </dl>
+  );
 }
 
 /** A schedule:list block: the deadlines it asks for, ticked like on the dashboard. */

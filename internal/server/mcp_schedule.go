@@ -18,7 +18,7 @@ func (s *Server) addScheduleTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "query_schedule",
 		Title:       "Query schedule",
-		Description: "Schedule and deadlines from each term's Schedule.md: items with course, title, due date and time, start date, done and grade weight, filtered by due dates, course or status. Also gives each schedule's hash for edits, and with courses its links, details and weights.",
+		Description: "Schedule and deadlines from each term's Schedule.md: items with course, title, due date and time, start date, done and grade weight, filtered by due dates, course or status. Also gives each schedule's hash for edits, and with courses each course's links, grade weight rows and notes.",
 		Annotations: readHints,
 	}, s.toolQuerySchedule)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -33,13 +33,13 @@ func (s *Server) addScheduleTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "add_schedule_item",
 		Title:       "Add schedule item",
-		Description: "Schedule: add a deadline under a course in Schedule.md, in date order, as a task line. Needs baseHash, the schedule's hash from query_schedule.",
+		Description: "Schedule: add a deadline to a course in Schedule.md, in date order, as a task line. Give weight, a row of the course's weights, when it counts toward the grade. Needs baseHash, the schedule's hash from query_schedule.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 	}, s.toolAddItem)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "update_schedule_item",
 		Title:       "Update schedule item",
-		Description: "Schedule: change or complete a deadline by editing its line in Schedule.md in place: title, due date, time, start date, or done. Needs the item's id and baseHash, the schedule's hash from query_schedule.",
+		Description: "Schedule: change or complete a deadline by editing its line in Schedule.md in place: title, due date, time, start date, weight row, or done. Needs the item's id and baseHash, the schedule's hash from query_schedule.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
 	}, s.toolUpdateItem)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -55,7 +55,7 @@ type queryScheduleIn struct {
 	To      string `json:"to,omitempty" jsonschema:"last due date to include, YYYY-MM-DD"`
 	Course  string `json:"course,omitempty" jsonschema:"a course code, such as CS451"`
 	Status  string `json:"status,omitempty" jsonschema:"open (not done), done, or all (the default)"`
-	Courses bool   `json:"courses,omitempty" jsonschema:"also return each course's links, details and grade weights"`
+	Courses bool   `json:"courses,omitempty" jsonschema:"also return each course's links, grade weight rows and notes"`
 }
 
 type changesIn struct {
@@ -64,11 +64,12 @@ type changesIn struct {
 
 type addItemIn struct {
 	Path     string `json:"path,omitempty" jsonschema:"the Schedule.md, such as Fall 2026/Schedule.md. Leave out if only one schedule has the course"`
-	Course   string `json:"course" jsonschema:"the course code of the section to add it to, such as CS451"`
+	Course   string `json:"course" jsonschema:"the code of the course to add it to, such as CS451"`
 	Title    string `json:"title" jsonschema:"what is due, such as A6 Streaming"`
 	Due      string `json:"due,omitempty" jsonschema:"due date, YYYY-MM-DD"`
 	Time     string `json:"time,omitempty" jsonschema:"time of day it is due, such as 16:00"`
 	Start    string `json:"start,omitempty" jsonschema:"start date, YYYY-MM-DD"`
+	Weight   string `json:"weight,omitempty" jsonschema:"the course's weight row it counts toward, such as Assignments, as query_schedule with courses lists them"`
 	BaseHash string `json:"baseHash" jsonschema:"the schedule's hash from query_schedule"`
 }
 
@@ -79,6 +80,7 @@ type updateItemIn struct {
 	Due      *string `json:"due,omitempty" jsonschema:"new due date, YYYY-MM-DD, or empty to remove it"`
 	Time     *string `json:"time,omitempty" jsonschema:"new time of day, such as 16:00, or empty to remove it"`
 	Start    *string `json:"start,omitempty" jsonschema:"new start date, YYYY-MM-DD, or empty to remove it"`
+	Weight   *string `json:"weight,omitempty" jsonschema:"the course's weight row it counts toward, or empty to remove it"`
 	Done     *bool   `json:"done,omitempty" jsonschema:"true to tick it off, false to reopen it"`
 	DoneDate string  `json:"doneDate,omitempty" jsonschema:"the day it was done, YYYY-MM-DD. Defaults to today"`
 }
@@ -136,7 +138,7 @@ func (s *Server) toolAddItem(ctx context.Context, req *mcp.CallToolRequest, in a
 	if err != nil {
 		return nil, nil, err
 	}
-	it, file, err := s.addItem(ctx, actor, in.Path, in.Course, schedule.NewItem{Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start}, in.BaseHash)
+	it, file, err := s.addItem(ctx, actor, in.Path, in.Course, schedule.NewItem{Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start, Weight: in.Weight}, in.BaseHash)
 	if err != nil {
 		return nil, nil, s.scheduleToolError("add_schedule_item", err)
 	}
@@ -149,7 +151,7 @@ func (s *Server) toolUpdateItem(ctx context.Context, req *mcp.CallToolRequest, i
 		return nil, nil, err
 	}
 	it, file, err := s.updateItem(ctx, actor, in.ID, schedule.Change{
-		Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start, Done: in.Done, DoneDate: in.DoneDate,
+		Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start, Weight: in.Weight, Done: in.Done, DoneDate: in.DoneDate,
 	}, in.BaseHash)
 	if err != nil {
 		return nil, nil, s.scheduleToolError("update_schedule_item", err)

@@ -1,6 +1,6 @@
 ---
 name: schedule-and-calendar
-description: Read and update the term's Schedule.md (deadlines, course details, grade weights) and keep the user's calendar in step with it. Use when asked what is due, to add, move or tick off a deadline, or to sync the calendar.
+description: Read and update the term's Schedule.md (a block per course with its links, grade weights and deadlines) and keep the user's calendar in step with it. Use when asked what is due, to add, move or tick off a deadline, or to sync the calendar.
 ---
 
 # Schedule and calendar
@@ -9,26 +9,52 @@ Each term has one `Schedule.md` in its folder, such as `Fall 2026/Schedule.md`. 
 
 ## Format
 
-- A heading per course: `## CS451 - Data-Intensive Distributed Computing`. Under it, a list of links, lecture times, office hours and the late policy.
-- Deadlines are task lines under their course:
-  - ``- [ ] A3 Inverted Index {due}`2026-10-26` `` is due that day.
-  - `` {time}`19:00` `` after the date gives a time, on a 24-hour clock.
-  - Done is ``- [x] A1 MapReduce {due}`2026-10-05` {done}`2026-10-05` ``, with the day it was finished.
-- A grade-weight table per course, with columns Item and Weight. Each item shows the weight of the row it matches.
+Each course is a block, and the dashboard reads only what is in these blocks:
+
+````
+:::{schedule:course code=CS451} Data-Intensive Distributed Computing
+```{schedule:info}
+link: Learn | https://learn.uwaterloo.ca/d2l/home/1234
+link: Lectures | CS451/Lectures
+weight: Assignments | 50%
+weight: Midterm | 20%
+weight: Final exam | 30%
+```
+
+- Lectures: Tue/Thu 10:00-11:20, MC 2066
+- Office hours: Wed 14:00-15:00, DC 2314
+
+- [x] A1 MapReduce {due}`2026-10-05` {weight}`Assignments` {done}`2026-10-05`
+- [ ] Midterm {due}`2026-11-10` {time}`19:00` {weight}`Midterm`
+:::
+````
+
+- `code=` is the course code, letters, digits and `-` with no spaces. The text after the braces is the course name. A block goes at the top level of the note, never inside a list, quote or other block, and each code appears once per file.
+- The `{schedule:info}` block holds `link:` and `weight:` lines, each split by `|`. A link goes to a web address starting `https://` or to a note in the vault. A weight line is a row of the grade weights and its share, such as `3 * 10%`. A course has at most one info block.
+- Deadlines are task lines in the block:
+  - `` {due}`2026-10-26` `` is the due date and `` {start}`2026-10-20` `` the start date.
+  - `` {time}`19:00` `` gives a time, on a 24-hour clock.
+  - `` {weight}`Assignments` `` names the weight row the deadline counts toward. Write the row exactly as its weight line does. Leave it off a deadline that is not graded.
+  - Done is `[x]` with `` {done}`2026-10-05` ``, the day it was finished.
+  - Write the calls in the order start, due, time, weight, done.
+- Anything else in the block, such as lecture times, office hours and the late policy, shows on the course's dashboard card as written.
 - A ` ```{schedule:list} ` block at the top shows the open deadlines as a list. Leave it alone.
+
+A mistake in a block, such as a weight that names no row or a course inside a list, is refused when you write it, with a message saying what to write instead.
 
 ## Reading it
 
-- `query_schedule` lists items by date range (`from`, `to`), `course` and `status` (`open` or `done`). Add `courses: true` for the links, details and weights.
+- `query_schedule` lists items by date range (`from`, `to`), `course` and `status` (`open` or `done`). Add `courses: true` for each course's links, weight rows and notes.
 - It also returns each schedule's `hash`. Pass that as `baseHash` when you change the schedule.
 
 ## Changing it
 
-- `add_schedule_item` adds a deadline under its course in date order.
-- `update_schedule_item` changes an item's title, dates or time, or ticks it off. Done items get today's date unless you give one.
+- `add_schedule_item` adds a deadline to its course in date order. Give `weight` when it counts toward the grade.
+- `update_schedule_item` changes an item's title, dates, time or weight row, or ticks it off. Done items get today's date unless you give one.
 - Each change edits only that item's line and returns the new hash for the next change.
 - On a conflict, call `query_schedule` again and retry with the new hash.
-- For anything else, such as course details or the weight table, read the file and use `edit_file` on the lines you mean to change.
+- For anything else, such as links, weights or a new course, read the file and use `edit_file` on the lines you mean to change.
+- A schedule written before course blocks has `## CS451 - Name` headings and a weight table instead. The dashboard shows none of it. When you meet one, offer to convert it: each heading becomes a block, links and the table become the info block, and each deadline gets the `{weight}` of the row it counts toward. Ask the user when a deadline's row is not clear.
 
 ## Syncing the calendar
 

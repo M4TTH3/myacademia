@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const samplePath = "Fall 2026/Schedule.md"
@@ -45,29 +46,25 @@ func TestParseSample(t *testing.T) {
 		t.Fatalf("courses %v", codes)
 	}
 	cs451 := doc.Courses[0]
-	if cs451.Name != "Data-Intensive Distributed Computing" {
-		t.Errorf("name %q", cs451.Name)
+	if cs451.Name != "Data-Intensive Distributed Computing" || cs451.Line != 7 {
+		t.Errorf("course %+v", cs451)
 	}
 	wantLinks := []Link{{"Lectures", "CS451/Lectures", true}, {"Piazza", "https://piazza.example.edu/cs451", false}, {"Learn", "https://learn.example.edu/cs451", false}}
 	if !slices.Equal(cs451.Links, wantLinks) {
 		t.Errorf("links %+v", cs451.Links)
 	}
-	var labels []string
-	for _, d := range cs451.Details {
-		labels = append(labels, d.Label)
-	}
-	if !slices.Equal(labels, []string{"Lectures", "Office hours", "Late policy"}) || cs451.Details[0].Text != "Tue/Thu 10:00–11:20, MC 2066" {
-		t.Errorf("details %+v", cs451.Details)
-	}
 	if !slices.Equal(cs451.Weights, []Weight{{"Assignments", "50%"}, {"Midterm", "20%"}, {"Final exam", "30%"}}) {
 		t.Errorf("weights %+v", cs451.Weights)
+	}
+	if !strings.HasPrefix(cs451.Notes, "- Lectures: Tue/Thu 10:00–11:20, MC 2066\n") || !strings.HasSuffix(cs451.Notes, "nothing after 72 h.") {
+		t.Errorf("notes %q", cs451.Notes)
 	}
 
 	if len(doc.Items) != 15 {
 		t.Fatalf("%d items", len(doc.Items))
 	}
 	mid := find(t, doc.Items, "Midterm")
-	if mid.Course != "CS451" || mid.Due != "2026-11-10" || mid.Time != "19:00" || mid.Done || mid.Weight != "20%" || mid.Term != "Fall 2026" || mid.Path != samplePath {
+	if mid.Course != "CS451" || mid.Due != "2026-11-10" || mid.Time != "19:00" || mid.Done || mid.Weight != "20%" || mid.WeightRow != "Midterm" || mid.Term != "Fall 2026" || mid.Path != samplePath {
 		t.Errorf("midterm %+v", mid)
 	}
 	if text := strings.Split(sample(t), "\n")[mid.Line-1]; !strings.Contains(text, "Midterm") {
@@ -77,10 +74,8 @@ func TestParseSample(t *testing.T) {
 	if !a2.Done || a2.DoneDate != "2026-10-18" || a2.Due != "2026-10-19" || a2.Weight != "50%" || a2.WeightRow != "Assignments" {
 		t.Errorf("a2 %+v", a2)
 	}
-	for title, want := range map[string]string{"Project proposal": "Project", "Quiz 1": "Quizzes", "Final exam": "Final exam", "A1 Monte Carlo": "Assignments"} {
-		if it := find(t, doc.Items, title); it.WeightRow != want {
-			t.Errorf("%s counts toward %q, want %q", title, it.WeightRow, want)
-		}
+	if it := find(t, doc.Items, "Project proposal"); it.Course != "CS480" || it.WeightRow != "Project" || it.Weight != "25%" {
+		t.Errorf("proposal %+v", it)
 	}
 	ids := map[string]bool{}
 	for _, it := range doc.Items {
@@ -91,14 +86,51 @@ func TestParseSample(t *testing.T) {
 	}
 }
 
+func TestParseCourses(t *testing.T) {
+	text := strings.Join([]string{
+		"# Term", // 1
+		"- [ ] before any course {due}`2026-01-02`", // 2
+		":::{schedule:course code=CS101} Intro",     // 3
+		"Some text.",                                // 4
+		"- [ ] A1 {weight}`Assignments`",            // 5
+		"  more about A1",                           // 6
+		"- Not a task",                              // 7
+		"",                                          // 8
+		"```{schedule:info}",                        // 9
+		"weight: Assignments | 50%",                 // 10
+		"```",                                       // 11
+		"- [ ] A2 {weight}`Final`",                  // 12
+		"",                                          // 13
+		":::",                                       // 14
+		":::{schedule:course} No code",              // 15
+		"- [ ] lost",                                // 16
+		":::",                                       // 17
+		":::{schedule:course code=CS102} Not closed", // 18
+		"- [ ] after", // 19
+	}, "\r\n")
+	doc := Parse("T/Schedule.md", text)
+	if len(doc.Courses) != 1 || doc.Courses[0].Code != "CS101" || doc.Courses[0].Name != "Intro" {
+		t.Fatalf("courses %+v", doc.Courses)
+	}
+	if n := doc.Courses[0].Notes; n != "Some text.\n- Not a task" {
+		t.Errorf("notes %q", n)
+	}
+	var got []string
+	for _, it := range doc.Items {
+		got = append(got, fmt.Sprintf("%d %s %s %s %s", it.Line, it.Course, it.Title, it.WeightRow, it.Weight))
+	}
+	want := []string{"2  before any course  ", "5 CS101 A1 Assignments 50%", "12 CS101 A2  ", "16  lost  ", "19  after  "}
+	if !slices.Equal(got, want) {
+		t.Errorf("items\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestParseOddLines(t *testing.T) {
 	text := strings.Join([]string{
 		"---",
 		"- [ ] in front matter {due}`2026-01-01`",
 		"---",
-		"# Term",
-		"- [ ] before any course {due}`2026-01-02`",
-		"## CS101: Intro",
+		":::{schedule:course code=CS101} Intro",
 		"```tasks",
 		"- [ ] inside a code block {due}`2026-01-03`",
 		"```",
@@ -118,25 +150,18 @@ func TestParseOddLines(t *testing.T) {
 		"-\t[ ]\ttabs\t{due}`2026-01-13`",
 		"- [ ]no space",
 		"* not a task",
-		"### Assignments",
-		"- [ ] under a sub-heading",
-	}, "\r\n")
+		":::",
+	}, "\n")
 	doc := Parse("T/Schedule.md", text)
 	var titles []string
 	for _, it := range doc.Items {
 		titles = append(titles, it.Title)
 	}
-	want := []string{"before any course", "quoted", "numbered", "indented", "upper X", "cancelled", "code spans",
+	want := []string{"quoted", "numbered", "indented", "upper X", "cancelled", "code spans",
 		"bad date {due}`2026-13-45`", "date first", "evening", "extras {link}`Notes`", "escaped \\{due}`2026-01-14`",
-		"in code `{due}`2026-01-15``", "tabs", "under a sub-heading"}
+		"in code `{due}`2026-01-15``", "tabs"}
 	if !slices.Equal(titles, want) {
 		t.Fatalf("titles\n got %q\nwant %q", titles, want)
-	}
-	if doc.Title != "Term" || len(doc.Courses) != 1 || doc.Courses[0].Code != "CS101" || doc.Courses[0].Name != "Intro" {
-		t.Errorf("doc %+v", doc)
-	}
-	if it := find(t, doc.Items, "before any course"); it.Course != "" || it.Line != 5 {
-		t.Errorf("preamble %+v", it)
 	}
 	if it := find(t, doc.Items, "upper X"); !it.Done || it.DoneDate != "2026-01-06" {
 		t.Errorf("upper X %+v", it)
@@ -161,14 +186,14 @@ func TestParseOddLines(t *testing.T) {
 	if it := find(t, doc.Items, "extras {link}`Notes`"); it.Start != "2026-01-01" || it.Due != "2026-01-12" {
 		t.Errorf("extras %+v", it)
 	}
-	if it := find(t, doc.Items, "tabs"); it.Due != "2026-01-13" || it.Course != "CS101" {
+	if it := find(t, doc.Items, "tabs"); it.Due != "2026-01-13" || it.Course != "CS101" || it.Line != 21 {
 		t.Errorf("tabs %+v", it)
 	}
 }
 
 func TestIDsSurviveEdits(t *testing.T) {
-	before := "## CS1 - A\n- [ ] Quiz {due}`2026-01-01`\n- [ ] Quiz {due}`2026-02-01`\n"
-	after := "# Title\n\n## CS1 - Renamed\n- [x] Quiz {due}`2026-01-05` {done}`2026-01-05`\n- [ ] Quiz {due}`2026-02-01`\n"
+	before := ":::{schedule:course code=CS1} A\n- [ ] Quiz {due}`2026-01-01`\n- [ ] Quiz {due}`2026-02-01`\n:::\n"
+	after := "# Title\n\n:::{schedule:course code=CS1} Renamed\n- [x] Quiz {due}`2026-01-05` {done}`2026-01-05`\n- [ ] Quiz {due}`2026-02-01`\n:::\n"
 	a, b := Parse("S/Schedule.md", before).Items, Parse("S/Schedule.md", after).Items
 	for i := range a {
 		if a[i].ID != b[i].ID {
@@ -183,19 +208,6 @@ func TestIDsSurviveEdits(t *testing.T) {
 	}
 }
 
-func TestMatchWeight(t *testing.T) {
-	ws := []Weight{{"A0", "2%"}, {"Case studies (best 6 of 7)", "50%"}, {"Final", "40%"}, {"Final project", "15%"}, {"Quizzes (best 3 of 4)", "40%"}, {"Project Proposal", "5%"}}
-	for title, want := range map[string]string{
-		"A0 Introduction": "A0", "Case 3 Basketball": "Case studies (best 6 of 7)", "Final exam": "Final",
-		"Final project report": "Final project", "Quiz 2": "Quizzes (best 3 of 4)", "Guest reflection": "",
-		"Project proposal draft": "Project Proposal", "Project team list": "", "Project presentation": "",
-	} {
-		if _, row := matchWeight(ws, title); row != want {
-			t.Errorf("%s: %q, want %q", title, row, want)
-		}
-	}
-}
-
 func TestParseTime(t *testing.T) {
 	for in, want := range map[string]string{"19:00": "19:00", "7:05 pm": "19:05", "12:00am": "00:00", "12:30 PM": "12:30", "9:00": "09:00", "24:00": "", "13:00 pm": "", "7": "", "7:00 pmx": ""} {
 		got, ok := ParseTime(in)
@@ -205,20 +217,12 @@ func TestParseTime(t *testing.T) {
 	}
 }
 
-func TestCells(t *testing.T) {
-	got := cells(`| A1\|A2 | 6 \* 9% | \_x\_ \\ | C:\dir |`)
-	want := []string{"A1|A2", "6 * 9%", `_x_ \`, `C:\dir`}
-	if !slices.Equal(got, want) {
-		t.Errorf("cells = %q, want %q", got, want)
-	}
-}
-
 // parsedBy and parsedSum pin what Parse makes of the sample to parserVersion.
 // Stored schedules are read again only when parserVersion goes up.
-const parsedBy, parsedSum = 3, "fc3006858bb4576adcec4dbbad112b549a4606071b58c0638609a16065819a24"
+const parsedBy, parsedSum = 4, "b37ea5070156a7b9661ef8d793cc1ea2dd3595111dfc5948a5054c79489d2ce4"
 
 func TestParserVersion(t *testing.T) {
-	text := sample(t) + "\n## CS489 - NLP\n\n| Item | Weight |\n| --- | --- |\n| A1-A3 | 3 \\* 9% |\n"
+	text := sample(t) + "\n:::{schedule:course code=CS489} NLP\n```{schedule:info}\nweight: A1-A3 | 3 * 9%\n```\n:::\n"
 	doc := Parse(samplePath, text)
 	if w := doc.Courses[len(doc.Courses)-1].Weights; len(w) != 1 || w[0].Weight != "3 * 9%" {
 		t.Errorf("weights %+v", w)
@@ -227,5 +231,48 @@ func TestParserVersion(t *testing.T) {
 	sum := fmt.Sprintf("%x", sha256.Sum256(b))
 	if parserVersion != parsedBy || sum != parsedSum {
 		t.Errorf("Parse output changed: bump parserVersion, then pin it and %s here", sum)
+	}
+}
+
+func TestParseTaskInANestedItem(t *testing.T) {
+	text := ":::{schedule:course code=CS1} A\n```{schedule:info}\nweight: HW | 10%\n```\n" +
+		"- - [ ] Inner {due}`2026-01-10` {weight}`HW`\n" +
+		"1. > - [x] Quoted {done}`2026-01-02`\n" +
+		":::\n"
+	items := Parse("T/Schedule.md", text).Items
+	if len(items) != 2 || items[0].Title != "Inner" || items[0].Weight != "10%" || items[0].Line != 5 ||
+		items[1].Title != "Quoted" || !items[1].Done || items[1].Course != "CS1" {
+		t.Fatalf("items %+v", items)
+	}
+	// Ticking it off changes only its box.
+	out, err := Update(text, 5, Change{Done: ptr(true), DoneDate: "2026-01-09"})
+	if err != nil || !strings.Contains(out, "- - [x] Inner {due}`2026-01-10` {weight}`HW` {done}`2026-01-09`\n") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestParseIsLinear guards against reading a schedule in time that grows
+// with lines times deadlines. Four times the deadlines may take at most
+// about four times as long.
+func TestParseIsLinear(t *testing.T) {
+	if testing.Short() {
+		t.Skip("times parses")
+	}
+	timeOf := func(n int) time.Duration {
+		text := ":::{schedule:course code=CS1} A\n```{schedule:info}\nweight: HW | 1%\n```\n" +
+			strings.Repeat("- [ ] a {weight}`HW`\nnote\n\n", n) + ":::\n"
+		best := time.Duration(1 << 62)
+		for range 3 {
+			start := time.Now()
+			if d := Parse("T/Schedule.md", text); len(d.Items) != n {
+				t.Fatalf("%d items", len(d.Items))
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	small, big := timeOf(5000), timeOf(20000)
+	if big > 10*small {
+		t.Fatalf("5000 deadlines took %v and 20000 took %v", small, big)
 	}
 }

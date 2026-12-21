@@ -7,20 +7,21 @@ import (
 	"myacademia/internal/syntax"
 )
 
-// The date and time calls on a task line.
+// The calls on a task line, in the order they are written.
 type fieldKind int
 
 const (
 	fieldStart fieldKind = iota + 1
 	fieldDue
 	fieldTime
+	fieldWeight
 	fieldDone
 )
 
-var kindOf = map[string]fieldKind{"start": fieldStart, "due": fieldDue, "time": fieldTime, "done": fieldDone}
+var kindOf = map[string]fieldKind{"start": fieldStart, "due": fieldDue, "time": fieldTime, "weight": fieldWeight, "done": fieldDone}
 
 // nameOf is the plugin a kind is written with.
-var nameOf = map[fieldKind]string{fieldStart: "start", fieldDue: "due", fieldTime: "time", fieldDone: "done"}
+var nameOf = map[fieldKind]string{fieldStart: "start", fieldDue: "due", fieldTime: "time", fieldWeight: "weight", fieldDone: "done"}
 
 // field is one call in a task's description.
 type field struct {
@@ -31,13 +32,13 @@ type field struct {
 
 type fields []field
 
-// scanFields finds the date and time calls in a description. A call its
+// scanFields finds the date, time and weight calls in a description. A call its
 // plugin refuses, such as {due}`2026-13-45`, stays part of the title.
 func scanFields(d string) fields {
 	var out fields
 	for _, c := range syntax.Calls(d) {
 		if k := kindOf[c.Name]; k != 0 && c.Err == "" {
-			out = append(out, field{kind: k, start: c.Start, end: c.End, value: c.Body})
+			out = append(out, field{kind: k, start: c.Start, end: c.End, value: syntax.Trim(c.Body)})
 		}
 	}
 	return out

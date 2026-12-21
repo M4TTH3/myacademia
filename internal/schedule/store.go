@@ -22,7 +22,7 @@ import (
 
 // parserVersion is stored with each parsed file, so a newer parser
 // reads every schedule again.
-const parserVersion = 3
+const parserVersion = 4
 
 const maxScheduleBytes = 4 << 20
 

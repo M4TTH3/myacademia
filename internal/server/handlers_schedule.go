@@ -38,6 +38,7 @@ type addItemRequest struct {
 	Due      string `json:"due"`
 	Time     string `json:"time"`
 	Start    string `json:"start"`
+	Weight   string `json:"weight"`
 	BaseHash string `json:"baseHash"`
 }
 
@@ -52,7 +53,7 @@ func (s *Server) addScheduleItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, file, err := s.addItem(r.Context(), actor(r), req.Path, req.Course,
-		schedule.NewItem{Title: req.Title, Due: req.Due, Time: req.Time, Start: req.Start}, req.BaseHash)
+		schedule.NewItem{Title: req.Title, Due: req.Due, Time: req.Time, Start: req.Start, Weight: req.Weight}, req.BaseHash)
 	if err != nil {
 		s.vaultError(w, r, "add schedule item", err)
 		return
@@ -66,6 +67,7 @@ type updateItemRequest struct {
 	Due      *string `json:"due"`
 	Time     *string `json:"time"`
 	Start    *string `json:"start"`
+	Weight   *string `json:"weight"`
 	Done     *bool   `json:"done"`
 	DoneDate string  `json:"doneDate"`
 }
@@ -76,7 +78,7 @@ func (s *Server) updateScheduleItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, file, err := s.updateItem(r.Context(), actor(r), r.PathValue("id"), schedule.Change{
-		Title: req.Title, Due: req.Due, Time: req.Time, Start: req.Start, Done: req.Done, DoneDate: req.DoneDate,
+		Title: req.Title, Due: req.Due, Time: req.Time, Start: req.Start, Weight: req.Weight, Done: req.Done, DoneDate: req.DoneDate,
 	}, req.BaseHash)
 	if err != nil {
 		s.vaultError(w, r, "update schedule item", err)

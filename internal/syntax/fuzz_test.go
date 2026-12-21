@@ -18,7 +18,7 @@ import (
 
 const (
 	fuzzSeed  = 489
-	fuzzNotes = 400
+	fuzzNotes = 600
 	fuzzFile  = "testdata/fuzz.json"
 )
 
@@ -29,14 +29,20 @@ var (
 		"📅 2026-10-26", "⏰ 7:00 pm", "✅ 2026-01-01", "*em*", "**b**", "~~s~~", "[l](u)", "![a](b.png)",
 		"![alt {math}`z`](i.png)", "<http://x.com/$a$>", "http://x.com/[[q]]", "a|b", "\\|", "www.x.com/$a$",
 		"_http://x.com/[[q]]_", "<br>", "&amp;", "{math:display}`q`", "{callout:note}`x`", " ", "\t",
-		"{link}`W#W`", "{embed}`Wx.pdf#page=2W`", "{embedWwidth=4}`p.png`", "{xW}`a`", "[[WGraphsW]]", "$xW$", "📅W2026-10-26"}
+		"{link}`W#W`", "{embed}`Wx.pdf#page=2W`", "{embedWwidth=4}`p.png`", "{xW}`a`", "[[WGraphsW]]", "$xW$", "📅W2026-10-26",
+		"{weight}`A`", "{weight}`WAW`", "{weight}`B`"}
 	fuzzStarts = []string{"", "", "", "- ", "* ", "1. ", "> ", "> > ", "- [ ] ", "- [x] ", "  ", "    ", "# ", "| ", "\t", "- > ", "W"}
 	fuzzBlocks = []string{":::{callout:note}", ":::{callout:tip fold=closed} Title $t$", "::::{callout:info}", ":::{nope} arg",
 		":::", "::::", "::: ", ":::W{callout:note}", ":::{callout:noteW}WTitle", "```", "```{math}", "```{math}W", "```W{math}",
 		"```{schedule:list}", "```tasks", "~~~", "````", "$$", "$$ a", "b $$", "$$x$$", "> [!note] T", "> [!tip]- ",
 		"> [!tipW] T", "---", "---W", "***", "| a | b |", "| - | - |", "|W-W|W-W|", "| {math}`a|b` | c |", "", "",
 		"term: Fall 2026", "termW:WFall 2026", "status: maybe", "limit: 3", "from: 2026-01-01", "<div>", "[ref]: http://x",
-		"- [ ] t {due}`2026-01-01` {time}`9:00`"}
+		"- [ ] t {due}`2026-01-01` {time}`9:00`", ":::{schedule:course code=CS451} Name", ":::{schedule:course code=cs451}",
+		"::::{schedule:course code=X1}", ":::{schedule:course}", "```{schedule:info}", "weight: A | 50%", "weight: A | 5%",
+		"weightW:WAW|W5%", "link: L | https://x.com", "link: L | javascript:x", "- [ ] A1 {weight}`A`", "- [ ] t {weight}`B` {weight}`A`",
+		"```{schedule:info}\nweight: A | 50%\nlink: L | https://x.com\n```", "```{schedule:info}\nweight: B | 5%\n```"}
+	// A note is put in a course this often, so calls meet one.
+	fuzzCourses = []string{":::{schedule:course code=CS451} Name", ":::{schedule:course code=CS480}"}
 	// Whitespace the two languages could treat apart: W in a piece becomes one.
 	fuzzSpaces = []string{"\u00a0", "\u0085", "\ufeff", "\u2028", "\u3000", "\u2003", "\v", "\f", "\u200b", " ", "\t"}
 )
@@ -66,6 +72,9 @@ func fuzzNote(r *rand.Rand) string {
 		}
 		lines = append(lines, pick(fuzzStarts)+strings.Join(words, " "))
 	}
+	if r.Float64() < 0.3 {
+		lines = append(append([]string{pick(fuzzCourses)}, lines...), ":::")
+	}
 	src := strings.Join(lines, "\n") + pick([]string{"\n", "", "\n\n", "W\n"})
 	if r.Float64() < 0.1 {
 		src = "---W\ntitle: x\n---\n" + src
@@ -80,14 +89,8 @@ func TestFuzzCorpus(t *testing.T) {
 		b.WriteString("[\n")
 		for i := range fuzzNotes {
 			src := fuzzNote(r)
-			d := Parse(src)
+			d := parsed(src)
 			c := testCase{Name: fmt.Sprintf("fuzz %d", i), Src: src, Nodes: d.Nodes, Problems: d.Problems}
-			if c.Nodes == nil {
-				c.Nodes = []Node{}
-			}
-			if c.Problems == nil {
-				c.Problems = []Problem{}
-			}
 			var line bytes.Buffer
 			enc := json.NewEncoder(&line)
 			enc.SetEscapeHTML(false)
@@ -117,13 +120,7 @@ func TestFuzzCorpus(t *testing.T) {
 		t.Fatalf("%d notes, want %d: run with -update", len(cases), fuzzNotes)
 	}
 	for _, c := range cases {
-		d := Parse(c.Src)
-		if d.Nodes == nil {
-			d.Nodes = []Node{}
-		}
-		if d.Problems == nil {
-			d.Problems = []Problem{}
-		}
+		d := parsed(c.Src)
 		if !reflect.DeepEqual(d.Nodes, c.Nodes) || !reflect.DeepEqual(d.Problems, c.Problems) {
 			t.Errorf("%s: %q\n got %+v %+v\nwant %+v %+v", c.Name, c.Src, d.Nodes, d.Problems, c.Nodes, c.Problems)
 		}

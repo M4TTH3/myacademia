@@ -547,7 +547,7 @@
         "form": "fence",
         "name": "schedule",
         "line": 5,
-        "err": "{schedule} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+        "err": "{schedule} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
       },
       {
         "form": "fence",
@@ -555,7 +555,7 @@
         "command": "list",
         "arg": "Upcoming",
         "line": 8,
-        "err": "{schedule:list} takes nothing after the braces. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+        "err": "{schedule:list} takes nothing after the braces. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
       }
     ],
     "problems": [
@@ -567,12 +567,12 @@
       {
         "line": 5,
         "text": "```{schedule}",
-        "message": "{schedule} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+        "message": "{schedule} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
       },
       {
         "line": 8,
         "text": "```{schedule:list} Upcoming",
-        "message": "{schedule:list} takes nothing after the braces. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+        "message": "{schedule:list} takes nothing after the braces. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
       }
     ]
   },
@@ -635,7 +635,7 @@
         "command": "list",
         "body": "x",
         "line": 13,
-        "err": "{schedule:list} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+        "err": "{schedule:list} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
       }
     ],
     "problems": [
@@ -662,7 +662,7 @@
       {
         "line": 13,
         "text": "{schedule:list}`x`",
-        "message": "{schedule:list} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+        "message": "{schedule:list} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
       }
     ]
   },
@@ -675,25 +675,25 @@
         "name": "mermaid",
         "body": "graph TD",
         "line": 1,
-        "err": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "err": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       },
       {
         "form": "fence",
         "name": "chart",
         "line": 3,
-        "err": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "err": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       }
     ],
     "problems": [
       {
         "line": 1,
         "text": "{mermaid}`graph TD`",
-        "message": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "message": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       },
       {
         "line": 3,
         "text": "```{chart}",
-        "message": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "message": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       }
     ]
   },
@@ -786,14 +786,14 @@
         "name": "b",
         "body": "c",
         "line": 2,
-        "err": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "err": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       }
     ],
     "problems": [
       {
         "line": 2,
         "text": "{b}`c`",
-        "message": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "message": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       }
     ]
   },
@@ -1365,7 +1365,7 @@
         "name": "x",
         "body": "q",
         "line": 1,
-        "err": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "err": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       }
     ],
     "problems": [
@@ -1377,7 +1377,7 @@
       {
         "line": 1,
         "text": "{x}`q`",
-        "message": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+        "message": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
       }
     ]
   },
@@ -1811,6 +1811,813 @@
         "line": 5,
         "text": "[!tip]\u2028T",
         "message": "Obsidian callout. Write :::{callout:tip} T and end it with :::"
+      }
+    ]
+  },
+  {
+    "name": "schedule course",
+    "src": "# Fall 2026 schedule\n\n:::{schedule:course code=CS370} Numerical Computation\n```{schedule:info}\nlink: Home | https://outline.uwaterloo.ca/viewer/view/n45usr\nlink: Lectures | CS370/Lectures#Week 3\nweight: Assignments | 28%\nweight: Midterm | 32%\n```\n\n- Office hours: Wed 9-10am DC 3605.\n\n- [x] A1 {due}`2026-10-05` {done}`2026-10-05` {weight}`Assignments`\n- [ ] Midterm {due}`2026-11-02` {weight}`Midterm`\n- [ ] Reading, not graded {due}`2026-11-04`\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS370"
+          }
+        ],
+        "arg": "Numerical Computation",
+        "line": 3
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "link: Home | https://outline.uwaterloo.ca/viewer/view/n45usr\nlink: Lectures | CS370/Lectures#Week 3\nweight: Assignments | 28%\nweight: Midterm | 32%",
+        "line": 4
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-05",
+        "line": 13
+      },
+      {
+        "form": "inline",
+        "name": "done",
+        "body": "2026-10-05",
+        "line": 13
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 13
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-11-02",
+        "line": 14
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Midterm",
+        "line": 14
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-11-04",
+        "line": 15
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "schedule course: rows come after deadlines",
+    "src": ":::{schedule:course code=CS451}\n- [ ] A1 {weight}`Assignments`\n\n```{schedule:info}\nweight: Assignments | 50%\n```\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 2
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Assignments | 50%",
+        "line": 4
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "schedule course: code",
+    "src": ":::{schedule:course} No code\n:::\n\n:::{schedule:course code=CS_451} Bad code\n:::\n\n:::{schedule:course code=cs451 fold=open}\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "arg": "No code",
+        "line": 1,
+        "err": "the course has no code. Write :::{schedule:course code=CS451} Data-Intensive Distributed Computing"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS_451"
+          }
+        ],
+        "arg": "Bad code",
+        "line": 4,
+        "err": "code=CS_451 is not allowed. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "cs451"
+          },
+          {
+            "key": "fold",
+            "value": "open"
+          }
+        ],
+        "line": 7,
+        "err": "{schedule} takes no fold. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{schedule:course} No code",
+        "message": "the course has no code. Write :::{schedule:course code=CS451} Data-Intensive Distributed Computing"
+      },
+      {
+        "line": 4,
+        "text": ":::{schedule:course code=CS_451} Bad code",
+        "message": "code=CS_451 is not allowed. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "line": 7,
+        "text": ":::{schedule:course code=cs451 fold=open}",
+        "message": "{schedule} takes no fold. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      }
+    ]
+  },
+  {
+    "name": "schedule course: where it goes",
+    "src": "- :::{schedule:course code=CS451}\n  :::\n\n> :::{schedule:course code=CS480}\n> :::\n\n:::{callout:note}\n:::{schedule:course code=STAT341}\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 1,
+        "err": "a course goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS480"
+          }
+        ],
+        "line": 4,
+        "err": "a course goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 7
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "STAT341"
+          }
+        ],
+        "line": 8,
+        "err": "a course goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{schedule:course code=CS451}",
+        "message": "a course goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "line": 4,
+        "text": ":::{schedule:course code=CS480}",
+        "message": "a course goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "line": 8,
+        "text": ":::{schedule:course code=STAT341}",
+        "message": "a course goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ]
+  },
+  {
+    "name": "schedule course: a code twice",
+    "src": ":::{schedule:course code=CS451} One\n:::\n\n:::{schedule:course code=cs451} Two\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "arg": "One",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "cs451"
+          }
+        ],
+        "arg": "Two",
+        "line": 4,
+        "err": "cs451 is already a course in this note"
+      }
+    ],
+    "problems": [
+      {
+        "line": 4,
+        "text": ":::{schedule:course code=cs451} Two",
+        "message": "cs451 is already a course in this note"
+      }
+    ]
+  },
+  {
+    "name": "schedule course: not closed",
+    "src": ":::{schedule:course code=CS451}\n- [ ] A1 {due}`2026-10-05`\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-05",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{schedule:course code=CS451}",
+        "message": "{schedule:course} is not closed. End it with a line of :::"
+      }
+    ]
+  },
+  {
+    "name": "schedule course: nested in a course",
+    "src": ":::{schedule:course code=CS451}\n::::{schedule:course code=CS480}\n- [ ] A1 {weight}`Assignments`\n::::\n```{schedule:info}\nweight: Assignments | 50%\n```\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS480"
+          }
+        ],
+        "line": 2,
+        "err": "a course goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 3
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Assignments | 50%",
+        "line": 5
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": "::::{schedule:course code=CS480}",
+        "message": "a course goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ]
+  },
+  {
+    "name": "schedule info: where it goes",
+    "src": "```{schedule:info}\nlink: Learn | https://learn.example.edu\n```\n\n:::{schedule:course code=CS451}\n```{schedule:info}\nweight: Final | 50%\n```\n\n```{schedule:info}\nweight: Final | 50%\n```\n:::\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "link: Learn | https://learn.example.edu",
+        "line": 1,
+        "err": "{schedule:info} goes inside a :::{schedule:course} block"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 5
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Final | 50%",
+        "line": 6
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Final | 50%",
+        "line": 10,
+        "err": "the course already has a {schedule:info} block"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:info}",
+        "message": "{schedule:info} goes inside a :::{schedule:course} block"
+      },
+      {
+        "line": 10,
+        "text": "```{schedule:info}",
+        "message": "the course already has a {schedule:info} block"
+      }
+    ]
+  },
+  {
+    "name": "schedule info: lines",
+    "src": "```{schedule:info}\nlink Learn\n```\n\n```{schedule:info}\nlink: Learn\n```\n\n```{schedule:info}\nlink: Learn | javascript:alert(1)\n```\n\n```{schedule:info}\nlink: Learn | HTTPS://learn.example.edu\nweight: Final | 50%\nweight: Final | 40%\n```\n\n```{schedule:info}\nweight: | 40%\n```\n\n```{schedule:info}\ngrade: A\n```\n\n```{schedule:info} Course\n```\n\n```{schedule:info code=CS451}\n```\n\n```{schedule:course}\n```\n\n:::{schedule:info}\n:::\n\n:::{schedule:list}\n:::\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "link Learn",
+        "line": 1,
+        "err": "line 1 is not field: value"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "link: Learn",
+        "line": 5,
+        "err": "line 1: write link: shown text | https://example.com or a note in the vault"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "link: Learn | javascript:alert(1)",
+        "line": 9,
+        "err": "line 1: a link is a web address starting https:// or a note in the vault"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "link: Learn | HTTPS://learn.example.edu\nweight: Final | 50%\nweight: Final | 40%",
+        "line": 13,
+        "err": "Final is a weight row twice"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: | 40%",
+        "line": 19,
+        "err": "line 1: write weight: row | share, such as weight: Assignments | 40%"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "grade: A",
+        "line": 23,
+        "err": "unknown field grade. The fields are link and weight"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "arg": "Course",
+        "line": 27,
+        "err": "{schedule:info} takes nothing after the braces. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 30,
+        "err": "{schedule:info} takes no code. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "course",
+        "line": 33,
+        "err": "{schedule:course} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "info",
+        "line": 36,
+        "err": "{schedule:info} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "list",
+        "line": 39,
+        "err": "{schedule:list} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:info}",
+        "message": "line 1 is not field: value"
+      },
+      {
+        "line": 5,
+        "text": "```{schedule:info}",
+        "message": "line 1: write link: shown text | https://example.com or a note in the vault"
+      },
+      {
+        "line": 9,
+        "text": "```{schedule:info}",
+        "message": "line 1: a link is a web address starting https:// or a note in the vault"
+      },
+      {
+        "line": 13,
+        "text": "```{schedule:info}",
+        "message": "Final is a weight row twice"
+      },
+      {
+        "line": 19,
+        "text": "```{schedule:info}",
+        "message": "line 1: write weight: row | share, such as weight: Assignments | 40%"
+      },
+      {
+        "line": 23,
+        "text": "```{schedule:info}",
+        "message": "unknown field grade. The fields are link and weight"
+      },
+      {
+        "line": 27,
+        "text": "```{schedule:info} Course",
+        "message": "{schedule:info} takes nothing after the braces. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "line": 30,
+        "text": "```{schedule:info code=CS451}",
+        "message": "{schedule:info} takes no code. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "line": 33,
+        "text": "```{schedule:course}",
+        "message": "{schedule:course} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "line": 36,
+        "text": ":::{schedule:info}",
+        "message": "{schedule:info} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      },
+      {
+        "line": 39,
+        "text": ":::{schedule:list}",
+        "message": "{schedule:list} is not written this way. Use a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+      }
+    ]
+  },
+  {
+    "name": "weight: where it goes",
+    "src": "{weight}`Assignments` outside a task.\n\n- [ ] A1 {weight}`Assignments` outside a course\n\n:::{schedule:course code=CS451} {weight}`Assignments`\n```{schedule:info}\nweight: Assignments | 50%\n```\n\n{weight}`Assignments` in a paragraph.\n\n- Not a task {weight}`Assignments`\n- [ ] A1 {weight}`Assignments` {weight}`Assignments`\n- [ ] A2\n  on a second line {weight}`Assignments`\n- [ ] A3 ![{weight}`Assignments`](a.png)\n- [ ] A4 {weight}`` ``\n:::\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 1,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 3,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "arg": "{weight}`Assignments`",
+        "line": 5
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 5,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Assignments | 50%",
+        "line": 6
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 10,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 12,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 13
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 13,
+        "err": "a deadline counts toward one weight row"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 15,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 16,
+        "err": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": " ",
+        "line": 17,
+        "err": "the weight names no row. Write {weight}`Assignments`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 3,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 5,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 10,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 12,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 13,
+        "text": "{weight}`Assignments`",
+        "message": "a deadline counts toward one weight row"
+      },
+      {
+        "line": 15,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 16,
+        "text": "{weight}`Assignments`",
+        "message": "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
+      },
+      {
+        "line": 17,
+        "text": "{weight}`` ``",
+        "message": "the weight names no row. Write {weight}`Assignments`"
+      }
+    ]
+  },
+  {
+    "name": "weight: rows",
+    "src": ":::{schedule:course code=CS451}\n```{schedule:info}\nweight: Assignments | 50%\n```\n- [ ] A1 {weight}`assignments`\n- [ ] A2 {weight}` Assignments `\n- [ ] Final {weight}`Final`\n:::\n\n:::{schedule:course code=CS480}\n- [ ] A1 {weight}`Assignments`\n:::\n\n:::{schedule:course code=STAT341}\n```{schedule:info}\nweight: Assignments\n```\n- [ ] A1 {weight}`Assignments`\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS451"
+          }
+        ],
+        "line": 1
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Assignments | 50%",
+        "line": 2
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "assignments",
+        "line": 5,
+        "err": "\"assignments\" is not a weight row of the course. Use a row its weight lines name"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 6
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Final",
+        "line": 7,
+        "err": "\"Final\" is not a weight row of the course. Use a row its weight lines name"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "CS480"
+          }
+        ],
+        "line": 10
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 11,
+        "err": "the course has no weight rows. Add weight lines to its {schedule:info} block"
+      },
+      {
+        "form": "container",
+        "name": "schedule",
+        "command": "course",
+        "attrs": [
+          {
+            "key": "code",
+            "value": "STAT341"
+          }
+        ],
+        "line": 14
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "info",
+        "body": "weight: Assignments",
+        "line": 15,
+        "err": "line 1: write weight: row | share, such as weight: Assignments | 40%"
+      },
+      {
+        "form": "inline",
+        "name": "weight",
+        "body": "Assignments",
+        "line": 18
+      }
+    ],
+    "problems": [
+      {
+        "line": 5,
+        "text": "{weight}`assignments`",
+        "message": "\"assignments\" is not a weight row of the course. Use a row its weight lines name"
+      },
+      {
+        "line": 7,
+        "text": "{weight}`Final`",
+        "message": "\"Final\" is not a weight row of the course. Use a row its weight lines name"
+      },
+      {
+        "line": 11,
+        "text": "{weight}`Assignments`",
+        "message": "the course has no weight rows. Add weight lines to its {schedule:info} block"
+      },
+      {
+        "line": 15,
+        "text": "```{schedule:info}",
+        "message": "line 1: write weight: row | share, such as weight: Assignments | 40%"
       }
     ]
   }

@@ -40,7 +40,7 @@ export function shownIn(tokens: Token[], links: LinkIndex, notePath: string): Se
   let notes = 0;
   let lists = 0;
   const visit = (t: Token) => {
-    if (t.type === "call_fence" && meta<CallMeta>(t).call.name === "schedule") {
+    if (t.type === "call_fence" && meta<CallMeta>(t).call.name === "schedule" && meta<CallMeta>(t).call.command === "list") {
       if (lists++ < maxShown) shown.add(t);
     } else if (notes < maxShown && embedsNote(t, links, notePath)) {
       notes++;

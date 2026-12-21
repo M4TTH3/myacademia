@@ -32,6 +32,7 @@ type containerNode struct {
 	text   string // the opening line, for problems
 	colons int
 	closed bool
+	end    int // where the closing line starts
 }
 
 func (n *containerNode) Kind() ast.NodeKind         { return kindContainer }
@@ -176,7 +177,8 @@ func (containerParser) Continue(node ast.Node, reader text.Reader, pc parser.Con
 	t := lineEnd(line)
 	t = t[len(markers.Find(t)):]
 	if colonClose.Match(t) && len(bytes.TrimRight(t, " \t")) >= n.colons && !innerOpen(node, pc) {
-		n.closed = true
+		_, seg := reader.PeekLine()
+		n.closed, n.end = true, seg.Start
 		reader.AdvanceToEOL()
 		return parser.Close
 	}
@@ -279,16 +281,19 @@ func (mathBlockParser) Continue(node ast.Node, reader text.Reader, _ parser.Cont
 type fenceParser struct{ parser.BlockParser }
 
 func (f fenceParser) Continue(node ast.Node, reader text.Reader, pc parser.Context) parser.State {
+	_, seg := reader.PeekLine()
 	st := f.BlockParser.Continue(node, reader, pc)
 	if st == parser.Close {
-		node.SetAttributeString("closed", true)
+		node.SetAttributeString("closed", seg.Start)
 	}
 	return st
 }
 
-func closedFence(n ast.Node) bool {
-	v, _ := n.AttributeString("closed")
-	return v == true
+// fenceEnd is where the line closing a fence starts, if one closes it.
+func fenceEnd(n ast.Node) (int, bool) {
+	v, ok := n.AttributeString("closed")
+	end, _ := v.(int)
+	return end, ok
 }
 
 // quoteParser is goldmark's blockquote parser, noting the lines it does

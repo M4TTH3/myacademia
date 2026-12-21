@@ -1,7 +1,8 @@
-// Package schedule reads a term's Schedule.md: a section per course with its
-// details, deadlines as task lines with {due}, {start}, {time} and {done}
-// calls, and a grade weight table. It also edits single task lines in place, and keeps the
-// parsed schedule and its change feed in SQLite.
+// Package schedule reads a term's Schedule.md: a :::{schedule:course} block
+// per course, with a {schedule:info} block of links and grade weights, and
+// deadlines as task lines with {due}, {start}, {time}, {done} and {weight}
+// calls. It also edits single task lines in place, and keeps the parsed
+// schedule and its change feed in SQLite.
 package schedule
 
 import (
@@ -20,36 +21,31 @@ type Doc struct {
 	Title   string   `json:"title"`
 	Courses []Course `json:"courses"`
 	Items   []Item   `json:"-"`
+
+	ends map[int]int // the last line of each item's list item, by its line
 }
 
-// Course is a "## CODE - Name" section.
+// Course is a :::{schedule:course} block.
 type Course struct {
 	Code    string   `json:"code"`
 	Name    string   `json:"name"`
 	Line    int      `json:"line"`
 	Links   []Link   `json:"links"`
-	Details []Detail `json:"details"`
 	Weights []Weight `json:"weights"`
+	Notes   string   `json:"notes"` // the block's markdown less its info and deadlines
 
-	end   int // the section's last line
-	table int // its first table line, 0 if none
+	end int // the line closing the block
 }
 
-// Link is a link on a detail line that holds only links. Vault is set for
-// a {link} call, whose target is a note or file, not a URL.
+// Link is a link line of the course's info. Vault is set when the target
+// is a note or file in the vault, not a web address.
 type Link struct {
 	Text   string `json:"text"`
 	Target string `json:"target"`
 	Vault  bool   `json:"vault,omitempty"`
 }
 
-// Detail is a bullet such as "Office hours: Wed 14:00". Text is markdown.
-type Detail struct {
-	Label string `json:"label"`
-	Text  string `json:"text"`
-}
-
-// Weight is a row of the course's grade weight table.
+// Weight is a weight line of the course's info: a row of its grade weights.
 type Weight struct {
 	Item   string `json:"item"`
 	Weight string `json:"weight"`
@@ -85,92 +81,114 @@ func TermOf(p string) string {
 	return ""
 }
 
-var (
-	headingRE = regexp.MustCompile(`^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
-	fenceRE   = regexp.MustCompile("^[ \\t>]*(`{3,}|~{3,})")
-	taskRE    = regexp.MustCompile(`^([ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)(.)\]([ \t]+|$)`)
-	bulletRE  = regexp.MustCompile(`^ {0,3}[-*+][ \t]+(.*)$`)
-	labelRE   = regexp.MustCompile(`^([^:\[\]()]{1,40}):[ \t]+(.+)$`)
-	delimRE   = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
-	mdLinkRE  = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
-	courseSep = regexp.MustCompile(`\s+[-–—]\s+|:\s+`)
-	linkJunk  = regexp.MustCompile(`[\s·•|,/–—-]+`)
-)
+// taskRE finds the checkbox of a task line. A list item may start inside
+// another, as in "- - [ ] A1".
+var taskRE = regexp.MustCompile(`^([ \t]*(?:>[ \t]?)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:>[ \t]?)*[ \t]*)*?(?:[-*+]|\d{1,9}[.)])[ \t]+\[)(.)\]([ \t]+|$)`)
 
-// Parse reads the Schedule.md at vault path p.
+// Parse reads the Schedule.md at vault path p. A course block the note
+// syntax refuses, or one not closed, is not read. Deadlines outside a course
+// are read with no course.
 func Parse(p, text string) Doc {
-	doc := Doc{Courses: []Course{}}
-	term := TermOf(p)
-	var cur *Course
-	var curItems []int // indexes into doc.Items of the current course
-	finish := func(end int) {
-		if cur == nil {
-			return
+	sd := syntax.Parse(text)
+	doc := Doc{Title: sd.Title, Courses: []Course{}, ends: map[int]int{}}
+	for _, n := range sd.Nodes {
+		if n.Form == syntax.Container && n.Name == "schedule" && n.Command == "course" && n.Err == "" && n.End > 0 {
+			doc.Courses = append(doc.Courses, Course{Code: n.Attr("code"), Name: n.Arg, Line: n.Line, end: n.End, Links: []Link{}, Weights: []Weight{}})
 		}
-		cur.end = end
-		for _, i := range curItems {
-			doc.Items[i].Weight, doc.Items[i].WeightRow = matchWeight(cur.Weights, doc.Items[i].Title)
+	}
+	lines := splitLines(text)
+	// The course each line is inside, -1 if none. Courses are top level, so
+	// they never overlap.
+	courseAt := make([]int, len(lines)+2)
+	for i := range courseAt {
+		courseAt[i] = -1
+	}
+	for i, c := range doc.Courses {
+		for n := c.Line + 1; n < c.end; n++ {
+			courseAt[n] = i
 		}
-		doc.Courses = append(doc.Courses, *cur)
-		cur, curItems = nil, nil
+	}
+	in := func(line int) int { return courseAt[line] }
+	// Lines the notes leave out, as +1 where a range starts and -1 after it ends.
+	cut := make([]int, len(lines)+2)
+	skip := func(from, to int) {
+		cut[from]++
+		cut[to+1]--
+	}
+	for _, n := range sd.Nodes {
+		if n.Form != syntax.Fence || n.Name != "schedule" || n.Command != "info" {
+			continue
+		}
+		i := in(n.Line)
+		if i < 0 {
+			continue
+		}
+		c := &doc.Courses[i]
+		end := n.End
+		if end == 0 {
+			end = c.end - 1
+		}
+		skip(n.Line, end)
+		if n.Err != "" {
+			continue
+		}
+		info, _ := syntax.ReadInfo(n.Body)
+		for _, l := range info.Links {
+			c.Links = append(c.Links, Link{Text: l.Text, Target: l.Target, Vault: !l.Web})
+		}
+		for _, w := range info.Weights {
+			c.Weights = append(c.Weights, Weight{Item: w.Row, Weight: w.Share})
+		}
 	}
 
-	lines := splitLines(text)
-	fence := ""
-	for n := 0; n < len(lines); n++ {
-		l := lines[n]
-		s := text[l.start:l.end]
-		if n == 0 && s == "---" {
-			n = skipFrontMatter(text, lines)
+	term := TermOf(p)
+	for _, t := range sd.Tasks {
+		i := in(t.Line)
+		if i >= 0 {
+			skip(t.Line, t.End)
+		}
+		l := lines[t.Line-1]
+		it, ok := parseTask(text[l.start:l.end])
+		if !ok {
 			continue
 		}
-		if fence != "" {
-			if m := fenceRE.FindStringSubmatch(s); m != nil && m[1][0] == fence[0] && len(m[1]) >= len(fence) && strings.TrimSpace(s[strings.Index(s, m[1])+len(m[1]):]) == "" {
-				fence = ""
-			}
-			continue
-		}
-		if m := fenceRE.FindStringSubmatch(s); m != nil {
-			fence = m[1]
-			continue
-		}
-		if m := headingRE.FindStringSubmatch(s); m != nil {
-			switch level := len(m[1]); {
-			case level == 1:
-				finish(n)
-				if doc.Title == "" {
-					doc.Title = m[2]
+		it.Path, it.Term, it.Line = p, term, t.Line
+		doc.ends[t.Line] = t.End
+		row := it.WeightRow
+		it.WeightRow = ""
+		if i >= 0 {
+			c := doc.Courses[i]
+			it.Course = c.Code
+			for _, w := range c.Weights {
+				if w.Item == row {
+					it.Weight, it.WeightRow = w.Weight, w.Item
 				}
-			case level == 2:
-				finish(n)
-				code, name := splitCourse(m[2])
-				cur = &Course{Code: code, Name: name, Line: n + 1, Links: []Link{}, Details: []Detail{}, Weights: []Weight{}}
 			}
-			continue
 		}
-		if it, ok := parseTask(s); ok {
-			it.Path, it.Term, it.Line = p, term, n+1
-			if cur != nil {
-				it.Course = cur.Code
-				curItems = append(curItems, len(doc.Items))
-			}
-			doc.Items = append(doc.Items, it)
-			continue
-		}
-		if cur == nil {
-			continue
-		}
-		if m := bulletRE.FindStringSubmatch(s); m != nil {
-			addDetail(cur, strings.TrimSpace(m[1]))
-			continue
-		}
-		if n+1 < len(lines) && strings.Contains(s, "|") && delimRE.MatchString(text[lines[n+1].start:lines[n+1].end]) {
-			n = readTable(cur, text, lines, n)
-		}
+		doc.Items = append(doc.Items, it)
 	}
-	finish(len(lines))
+	for n := 1; n < len(cut); n++ {
+		cut[n] += cut[n-1]
+	}
+	for i := range doc.Courses {
+		doc.Courses[i].Notes = notes(text, lines, doc.Courses[i], cut)
+	}
 	assignIDs(doc.Items)
 	return doc
+}
+
+// notes is the markdown inside a course block, less the lines cut, those
+// with cut[n] > 0.
+func notes(text string, lines []span, c Course, cut []int) string {
+	var kept []string
+	for n := c.Line + 1; n < c.end; n++ {
+		if cut[n] > 0 {
+			continue
+		}
+		l := lines[n-1]
+		kept = append(kept, text[l.start:l.end])
+	}
+	return strings.Trim(strings.Join(kept, "\n"), "\n \t")
 }
 
 type span struct{ start, end, next int } // line content is [start, end), the next line starts at next
@@ -199,124 +217,6 @@ func splitLines(text string) []span {
 	return out
 }
 
-// skipFrontMatter returns the index of the line closing the front matter.
-func skipFrontMatter(text string, lines []span) int {
-	for n := 1; n < len(lines); n++ {
-		if s := text[lines[n].start:lines[n].end]; s == "---" || s == "..." {
-			return n
-		}
-	}
-	return 0
-}
-
-// splitCourse splits "CS451 - Data-Intensive Distributed Computing".
-func splitCourse(h string) (code, name string) {
-	if loc := courseSep.FindStringIndex(h); loc != nil {
-		return strings.TrimSpace(h[:loc[0]]), strings.TrimSpace(h[loc[1]:])
-	}
-	return strings.TrimSpace(h), ""
-}
-
-func addDetail(c *Course, s string) {
-	var links []Link
-	var rest strings.Builder
-	at := 0
-	for _, call := range syntax.Calls(s) {
-		if call.Name != "link" || call.Err != "" {
-			continue
-		}
-		text, target, _ := syntax.Target(call.Body)
-		if target == "" {
-			continue
-		}
-		if text == "" {
-			text = path.Base(target)
-		}
-		links = append(links, Link{Text: text, Target: target, Vault: true})
-		rest.WriteString(s[at:call.Start])
-		at = call.End
-	}
-	rest.WriteString(s[at:])
-	for _, m := range mdLinkRE.FindAllStringSubmatch(rest.String(), -1) {
-		links = append(links, Link{Text: strings.TrimSpace(m[1]), Target: m[2]})
-	}
-	others := mdLinkRE.ReplaceAllString(rest.String(), "")
-	label, text := "", s
-	if m := labelRE.FindStringSubmatch(s); m != nil {
-		label, text = strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
-		if lm := labelRE.FindStringSubmatch(others); lm != nil {
-			others = lm[2]
-		}
-	}
-	// A line of links only, such as "Course page: [Learn](…) · [Piazza](…)".
-	if len(links) > 0 && linkJunk.ReplaceAllString(others, "") == "" {
-		c.Links = append(c.Links, links...)
-		return
-	}
-	c.Details = append(c.Details, Detail{Label: label, Text: text})
-}
-
-// readTable reads a table starting at line n and returns its last line.
-func readTable(c *Course, text string, lines []span, n int) int {
-	head := cells(text[lines[n].start:lines[n].end])
-	wcol := -1
-	for i, h := range head {
-		if strings.Contains(strings.ToLower(h), "weight") {
-			wcol = i
-			break
-		}
-	}
-	if c.table == 0 {
-		c.table = n + 1
-	}
-	icol := 0
-	if wcol == 0 {
-		icol = 1
-	}
-	last := n + 1
-	for m := n + 2; m < len(lines); m++ {
-		s := text[lines[m].start:lines[m].end]
-		if strings.TrimSpace(s) == "" || !strings.Contains(s, "|") {
-			break
-		}
-		last = m
-		row := cells(s)
-		if wcol < 0 || wcol >= len(row) || icol >= len(row) || row[icol] == "" {
-			continue
-		}
-		c.Weights = append(c.Weights, Weight{Item: row[icol], Weight: row[wcol]})
-	}
-	return last
-}
-
-// cells splits a table row at unescaped pipes and drops markdown escapes,
-// so "6 \* 9%" reads "6 * 9%".
-func cells(row string) []string {
-	row = strings.TrimSpace(row)
-	row = strings.TrimPrefix(row, "|")
-	if strings.HasSuffix(row, "|") && !strings.HasSuffix(row, `\|`) {
-		row = row[:len(row)-1]
-	}
-	var out []string
-	var b strings.Builder
-	for i := 0; i < len(row); i++ {
-		switch {
-		case row[i] == '\\' && i+1 < len(row) && strings.IndexByte(punctuation, row[i+1]) >= 0:
-			b.WriteByte(row[i+1])
-			i++
-		case row[i] == '|':
-			out = append(out, strings.TrimSpace(b.String()))
-			b.Reset()
-		default:
-			b.WriteByte(row[i])
-		}
-	}
-	return append(out, strings.TrimSpace(b.String()))
-}
-
-// punctuation is what a backslash escapes in markdown.
-const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
-
 // parseTask reads a task line. It reports false for other lines and for
 // tasks with no title.
 func parseTask(s string) (Item, bool) {
@@ -341,6 +241,10 @@ func parseTask(s string) (Item, bool) {
 			it.Start = f.value
 		case fieldDone:
 			it.DoneDate = f.value
+		case fieldWeight:
+			if it.WeightRow == "" {
+				it.WeightRow = f.value
+			}
 		}
 	}
 	return it, true
@@ -364,59 +268,3 @@ var idRE = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // ValidID reports whether s has the form of an item id.
 func ValidID(s string) bool { return idRE.MatchString(s) }
-
-// matchWeight finds the weight row an item counts toward: a row named like
-// the start of its title ("Midterm", "Final exam"), else a group whose
-// first word is the item's kind ("Quizzes" for "Quiz 1", "Assignments" for
-// "A3 Inverted Index"). A group's name ends in a plural, so "Project
-// proposal" is no group for "Project presentation".
-func matchWeight(ws []Weight, title string) (weight, row string) {
-	t := strings.ToLower(title)
-	best := -1
-	for i, w := range ws {
-		name := strings.ToLower(strings.TrimSpace(w.Item))
-		if name != "" && (t == name || strings.HasPrefix(t, name+" ")) && (best < 0 || len(name) > len(ws[best].Item)) {
-			best = i
-		}
-	}
-	if best >= 0 {
-		return ws[best].Weight, ws[best].Item
-	}
-	kind := strings.ToLower(firstWord(title))
-	if assignmentRE.MatchString(kind) {
-		kind = "assignment"
-	}
-	for _, w := range ws {
-		name, _, _ := strings.Cut(strings.ToLower(w.Item), "(")
-		words := strings.Fields(name)
-		if len(words) == 0 || singular(words[len(words)-1]) == words[len(words)-1] {
-			continue
-		}
-		if g := singular(strings.ToLower(firstWord(w.Item))); g != "" && g == kind {
-			return w.Weight, w.Item
-		}
-	}
-	return "", ""
-}
-
-var assignmentRE = regexp.MustCompile(`^a\d+$`)
-
-func firstWord(s string) string {
-	f := strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == '(' || r == ':' })
-	if len(f) == 0 {
-		return ""
-	}
-	return f[0]
-}
-
-func singular(w string) string {
-	switch {
-	case strings.HasSuffix(w, "zzes"):
-		return w[:len(w)-3]
-	case strings.HasSuffix(w, "ies"):
-		return w[:len(w)-3] + "y"
-	case strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss"):
-		return w[:len(w)-1]
-	}
-	return w
-}

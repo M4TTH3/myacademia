@@ -21,22 +21,50 @@ var (
 	errDate     = &InputError{"dates must be real dates written YYYY-MM-DD"}
 	errTime     = &InputError{"time must be a time of day such as 19:00 or 7:00 pm"}
 	errDoneDate = &InputError{"doneDate must be a real date written YYYY-MM-DD"}
+	errWeight   = &InputError{"weight must name a row of the course's weight lines, written as in its {schedule:info} block"}
 )
 
 // Change edits an item's line. Nil fields stay as they are and an empty
 // string removes the field. DoneDate is needed to mark an open item done.
+// Weight names a row of the item's course.
 type Change struct {
 	Title    *string
 	Due      *string
 	Time     *string
 	Start    *string
+	Weight   *string
 	Done     *bool
 	DoneDate string
 }
 
-// NewItem is a deadline to add under a course.
+// NewItem is a deadline to add to a course. Weight names one of its rows.
 type NewItem struct {
-	Title, Due, Time, Start string
+	Title, Due, Time, Start, Weight string
+}
+
+// courseOf is the course of the item on line, from 1.
+func courseOf(doc Doc, line int) (Course, bool) {
+	for _, it := range doc.Items {
+		if it.Line != line || it.Course == "" {
+			continue
+		}
+		for _, c := range doc.Courses {
+			if c.Code == it.Course {
+				return c, true
+			}
+		}
+	}
+	return Course{}, false
+}
+
+// hasRow reports whether row is one of c's weight rows.
+func hasRow(c Course, row string) bool {
+	for _, w := range c.Weights {
+		if w.Item == row {
+			return true
+		}
+	}
+	return false
 }
 
 // CleanTitle checks a title for a task line. A call or Obsidian syntax in
@@ -97,6 +125,12 @@ func Update(text string, line int, c Change) (string, error) {
 	if c.DoneDate != "" && !syntax.ValidDate(c.DoneDate) {
 		return "", errDoneDate
 	}
+	if c.Weight != nil && *c.Weight != "" {
+		*c.Weight = syntax.Trim(*c.Weight)
+		if co, ok := courseOf(Parse("", text), line); !ok || !hasRow(co, *c.Weight) {
+			return "", errWeight
+		}
+	}
 
 	lines := splitLines(text)
 	if line < 1 || line > len(lines) {
@@ -124,6 +158,9 @@ func Update(text string, line int, c Change) (string, error) {
 	}
 	if c.Time != nil {
 		d = setField(d, fieldTime, *c.Time)
+	}
+	if c.Weight != nil {
+		d = setField(d, fieldWeight, *c.Weight)
 	}
 	if c.Done != nil {
 		switch {
@@ -164,11 +201,13 @@ func setField(d string, kind fieldKind, value string) string {
 		if due, ok := fs.find(fieldDue); ok {
 			return d[:due.end] + " " + write(kind, value) + d[due.end:]
 		}
-		before = []fieldKind{fieldDone}
+		before = []fieldKind{fieldWeight, fieldDone}
 	case fieldDue:
-		before = []fieldKind{fieldTime, fieldDone}
+		before = []fieldKind{fieldTime, fieldWeight, fieldDone}
 	case fieldStart:
-		before = []fieldKind{fieldDue, fieldTime, fieldDone}
+		before = []fieldKind{fieldDue, fieldTime, fieldWeight, fieldDone}
+	case fieldWeight:
+		before = []fieldKind{fieldDone}
 	}
 	if f, ok := fs.find(before...); ok {
 		return d[:f.start] + write(kind, value) + " " + d[f.start:]
@@ -262,6 +301,10 @@ func Add(text, course string, it NewItem) (string, int, error) {
 		return "", 0, ErrNoCourse
 	}
 	c := doc.Courses[ci]
+	it.Weight = syntax.Trim(it.Weight)
+	if it.Weight != "" && !hasRow(c, it.Weight) {
+		return "", 0, errWeight
+	}
 
 	desc := title
 	if it.Start != "" {
@@ -272,6 +315,9 @@ func Add(text, course string, it NewItem) (string, int, error) {
 	}
 	if it.Time != "" {
 		desc += " " + write(fieldTime, it.Time)
+	}
+	if it.Weight != "" {
+		desc += " " + write(fieldWeight, it.Weight)
 	}
 
 	lines := splitLines(text)
@@ -294,27 +340,35 @@ func Add(text, course string, it NewItem) (string, int, error) {
 			s := text[lines[t.Line-1].start:lines[t.Line-1].end]
 			return s[:taskRE.FindStringSubmatchIndex(s)[3]]
 		}
-		top := leading(prefix(tasks[0]))
-		newLine := prefix(tasks[0]) + " ] " + desc
-		if it.Due != "" {
-			for _, t := range tasks {
-				if leading(prefix(t)) == top && t.Due != "" && t.Due > it.Due {
-					n := t.Line - 1
-					return text[:lines[n].start] + newLine + ending(n) + text[lines[n].start:], t.Line, nil
-				}
+		// The new one goes at the outermost level a deadline is at.
+		first := tasks[0]
+		for _, t := range tasks {
+			if len(leading(prefix(t))) < len(leading(prefix(first))) {
+				first = t
 			}
 		}
-		n := tasks[len(tasks)-1].Line - 1
+		top := leading(prefix(first))
+		newLine := prefix(first) + " ] " + desc
+		last := first
+		for _, t := range tasks {
+			if leading(prefix(t)) != top {
+				continue
+			}
+			if it.Due != "" && t.Due != "" && t.Due > it.Due {
+				n := t.Line - 1
+				return text[:lines[n].start] + newLine + ending(n) + text[lines[n].start:], t.Line, nil
+			}
+			last = t
+		}
+		// After the last deadline and anything nested under it.
+		n := doc.ends[last.Line] - 1
 		return insertAfter(text, lines, n, newLine, ending(n)), n + 2, nil
 	}
 
-	// No deadlines yet: a list of its own, before the weight table or at the
-	// end of the section.
+	// No deadlines yet: a list of its own at the end of the block, after a
+	// blank line if anything is above it.
 	newLine := "- [ ] " + desc
-	n := c.end - 1 // the last line of the section, from 0
-	if c.table > 0 {
-		n = c.table - 2
-	}
+	n := c.end - 2 // the last line inside the block, from 0
 	for n > c.Line-1 && strings.TrimSpace(text[lines[n].start:lines[n].end]) == "" {
 		n--
 	}
@@ -323,9 +377,6 @@ func Add(text, course string, it NewItem) (string, int, error) {
 	if n > c.Line-1 {
 		ins = ending(n) + ins
 		at++
-	}
-	if n+1 < len(lines) && strings.TrimSpace(text[lines[n+1].start:lines[n+1].end]) != "" {
-		ins += ending(n)
 	}
 	return insertAfter(text, lines, n, ins, ending(n)), at, nil
 }

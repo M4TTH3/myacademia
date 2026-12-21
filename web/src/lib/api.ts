@@ -74,8 +74,9 @@ export interface Course {
   name: string;
   line: number;
   links: CourseLink[];
-  details: { label: string; text: string }[];
   weights: { item: string; weight: string }[];
+  /** The course block's markdown less its info and deadlines. */
+  notes: string;
 }
 
 export interface ScheduleFile {

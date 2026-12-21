@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"myacademia/internal/syntax"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -155,10 +157,10 @@ func TestAdd(t *testing.T) {
 		it     NewItem
 		after  string // the line the new one follows
 	}{
-		{"CS451", NewItem{Title: "A4b Pagerank", Due: "2026-11-05", Time: "4:00 pm"}, "- [ ] A4 Graph Algorithms {due}`2026-11-04`"},
+		{"CS451", NewItem{Title: "A4b Pagerank", Due: "2026-11-05", Time: "4:00 pm", Weight: "Assignments"}, "- [ ] A4 Graph Algorithms {due}`2026-11-04` {weight}`Assignments`"},
 		{"cs480", NewItem{Title: "A0 Setup", Due: "2026-09-01"}, ""},
-		{"STAT341", NewItem{Title: "Take-home final"}, "- [ ] A2 Bootstrap {due}`2026-11-19`"},
-		{"CS451", NewItem{Title: "Bonus", Start: "2026-12-01", Due: "2026-12-20"}, "- [ ] Final exam {due}`2026-12-15`"},
+		{"STAT341", NewItem{Title: "Take-home final"}, "- [ ] A2 Bootstrap {due}`2026-11-19` {weight}`Assignments`"},
+		{"CS451", NewItem{Title: "Bonus", Start: "2026-12-01", Due: "2026-12-20"}, "- [ ] Final exam {due}`2026-12-15` {weight}`Final exam`"},
 	}
 	for _, tc := range cases {
 		got, line, err := Add(text, tc.course, tc.it)
@@ -181,9 +183,16 @@ func TestAdd(t *testing.T) {
 			t.Errorf("parsed back as %+v", it)
 		}
 	}
-	added := find(t, Parse(samplePath, mustAdd(t, text, "CS451", NewItem{Title: "A4b Pagerank", Due: "2026-11-05", Time: "4:00 pm"})).Items, "A4b Pagerank")
-	if added.Time != "16:00" || added.Weight != "" {
+	got := mustAdd(t, text, "CS451", NewItem{Title: "A4b Pagerank", Due: "2026-11-05", Time: "4:00 pm", Weight: " Assignments "})
+	added := find(t, Parse(samplePath, got).Items, "A4b Pagerank")
+	if added.Time != "16:00" || added.Weight != "50%" || added.WeightRow != "Assignments" {
 		t.Errorf("%+v", added)
+	}
+	if !strings.Contains(got, "- [ ] A4b Pagerank {due}`2026-11-05` {time}`16:00` {weight}`Assignments`\n") {
+		t.Error("fields not in order")
+	}
+	if p := syntax.Parse(got).Problems; len(p) > 0 {
+		t.Errorf("problems %+v", p)
 	}
 }
 
@@ -197,14 +206,15 @@ func mustAdd(t *testing.T, text, course string, it NewItem) string {
 }
 
 func TestAddToEmptyCourse(t *testing.T) {
+	const open = ":::{schedule:course code=CS1} A"
 	cases := []struct{ text, want string }{
-		{"## CS1 - A\n- Office hours: Mon\n\n| Item | Weight |\n| - | - |\n| Quiz | 5% |\n",
-			"## CS1 - A\n- Office hours: Mon\n\n- [ ] Quiz {due}`2026-01-02`\n\n| Item | Weight |\n| - | - |\n| Quiz | 5% |\n"},
-		{"## CS1 - A\n## CS2 - B\n", "## CS1 - A\n- [ ] Quiz {due}`2026-01-02`\n\n## CS2 - B\n"},
-		{"## CS1 - A\r\n- Lectures: Tue", "## CS1 - A\r\n- Lectures: Tue\r\n\r\n- [ ] Quiz {due}`2026-01-02`"},
-		{"## CS1 - A\n- [ ] Old {due}`2026-02-01`", "## CS1 - A\n- [ ] Quiz {due}`2026-01-02`\n- [ ] Old {due}`2026-02-01`"},
-		{"## CS1 - A\n- [ ] Old {due}`2025-02-01`", "## CS1 - A\n- [ ] Old {due}`2025-02-01`\n- [ ] Quiz {due}`2026-01-02`"},
-		{"## CS1 - A\n> - [ ] Old\n>     - [ ] Sub {due}`2027-01-01`\n", "## CS1 - A\n> - [ ] Old\n>     - [ ] Sub {due}`2027-01-01`\n> - [ ] Quiz {due}`2026-01-02`\n"},
+		{open + "\n```{schedule:info}\nweight: Quiz | 5%\n```\n- Office hours: Mon\n\n:::\n",
+			open + "\n```{schedule:info}\nweight: Quiz | 5%\n```\n- Office hours: Mon\n\n- [ ] Quiz {due}`2026-01-02`\n\n:::\n"},
+		{open + "\n:::\n:::{schedule:course code=CS2} B\n:::\n", open + "\n- [ ] Quiz {due}`2026-01-02`\n:::\n:::{schedule:course code=CS2} B\n:::\n"},
+		{open + "\r\n- Lectures: Tue\r\n:::", open + "\r\n- Lectures: Tue\r\n\r\n- [ ] Quiz {due}`2026-01-02`\r\n:::"},
+		{open + "\n- [ ] Old {due}`2026-02-01`\n:::", open + "\n- [ ] Quiz {due}`2026-01-02`\n- [ ] Old {due}`2026-02-01`\n:::"},
+		{open + "\n- [ ] Old {due}`2025-02-01`\n:::", open + "\n- [ ] Old {due}`2025-02-01`\n- [ ] Quiz {due}`2026-01-02`\n:::"},
+		{open + "\n> - [ ] Old\n>     - [ ] Sub {due}`2027-01-01`\n:::\n", open + "\n> - [ ] Old\n>     - [ ] Sub {due}`2027-01-01`\n> - [ ] Quiz {due}`2026-01-02`\n:::\n"},
 	}
 	for _, tc := range cases {
 		got, line, err := Add(tc.text, "CS1", NewItem{Title: "Quiz", Due: "2026-01-02"})
@@ -214,18 +224,100 @@ func TestAddToEmptyCourse(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%q\n got %q\nwant %q", tc.text, got, tc.want)
 		}
-		if it := find(t, Parse("", got).Items, "Quiz"); it.Line != line {
-			t.Errorf("%q: line %d, parsed at %d", tc.text, line, it.Line)
+		if it := find(t, Parse("", got).Items, "Quiz"); it.Line != line || it.Course != "CS1" {
+			t.Errorf("%q: line %d, parsed at %d in %q", tc.text, line, it.Line, it.Course)
 		}
 	}
 }
 
 func TestAddRefuses(t *testing.T) {
-	if _, _, err := Add("## CS1\n", "CS2", NewItem{Title: "Quiz"}); !errors.Is(err, ErrNoCourse) {
+	const text = ":::{schedule:course code=CS1}\n```{schedule:info}\nweight: Quizzes | 5%\n```\n:::\n## CS2 - Old format\n"
+	if _, _, err := Add(text, "CS2", NewItem{Title: "Quiz"}); !errors.Is(err, ErrNoCourse) {
 		t.Errorf("unknown course: %v", err)
 	}
 	var ie *InputError
-	if _, _, err := Add("## CS1\n", "CS1", NewItem{Title: "Quiz", Due: "tomorrow"}); !errors.As(err, &ie) {
-		t.Errorf("bad due: %v", err)
+	for name, it := range map[string]NewItem{
+		"bad due":    {Title: "Quiz", Due: "tomorrow"},
+		"no row":     {Title: "Quiz", Weight: "Quiz"},
+		"other case": {Title: "Quiz", Weight: "quizzes"},
+	} {
+		if _, _, err := Add(text, "CS1", it); !errors.As(err, &ie) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestUpdateWeight(t *testing.T) {
+	text := sample(t)
+	a3 := find(t, Parse(samplePath, text).Items, "A3 Inverted Index")
+	got, err := Update(text, a3.Line, Change{Weight: ptr("Midterm")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := find(t, Parse(samplePath, got).Items, "A3 Inverted Index"); it.WeightRow != "Midterm" || it.Weight != "20%" {
+		t.Errorf("%+v", it)
+	}
+	got, err = Update(got, a3.Line, Change{Weight: ptr(""), Done: ptr(true), DoneDate: "2026-10-20"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := strings.Split(got, "\n")[a3.Line-1]; line != "- [x] A3 Inverted Index {due}`2026-10-26` {done}`2026-10-20`" {
+		t.Errorf("line %q", line)
+	}
+	var ie *InputError
+	for _, row := range []string{"Project", "midterm"} {
+		if _, err := Update(text, a3.Line, Change{Weight: ptr(row)}); !errors.As(err, &ie) {
+			t.Errorf("%s: %v", row, err)
+		}
+	}
+	// A deadline outside a course has no rows.
+	if _, err := Update("- [ ] Loose\n", 1, Change{Weight: ptr("Assignments")}); !errors.As(err, &ie) {
+		t.Errorf("outside a course: %v", err)
+	}
+}
+
+func TestAddKeepsSubItemsWithTheirTask(t *testing.T) {
+	text := ":::{schedule:course code=CS1} A\n" +
+		"- [ ] A1 {due}`2026-01-10`\n" +
+		"  - [ ] read chapter 2\n" +
+		"  - hand in on paper\n" +
+		"- [ ] A2 {due}`2026-02-10`\n" +
+		"  - group work\n" +
+		":::\n"
+	got, line, err := Add(text, "CS1", NewItem{Title: "A3", Due: "2026-03-10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(text, "  - group work\n", "  - group work\n- [ ] A3 {due}`2026-03-10`\n", 1)
+	if got != want || line != 7 {
+		t.Fatalf("line %d:\n%s", line, got)
+	}
+	// Before a later deadline, above it and so after the earlier one's sub-items.
+	got, line, err = Add(text, "CS1", NewItem{Title: "A1b", Due: "2026-01-20"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = strings.Replace(text, "- [ ] A2", "- [ ] A1b {due}`2026-01-20`\n- [ ] A2", 1)
+	if got != want || line != 5 {
+		t.Fatalf("line %d:\n%s", line, got)
+	}
+	if p := syntax.Parse(got).Problems; len(p) > 0 {
+		t.Fatalf("problems %+v", p)
+	}
+}
+
+func TestAddAtTheOutermostLevel(t *testing.T) {
+	text := ":::{schedule:course code=CS1} A\n" +
+		"- Assignments\n" +
+		"  - [ ] A1 {due}`2026-01-10`\n" +
+		"- [ ] Final {due}`2026-04-01`\n" +
+		":::\n"
+	got, line, err := Add(text, "CS1", NewItem{Title: "Report", Due: "2026-05-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(text, "- [ ] Final {due}`2026-04-01`\n", "- [ ] Final {due}`2026-04-01`\n- [ ] Report {due}`2026-05-01`\n", 1)
+	if got != want || line != 5 {
+		t.Fatalf("line %d:\n%s", line, got)
 	}
 }

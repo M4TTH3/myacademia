@@ -15,6 +15,8 @@ test("a note draws its first maxShown note embeds", () => {
 
 test("and its first maxShown schedule lists", () => {
   assert.equal(shown("```{schedule:list}\n```\n\n".repeat(maxShown + 5)), maxShown);
+  // Course info blocks are cheap and do not count.
+  assert.equal(shown("```{schedule:info}\n```\n\n".repeat(maxShown) + "```{schedule:list}\n```\n"), 1);
 });
 
 test("the two budgets are apart, and other embeds are not counted", () => {

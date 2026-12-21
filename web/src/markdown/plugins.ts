@@ -23,6 +23,8 @@ interface Plugin {
 
 const isSize = (v: string) => /^[1-9][0-9]{0,3}$/.test(v);
 
+const scheduleUsage = "a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::";
+
 function datePlugin(name: string): Plugin {
   return {
     forms: { inline: [""] },
@@ -66,11 +68,28 @@ const plugins: Record<string, Plugin> = {
     usage: ":::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::",
   },
   schedule: {
-    forms: { fence: ["list"] },
-    usage: "a ```{schedule:list} block of term, course, status, from, to and limit lines",
-    body: (c) => parseList(c.body).err,
+    forms: { fence: ["list", "info"], container: ["course"] },
+    attrs: { code: (v) => /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/.test(v) },
+    arg: true,
+    usage: scheduleUsage,
+    body: checkSchedule,
+  },
+  weight: {
+    forms: { inline: [""] },
+    usage: "{weight}`Assignments`, naming a row of the course's weight lines",
+    body: (c) => (c.body.trim() === "" ? "the weight names no row. Write {weight}`Assignments`" : ""),
   },
 };
+
+/** Checks a schedule call's code, text after its braces and body. */
+function checkSchedule(c: Call): string {
+  if (c.command === "course") {
+    return attrOf(c, "code") === "" ? "the course has no code. Write :::{schedule:course code=CS451} Data-Intensive Distributed Computing" : "";
+  }
+  if (c.arg !== "") return `{${callName(c)}} takes nothing after the braces. Use ${scheduleUsage}`;
+  if (c.attrs.length) return `{${callName(c)}} takes no ${c.attrs[0][0]}. Use ${scheduleUsage}`;
+  return c.command === "info" ? parseInfo(c.body).err : parseList(c.body).err;
+}
 
 const names = Object.keys(plugins).sort();
 
@@ -201,6 +220,52 @@ export function parseList(body: string): { list: List; err: string } {
   return { list, err: "" };
 }
 
+/** What a schedule:info block says about its course. A link is to the web if web is set, else
+ * to a note or file in the vault. */
+export interface Info {
+  links: { text: string; target: string; web: boolean }[];
+  weights: { row: string; share: string }[];
+}
+
+/** Reads a schedule:info body of "link: text | target" and "weight: row | share" lines. err is ""
+ * when it is fine. */
+export function parseInfo(body: string): { info: Info; err: string } {
+  const info: Info = { links: [], weights: [] };
+  const rows = new Set<string>();
+  const lines = body.split(/\r\n|\r|\n/);
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const cut = (s: string, sep: string): [string, string, boolean] => {
+    const i = s.indexOf(sep);
+    return i < 0 ? [s.trim(), "", false] : [s.slice(0, i).trim(), s.slice(i + 1).trim(), true];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() === "") continue;
+    const [k, v, colon] = cut(lines[i], ":");
+    if (!colon || v === "") return { info, err: `line ${i + 1} is not field: value` };
+    const [a, b, bar] = cut(v, "|");
+    switch (k) {
+      case "link": {
+        if (!bar || a === "" || b === "") return { info, err: `line ${i + 1}: write link: shown text | https://example.com or a note in the vault` };
+        const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(b)?.[0].toLowerCase();
+        if (scheme && scheme !== "http:" && scheme !== "https:") {
+          return { info, err: `line ${i + 1}: a link is a web address starting https:// or a note in the vault` };
+        }
+        info.links.push({ text: a, target: b, web: !!scheme });
+        break;
+      }
+      case "weight":
+        if (!bar || a === "" || b === "") return { info, err: `line ${i + 1}: write weight: row | share, such as weight: Assignments | 40%` };
+        if (rows.has(a)) return { info, err: `${a} is a weight row twice` };
+        rows.add(a);
+        info.weights.push({ row: a, share: b });
+        break;
+      default:
+        return { info, err: `unknown field ${k}. The fields are link and weight` };
+    }
+  }
+  return { info, err: "" };
+}
+
 /** Whether s is a real date written YYYY-MM-DD. */
 export function validDate(s: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -276,6 +341,12 @@ export const msg = {
   tasks: "Obsidian Tasks query. Write a ```{schedule:list} block",
   strayClose: "this ::: closes nothing",
   tooDeep: "containers nest at most 20 deep",
+  courseTop: "a course goes at the top level of the note, not inside a list, quote or other block",
+  infoOutside: "{schedule:info} goes inside a :::{schedule:course} block",
+  infoTwice: "the course already has a {schedule:info} block",
+  weightPlace: "{weight} goes on a deadline: a task line in a :::{schedule:course} block",
+  weightTwice: "a deadline counts toward one weight row",
+  weightNoRows: "the course has no weight rows. Add weight lines to its {schedule:info} block",
   link: (inner: string) => "Obsidian link. Write " + linkCall(inner),
   embed: (inner: string) => "Obsidian embed. Write " + embedCall(inner),
   date: (field: string, value: string) => "Obsidian task date. Write " + roleCall(field, value),

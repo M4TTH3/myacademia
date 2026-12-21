@@ -221,7 +221,7 @@ Status: status says what changed in the vault since this key was last here, by t
 
 Changing: write_file and edit_file need the baseHash from your last read of that file. On a conflict the file changed since you read it, usually because the user edited it: read it again and redo the change, never overwrite blindly. busy means the user has the file open in the editor: wait. delete moves to .trash/. Every change is kept in history with your key's name.
 
-Schedule: each term has a Schedule.md of deadlines under a heading per course. query_schedule lists them by due date, course or status. add_schedule_item and update_schedule_item change one line in place, with the schedule's hash from query_schedule as baseHash. Calendar sync goes through your own calendar tools: load the schedule-and-calendar skill first.
+Schedule: each term has a Schedule.md with a :::{schedule:course} block per course holding its deadlines. query_schedule lists them by due date, course or status. add_schedule_item and update_schedule_item change one line in place, with the schedule's hash from query_schedule as baseHash. Calendar sync goes through your own calendar tools: load the schedule-and-calendar skill first.
 
 Sessions: when the conversation turns into a run of questions to learn something, or the user asks for a session, load the session-recap skill, then open_session, or resume_session by name. While a session is open for your key, the files you read and change are recorded in it. Keep its recap note as you go, and call close_session when the user is done.
 

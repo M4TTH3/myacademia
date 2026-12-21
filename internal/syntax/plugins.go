@@ -70,11 +70,50 @@ var plugins = map[string]plugin{
 		usage: ":::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::",
 	},
 	"schedule": {
-		forms: map[Form][]string{Fence: {"list"}},
-		usage: "a ```{schedule:list} block of term, course, status, from, to and limit lines",
-		body:  func(n Node) string { return checkList(n.Body) },
+		forms: map[Form][]string{Fence: {"list", "info"}, Container: {"course"}},
+		attrs: map[string]func(string) bool{"code": isCode},
+		arg:   true,
+		usage: scheduleUsage,
+		body:  checkSchedule,
+	},
+	"weight": {
+		forms: map[Form][]string{Inline: {""}},
+		usage: "{weight}`Assignments`, naming a row of the course's weight lines",
+		body: func(n Node) string {
+			if trim(n.Body) == "" {
+				return "the weight names no row. Write {weight}`Assignments`"
+			}
+			return ""
+		},
 	},
 }
+
+const scheduleUsage = "a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+
+// checkSchedule checks a schedule call's code, text after its braces and body.
+func checkSchedule(n Node) string {
+	if n.Command == "course" {
+		if n.Attr("code") == "" {
+			return "the course has no code. Write :::{schedule:course code=CS451} Data-Intensive Distributed Computing"
+		}
+		return ""
+	}
+	if n.Arg != "" {
+		return fmt.Sprintf("{%s} takes nothing after the braces. Use %s", callName(n), scheduleUsage)
+	}
+	if len(n.Attrs) > 0 {
+		return fmt.Sprintf("{%s} takes no %s. Use %s", callName(n), n.Attrs[0].Key, scheduleUsage)
+	}
+	if n.Command == "info" {
+		_, err := ReadInfo(n.Body)
+		return err
+	}
+	return checkList(n.Body)
+}
+
+var code = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,19}$`)
+
+func isCode(v string) bool { return code.MatchString(v) }
 
 func datePlugin(name string) plugin {
 	return plugin{
@@ -198,6 +237,69 @@ func checkList(body string) string {
 		}
 	}
 	return ""
+}
+
+// Info is what a schedule:info block says about its course.
+type Info struct {
+	Links   []InfoLink
+	Weights []InfoWeight
+}
+
+// InfoLink is a link line. Web is set for a web address, else Target is a
+// note or file in the vault.
+type InfoLink struct {
+	Text, Target string
+	Web          bool
+}
+
+// InfoWeight is a weight line: a row of the course's grade weights.
+type InfoWeight struct{ Row, Share string }
+
+var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
+// ReadInfo reads a schedule:info body of "link: text | target" and
+// "weight: row | share" lines. Its error is "" when the body is fine.
+func ReadInfo(body string) (Info, string) {
+	var in Info
+	rows := map[string]bool{}
+	for i, line := range splitLines(body) {
+		if trim(line) == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(line, ":")
+		k, v = trim(k), trim(v)
+		if !ok || v == "" {
+			return in, fmt.Sprintf("line %d is not field: value", i+1)
+		}
+		a, b, ok := strings.Cut(v, "|")
+		a, b = trim(a), trim(b)
+		switch k {
+		case "link":
+			if !ok || a == "" || b == "" {
+				return in, fmt.Sprintf("line %d: write link: shown text | https://example.com or a note in the vault", i+1)
+			}
+			web := false
+			if m := scheme.FindString(b); m != "" {
+				if s := strings.ToLower(m); s != "http:" && s != "https:" {
+					return in, fmt.Sprintf("line %d: a link is a web address starting https:// or a note in the vault", i+1)
+				}
+				web = true
+			}
+			in.Links = append(in.Links, InfoLink{Text: a, Target: b, Web: web})
+		case "weight":
+			if !ok || a == "" || b == "" {
+				return in, fmt.Sprintf("line %d: write weight: row | share, such as weight: Assignments | 40%%", i+1)
+			}
+			if rows[a] {
+				return in, fmt.Sprintf("%s is a weight row twice", a)
+			}
+			rows[a] = true
+			in.Weights = append(in.Weights, InfoWeight{Row: a, Share: b})
+		default:
+			return in, fmt.Sprintf("unknown field %s. The fields are link and weight", k)
+		}
+	}
+	return in, ""
 }
 
 // Link is a link or embed in a note.

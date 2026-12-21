@@ -10,7 +10,7 @@ import (
 
 const (
 	schedulePath = "Fall 2026/Schedule.md"
-	scheduleV1   = "# Fall 2026\n\n## CS451 - Distributed Computing\n\n- Office hours: Tue 3:00 pm\n\n- [ ] A1 MapReduce {due}`2026-10-05`\n- [ ] Midterm {due}`2026-11-10` {time}`19:00`\n\n| Item | Weight |\n| --- | --- |\n| Assignments | 40% |\n| Midterm | 25% |\n"
+	scheduleV1   = "# Fall 2026\n\n:::{schedule:course code=CS451} Distributed Computing\n```{schedule:info}\nweight: Assignments | 40%\nweight: Midterm | 25%\n```\n\n- Office hours: Tue 3:00 pm\n\n- [ ] A1 MapReduce {due}`2026-10-05` {weight}`Assignments`\n- [ ] Midterm {due}`2026-11-10` {time}`19:00` {weight}`Midterm`\n:::\n"
 )
 
 type scheduleItem struct {

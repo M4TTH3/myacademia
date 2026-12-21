@@ -27,6 +27,9 @@ test("other lines and line endings are untouched", () => {
   assert.equal(setTask(crlf, 1, true, "2026-01-02"), "a\r\n- [x] one {done}`2026-01-02`\r\n  trailing  \r\n");
   assert.equal(setTask("> - [ ] quoted\n", 0, true, "2026-01-02"), "> - [x] quoted {done}`2026-01-02`\n");
   assert.equal(setTask("1. [ ] numbered", 0, true, "2026-01-02"), "1. [x] numbered {done}`2026-01-02`");
+  assert.equal(setTask("- - [ ] nested", 0, true, "2026-01-02"), "- - [x] nested {done}`2026-01-02`");
+  assert.equal(setTask("1. > - [x] deep {done}`2026-01-01`", 0, false, "2026-01-02"), "1. > - [ ] deep");
+  assert.equal(setTask("- [ ] [x] box in title", 0, true, "2026-01-02"), "- [x] [x] box in title {done}`2026-01-02`");
   assert.equal(setTask(src, 0, true, "2026-01-02"), null);
   assert.equal(setTask(src, 99, true, "2026-01-02"), null);
 });

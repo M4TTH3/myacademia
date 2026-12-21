@@ -16,7 +16,7 @@ import type { Env, MarkdownIt, StateBlock, StateCore, StateInline, Token } from 
 type InlineRule = (state: StateInline, silent: boolean) => boolean;
 type BlockRule = (state: StateBlock, startLine: number, endLine: number, silent: boolean) => boolean;
 import { slugify } from "../lib/paths.ts";
-import { check, clip, msg, parseHeader, splitWiki, target, type Call } from "./plugins.ts";
+import { attrOf, check, clip, msg, parseHeader, parseInfo, splitWiki, target, type Call } from "./plugins.ts";
 
 export interface TaskInfo {
   char: string;     // the character between the brackets
@@ -41,6 +41,7 @@ export interface CallMeta {
   call: Call;
   line: number;
   problem?: string;
+  text?: string; // a container's opening line, for problems
 }
 
 export interface OldMeta {
@@ -219,6 +220,7 @@ function container(state: StateBlock, startLine: number, endLine: number, silent
   let fence: (Inner & { ch: string }) | null = null;
   let para = false; // the line before was paragraph text, which a lazy line goes on with
   let item = -1;     // the column the text of the list item it is in starts at
+  let itemDepth = 0; // the quote depth of that item
   let next = startLine + 1;
   let closed = false;
   for (; next < endLine; next++) {
@@ -233,7 +235,11 @@ function container(state: StateBlock, startLine: number, endLine: number, silent
     const t = full.slice(marks.length);
     const at = column(full, marks.length + (t.length - t.replace(/^[ \t]+/, "").length));
     const lazy: boolean = para && !blank && !blockStart.test(t);
-    const ends = (e: Inner) => (depth < e.depth || (!blank && e.indent >= 0 && at < e.indent)) && !lazy;
+    // Where the line starts for a block at quote depth d: a quote marker past d starts it.
+    const gts: number[] = [];
+    for (let i = 0; i < marks.length; i++) if (marks[i] === ">") gts.push(column(full, i));
+    const startOf = (d: number) => (depth > d ? gts[d] : at);
+    const ends = (e: Inner) => (depth < e.depth || (!blank && e.indent >= 0 && startOf(e.depth) < e.indent)) && !lazy;
     let ended = false;
     if (fence && ends(fence)) {
       fence = null;
@@ -243,7 +249,7 @@ function container(state: StateBlock, startLine: number, endLine: number, silent
       stack.pop();
       ended = true;
     }
-    if (!blank && !lazy && at < item) item = -1;
+    if (!blank && !lazy && item >= 0 && startOf(itemDepth) < item) item = -1;
     const wasPara: boolean = para;
     para = false;
     if (fence) {
@@ -256,7 +262,7 @@ function container(state: StateBlock, startLine: number, endLine: number, silent
     const base = gt < 0 ? 0 : gt + (/[ \t]/.test(full[gt + 1] ?? "") ? 2 : 1);
     const code = (item >= 0 ? at - item : depth === 0 ? state.sCount[next] - state.blkIndent : at - column(full, base)) >= 4;
     const [o, indent, quotes] = opener(full, marks.length);
-    if (!code && indent >= 0) item = indent;
+    if (!code && indent >= 0) [item, itemDepth] = [indent, depth + quotes];
     if (!code && isFence(o)) {
       const [ch, n] = fenceOf(o);
       fence = { ch, colons: n, depth: depth + quotes, indent: item };
@@ -285,7 +291,7 @@ function container(state: StateBlock, startLine: number, endLine: number, silent
 
   const call = headerCall("container", first.slice(colons));
   check(call);
-  const cm: CallMeta = { call, line: startLine + 1 };
+  const cm: CallMeta = { call, line: startLine + 1, text: first };
   if (call.err) problem(env, startLine + 1, first, call.err);
 
   const oldParent = state.parentType;
@@ -699,6 +705,89 @@ function lineCalls(env: ParseEnv, inline: Token, base: number): void {
   visit(inline.children ?? []);
 }
 
+/** Where a call is, for the checks that need the calls around it. */
+interface Site {
+  cm: CallMeta;
+  text: string;    // the source problems quote
+  course: number;  // the site of the course it is in, -1 if none
+  top: boolean;    // a block at the top level of the note
+  task: boolean;   // an inline call on a task's first line, not in an image
+}
+
+const isCourse = (c: Call) => c.form === "container" && c.name === "schedule" && c.command === "course";
+
+/** After inline parsing, as in Go: a course is at the top level with a code no other course has,
+ * each course has at most one info block, and a weight on a deadline names a row of its course.
+ * A course's rows may come after its deadlines, so weights are checked last. */
+function courses(state: StateCore): void {
+  const env = state.env as ParseEnv;
+  const lines = srcLines(state);
+  const sites: Site[] = [];
+  let course = -1;
+  const visit = (children: Token[], taskLine: number, image: boolean) => {
+    for (const c of children) {
+      if (c.type === "image" && c.children) visit(c.children, taskLine, true);
+      if (c.type !== "call") continue;
+      const cm = meta<CallMeta>(c);
+      sites.push({ cm, text: c.content, course, top: false, task: !image && taskLine > 0 && cm.line === taskLine });
+    }
+  };
+  for (const t of state.tokens) {
+    if (t.type === "call_open") {
+      const cm = meta<CallMeta>(t);
+      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, task: false });
+      if (t.level === 0 && isCourse(cm.call)) course = sites.length - 1;
+    } else if (t.type === "call_close" && t.level === 0) {
+      course = -1;
+    } else if (t.type === "call_fence") {
+      const cm = meta<CallMeta>(t);
+      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, task: false });
+    } else if (t.type === "inline" && t.children) {
+      visit(t.children, t.meta?.task && t.map ? t.map[0] + 1 : 0, false);
+    }
+  }
+  const fail = (s: Site, message: string) => {
+    s.cm.call.err = message;
+    problem(env, s.cm.line, s.text, message);
+  };
+  const info = new Map<number, { bad: boolean; rows: Set<string> }>();
+  const codes = new Set<string>();
+  for (const s of sites) {
+    const c = s.cm.call;
+    if (isCourse(c)) {
+      if (c.err) continue;
+      const code = attrOf(c, "code").toUpperCase();
+      if (!s.top) fail(s, msg.courseTop);
+      else if (codes.has(code)) fail(s, `${attrOf(c, "code")} is already a course in this note`);
+      else codes.add(code);
+    } else if (c.form === "fence" && c.name === "schedule" && c.command === "info") {
+      if (s.course < 0) {
+        if (!c.err) fail(s, msg.infoOutside);
+      } else if (info.has(s.course)) {
+        if (!c.err) fail(s, msg.infoTwice);
+      } else {
+        info.set(s.course, { bad: !!c.err, rows: new Set(c.err ? [] : parseInfo(c.body).info.weights.map((w) => w.row)) });
+      }
+    }
+  }
+  const weighed = new Set<number>();
+  for (const s of sites) {
+    const c = s.cm.call;
+    if (c.form !== "inline" || c.name !== "weight" || c.err) continue;
+    if (s.course < 0 || !s.task) fail(s, msg.weightPlace);
+    else if (weighed.has(s.cm.line)) fail(s, msg.weightTwice);
+    else {
+      weighed.add(s.cm.line);
+      const rows = info.get(s.course);
+      const row = c.body.trim();
+      if (rows?.bad) continue;
+      if (!rows) fail(s, msg.weightNoRows);
+      else if (!rows.rows.has(row)) fail(s, `"${row}" is not a weight row of the course. Use a row its weight lines name`);
+    }
+  }
+  env.problems?.sort((a, b) => a.line - b.line);
+}
+
 /** Splits Obsidian task dates out of a task's text into old tokens. */
 function oldDates(state: StateCore, children: Token[]): Token[] {
   const out: Token[] = [];
@@ -855,4 +944,5 @@ export function syntax(md: MarkdownIt): void {
   md.block.ruler.at("table", gfmTable(md, table.fn), { alt: table.alt });
   md.core.ruler.after("block", "syntax_blocks", blocks);
   md.core.ruler.after("inline", "syntax_inlines", inlines);
+  md.core.ruler.after("syntax_inlines", "syntax_courses", courses);
 }

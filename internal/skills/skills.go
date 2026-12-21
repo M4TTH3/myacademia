@@ -491,6 +491,7 @@ var oldDefaults = map[string]string{
 	"b116dad5dc8a8f18296e2dc92906951756e57dd52d60636d08cb9d7bda302862": "how-i-learn/SKILL.md",
 	"6cb6a35fbccea2fbd9dde3d57fd02778f0acd7c72a0bc268288408f9af3a28b8": "schedule-and-calendar/SKILL.md",
 	"ea5a08d943e65e2ce74e7aa5ce9718a3949271e60c9904e723c2817e0c4e81bb": "schedule-and-calendar/SKILL.md",
+	"cb8d838917af476494dd1b46ee91846c3a5a5a9296866fd27cc55d1c745ce36e": "schedule-and-calendar/SKILL.md",
 	"a70cbf7bb7f855dc474b7bcf6c203fff95fc13c984b8b5e07c544fbf1a113341": "slide-notes/SKILL.md",
 	"bdedc779a02fa4f6e2fe0ac6be122f064de1d637cbd2892ce34b4f393ccc8fa7": "slide-notes/SKILL.md",
 	"105939bef948d062878e009635716548dfdb32791cede46c3c4abb44bbbd032b": "using-the-vault/SKILL.md",

@@ -83,7 +83,7 @@ func TestScheduleAPI(t *testing.T) {
 		t.Fatalf("done: %+v", done)
 	}
 	got := *decode[fileResp](t, ts.do(req{method: "GET", path: api("files", schedPath), session: s})).Text
-	want := strings.Replace(text, "- [ ] Midterm {due}`2026-11-10` {time}`19:00`", "- [x] Midterm {due}`2026-11-10` {time}`19:00` {done}`2026-11-10`", 1)
+	want := strings.Replace(text, "- [ ] Midterm {due}`2026-11-10` {time}`19:00` {weight}`Midterm`", "- [x] Midterm {due}`2026-11-10` {time}`19:00` {weight}`Midterm` {done}`2026-11-10`", 1)
 	if got != want {
 		t.Fatalf("file after tick:\n%s", got)
 	}
@@ -95,7 +95,9 @@ func TestScheduleAPI(t *testing.T) {
 	expect(t, ts.do(req{method: "POST", path: "/api/schedule/items/nope", session: s, body: map[string]any{"baseHash": hash}}), http.StatusNotFound)
 
 	// Add one: the path is found from the course.
-	w = ts.do(req{method: "POST", path: "/api/schedule/items", session: s, body: map[string]any{"course": "STAT341", "title": "Quiz 2", "due": "2026-11-05", "baseHash": hash}})
+	w = ts.do(req{method: "POST", path: "/api/schedule/items", session: s, body: map[string]any{"course": "STAT341", "title": "Quiz 2", "due": "2026-11-05", "weight": "Labs", "baseHash": hash}})
+	expect(t, w, http.StatusBadRequest)
+	w = ts.do(req{method: "POST", path: "/api/schedule/items", session: s, body: map[string]any{"course": "STAT341", "title": "Quiz 2", "due": "2026-11-05", "weight": "Quizzes", "baseHash": hash}})
 	expect(t, w, http.StatusCreated)
 	added := decode[itemResp](t, w)
 	if added.Item.Course != "STAT341" || added.Item.Weight != "20%" || added.Item.Due != "2026-11-05" {
@@ -105,7 +107,7 @@ func TestScheduleAPI(t *testing.T) {
 	expect(t, ts.do(req{method: "POST", path: "/api/schedule/items", session: s, body: map[string]any{"path": "Fall 2026/CS451/Q&A.md", "course": "CS451", "title": "x", "baseHash": added.File.Hash}}), http.StatusBadRequest)
 
 	// Two schedules with the course need a path.
-	ts.put(s, "", "Winter 2027/Schedule.md", "## STAT341 - Again\n", "", http.StatusCreated)
+	ts.put(s, "", "Winter 2027/Schedule.md", ":::{schedule:course code=STAT341} Again\n:::\n", "", http.StatusCreated)
 	expect(t, ts.do(req{method: "POST", path: "/api/schedule/items", session: s, body: map[string]any{"course": "STAT341", "title": "x", "baseHash": added.File.Hash}}), http.StatusBadRequest)
 
 	// A lease held by someone else makes the item busy.
@@ -191,11 +193,12 @@ func TestMCPScheduleTools(t *testing.T) {
 		Item schedule.Item
 		Hash string
 	}
-	ok(t, cs, "add_schedule_item", map[string]any{"course": "CS480", "title": "A4 Kernels", "due": "2026-12-01", "time": "4:00 pm", "baseHash": upd.Hash}, &add)
+	ok(t, cs, "add_schedule_item", map[string]any{"course": "CS480", "title": "A4 Kernels", "due": "2026-12-01", "time": "4:00 pm", "weight": "Assignments", "baseHash": upd.Hash}, &add)
 	if add.Item.Course != "CS480" || add.Item.Time != "16:00" || add.Item.Weight != "45%" {
 		t.Fatalf("add: %+v", add)
 	}
 	fails(t, cs, "add_schedule_item", map[string]any{"course": "NOPE1", "title": "x", "baseHash": add.Hash}, "not_found:")
+	fails(t, cs, "add_schedule_item", map[string]any{"course": "CS480", "title": "x", "weight": "Quizzes", "baseHash": add.Hash}, "bad_request:")
 
 	// The feed, then a sync that leaves one change behind for the next session.
 	texts := ok(t, cs, "schedule_changes", map[string]any{"target": "google-calendar"}, nil)

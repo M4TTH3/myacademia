@@ -57,10 +57,11 @@ not deleted.
 
 ## Schedule
 
-Each term folder can hold a `Schedule.md`: a `## CODE - Name` heading per
-course, links and details as bullets, deadlines as task lines
-(``- [ ] A3 Inverted Index {due}`2026-10-26` {time}`19:00` ``) and grade
-weights as a table. See `testdata/sample-vault/Fall 2026/Schedule.md`. A
+Each term folder can hold a `Schedule.md`: a
+`:::{schedule:course code=CS451} Name` block per course, with an info block
+of links and grade weights, and deadlines as task lines
+(``- [ ] A3 Inverted Index {due}`2026-10-26` {weight}`Assignments` ``). See
+`testdata/sample-vault/Fall 2026/Schedule.md`. A
 ` ```{schedule:list} ` block in any note lists deadlines too.
 
 The dashboard shows what is due and a card per course. Ticking a deadline

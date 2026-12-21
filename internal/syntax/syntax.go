@@ -57,6 +57,7 @@ type Node struct {
 	Body    string `json:"body,omitempty"` // inline and fence bodies
 	Line    int    `json:"line"`           // from 1
 	Err     string `json:"err,omitempty"`  // why the call is refused
+	End     int    `json:"-"`              // the line closing a block, 0 if none does
 }
 
 // Attr returns the value of key, "" if it is not set.
@@ -80,7 +81,13 @@ type Problem struct {
 type Doc struct {
 	Nodes    []Node
 	Problems []Problem
+	Tasks    []Task
+	Title    string // the first level 1 heading, as written
 }
+
+// Task is a task list item, from its first line to its last that is not
+// blank, both from 1.
+type Task struct{ Line, End int }
 
 var (
 	never = regexp.MustCompile(`^[^\x00-\x{10FFFF}]`)
@@ -160,6 +167,9 @@ func read(src string) *tree {
 // the web app's parser sees it: Unicode spaces and U+FEFF, but not U+0085.
 func space(r rune) bool { return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r)) }
 
+// Trim cuts whitespace from both ends of s as the web app's parser does.
+func Trim(s string) string { return trim(s) }
+
 // trim and fields cut at whitespace as JavaScript's trim and split(/\s+/) do.
 func trim(s string) string      { return strings.TrimFunc(s, space) }
 func fields(s string) []string  { return strings.FieldsFunc(s, space) }
@@ -200,8 +210,9 @@ func (t *tree) lineText(n int) string {
 
 // Parse reads a note. Its problems are in line order.
 func Parse(src string) Doc {
-	w := walker{t: read(src)}
+	w := walker{t: read(src), course: -1}
 	w.walk(w.t.root, false, false)
+	w.context()
 	slices.SortStableFunc(w.d.Problems, func(a, b Problem) int { return cmp.Compare(a.Line, b.Line) })
 	return w.d
 }
@@ -213,12 +224,34 @@ var (
 
 // walker collects a tree's calls and problems.
 type walker struct {
-	t *tree
-	d Doc
+	t      *tree
+	d      Doc
+	at     []site // where each node is
+	course int    // the node of the course being walked, -1 outside one
+	task   int    // the first line of the task whose text is walked
+}
+
+// site is where a node is, for the checks made after the walk.
+type site struct {
+	off    int
+	text   string // the source problems quote
+	course int    // the node of the course it is in, -1 if none
+	top    bool   // a block at the top level of the note
+	task   bool   // an inline call on a task's first line, not in an image
 }
 
 func (w *walker) problem(off int, text, msg string) {
 	w.d.Problems = append(w.d.Problems, Problem{Line: w.t.lineOf(off) + 1, Text: clip(text), Msg: msg})
+}
+
+// add records a node and where it is, and reports its error.
+func (w *walker) add(n Node, s site) {
+	s.course = w.course
+	w.d.Nodes = append(w.d.Nodes, n)
+	w.at = append(w.at, s)
+	if n.Err != "" {
+		w.problem(s.off, s.text, n.Err)
+	}
 }
 
 // walk visits n and what is in it. task is whether n is in the text of a
@@ -228,12 +261,19 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 	switch n := n.(type) {
 	case *containerNode:
 		n.call.Line = w.t.lineOf(n.Pos()) + 1
-		w.d.Nodes = append(w.d.Nodes, n.call)
-		if n.call.Err != "" {
-			w.problem(n.Pos(), n.text, n.call.Err)
+		if n.closed {
+			n.call.End = w.t.lineOf(n.end) + 1
 		}
+		top := n.Parent().Kind() == ast.KindDocument
+		w.add(n.call, site{off: n.Pos(), text: n.text, top: top})
 		if !n.closed {
 			w.problem(n.Pos(), n.text, "{"+callName(n.call)+"} is not closed. End it with a line of "+strings.Repeat(":", n.colons))
+		}
+		if top && isCourse(n.call) {
+			w.course = len(w.d.Nodes) - 1
+			w.children(n, task, image)
+			w.course = -1
+			return
 		}
 	case *strayNode:
 		w.problem(n.Pos(), n.text, n.msg)
@@ -253,15 +293,21 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 		}
 	case *ast.ListItem:
 		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-			w.walk(c, c == n.FirstChild() && isTask(c, w.t.src), image)
+			t := c == n.FirstChild() && isTask(c, w.t.src)
+			if t {
+				w.task = w.t.lineOf(c.Lines().At(0).Start) + 1
+				w.d.Tasks = append(w.d.Tasks, Task{Line: w.t.lineOf(n.Pos()) + 1, End: w.lastLine(n)})
+			}
+			w.walk(c, t, image)
 		}
 		return
+	case *ast.Heading:
+		if n.Level == 1 && w.d.Title == "" && n.Lines().Len() > 0 {
+			w.d.Title = trim(string(n.Lines().Value(w.t.src)))
+		}
 	case *callNode:
 		n.call.Line = w.t.lineOf(n.start) + 1
-		w.d.Nodes = append(w.d.Nodes, n.call)
-		if n.call.Err != "" {
-			w.problem(n.start, n.text, n.call.Err)
-		}
+		w.add(n.call, site{off: n.start, text: n.text, task: task && !image && n.call.Line == w.task})
 	case *oldNode:
 		w.problem(n.start, n.text, n.message())
 	case *ast.Image:
@@ -316,13 +362,12 @@ func (w *walker) fence(n *ast.FencedCodeBlock) {
 		nd := Node{Form: Fence, Line: w.t.lineOf(n.Pos()) + 1, Body: strings.TrimSuffix(string(n.Lines().Value(w.t.src)), "\n")}
 		nd.Arg = headerOf(&nd, info)
 		check(&nd)
-		if nd.Err == "" && !closedFence(n) {
+		if end, ok := fenceEnd(n); ok {
+			nd.End = w.t.lineOf(end) + 1
+		} else if nd.Err == "" {
 			nd.Err = "the ```{" + callName(nd) + "} block is not closed"
 		}
-		w.d.Nodes = append(w.d.Nodes, nd)
-		if nd.Err != "" {
-			w.problem(n.Pos(), text, nd.Err)
-		}
+		w.add(nd, site{off: n.Pos(), text: text})
 	case firstWord(info) == "tasks":
 		w.problem(n.Pos(), text, msgTasks)
 	}

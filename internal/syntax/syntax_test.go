@@ -20,6 +20,22 @@ type testCase struct {
 	Problems []Problem `json:"problems"`
 }
 
+// parsed is Parse as the fixtures have it: lists not nil, and no block ends,
+// which only Go reads.
+func parsed(src string) Doc {
+	d := Parse(src)
+	if d.Nodes == nil {
+		d.Nodes = []Node{}
+	}
+	if d.Problems == nil {
+		d.Problems = []Problem{}
+	}
+	for i := range d.Nodes {
+		d.Nodes[i].End = 0
+	}
+	return d
+}
+
 func TestCases(t *testing.T) {
 	b, err := os.ReadFile("testdata/cases.json")
 	if err != nil {
@@ -30,13 +46,7 @@ func TestCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, c := range cases {
-		d := Parse(c.Src)
-		if d.Nodes == nil {
-			d.Nodes = []Node{}
-		}
-		if d.Problems == nil {
-			d.Problems = []Problem{}
-		}
+		d := parsed(c.Src)
 		if *update {
 			cases[i].Nodes, cases[i].Problems = d.Nodes, d.Problems
 			continue
@@ -124,5 +134,52 @@ func TestCheckList(t *testing.T) {
 		if checkList(bad) == "" {
 			t.Errorf("checkList(%q) took it", bad)
 		}
+	}
+}
+
+func TestTasksAndEnds(t *testing.T) {
+	src := "# Fall *2026*\n\n" + // 1
+		":::{schedule:course code=CS451} Name\n" + // 3
+		"```{schedule:info}\n" + // 4
+		"weight: A | 50%\n" + // 5
+		"```\n" + // 6
+		"- [ ] A1\n" + // 7
+		"  more about A1\n" + // 8
+		"\n" + // 9
+		"  - [x] part\n" + // 10
+		"\n" + // 11
+		"- Not a task\n" + // 12
+		"- [ ] A2\n" + // 13
+		"\n" + // 14
+		":::\n" + // 15
+		"- [ ] after\n" + // 16
+		"\n" + // 17
+		"> - [ ] quoted\n" + // 18
+		"```{math}\nx\n" // 19, not closed
+	d := Parse(src)
+	if d.Title != "Fall *2026*" {
+		t.Errorf("title %q", d.Title)
+	}
+	want := []Task{{7, 10}, {10, 10}, {13, 13}, {16, 16}, {18, 18}}
+	if !reflect.DeepEqual(d.Tasks, want) {
+		t.Errorf("tasks %v, want %v", d.Tasks, want)
+	}
+	var ends []int
+	for _, n := range d.Nodes {
+		ends = append(ends, n.End)
+	}
+	if !reflect.DeepEqual(ends, []int{15, 6, 0}) {
+		t.Errorf("ends %v", ends)
+	}
+}
+
+func TestReadInfo(t *testing.T) {
+	in, err := ReadInfo("link: Learn | https://learn.example.edu\n\nlink: Notes | CS451/Lectures#Week 3\nweight: Assignments | 3 * 10%\n")
+	want := Info{
+		Links:   []InfoLink{{"Learn", "https://learn.example.edu", true}, {"Notes", "CS451/Lectures#Week 3", false}},
+		Weights: []InfoWeight{{"Assignments", "3 * 10%"}},
+	}
+	if err != "" || !reflect.DeepEqual(in, want) {
+		t.Errorf("%+v %q", in, err)
 	}
 }

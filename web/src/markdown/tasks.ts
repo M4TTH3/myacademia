@@ -4,7 +4,8 @@ import type { Token } from "markdown-it";
 import { parse } from "./parse.ts";
 import { meta, type CallMeta } from "./syntax.ts";
 
-const taskLine = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\].*)$/;
+// A list item may start inside another, as in "- - [ ] A1", like the server's taskRE.
+const taskLine = /^(\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:>\s*)*)*?(?:[-*+]|\d+[.)])\s+\[)(.)(\].*)$/;
 const doneDate = /[ \t]*\{done\}`[^`\n]*`/g;
 
 /** Today in the reader's own time zone, as YYYY-MM-DD. */

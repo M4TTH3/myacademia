@@ -1,7 +1,7 @@
 // The prototype's dashboard: what is due this week or next, each course from the term's Schedule.md,
 // and the latest learning sessions.
 
-import { Fragment, useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -12,7 +12,7 @@ import { fileUrl } from "../lib/paths.ts";
 import { tick, useSchedule, useScheduleFailed } from "../lib/schedule.ts";
 import { sessionSummary, sessionUrl, useSessions } from "../lib/sessions.ts";
 import { relative, shortDate } from "../lib/time.ts";
-import { Markdown } from "../markdown/render.tsx";
+import { CourseLinks, Markdown, Weights } from "../markdown/render.tsx";
 import { parse } from "../markdown/parse.ts";
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -225,43 +225,23 @@ function CourseCard({ file, course, items, cls }: { file: ScheduleFile; course: 
           ))}
         </ul>
       )}
-      {course.weights.length > 0 && (
-        <dl className="weights">
-          {course.weights.map((w, n) => (
-            <Fragment key={n}><dt>{w.item}</dt><dd className="num">{w.weight}</dd></Fragment>
-          ))}
-        </dl>
-      )}
-      {(course.links.length > 0 || course.details.length > 0) && <CourseFoot file={file} course={course} />}
+      {course.weights.length > 0 && <Weights weights={course.weights} />}
+      {(course.links.length > 0 || course.notes) && <CourseFoot file={file} course={course} />}
     </article>
   );
 }
 
-const webLink = /^(https?:|mailto:)/i;
-
 function CourseFoot({ file, course }: { file: ScheduleFile; course: Course }) {
   const { links, openSource } = useApp();
-  const details = useMemo(
-    () => course.details.map((d) => parse(d.label ? `**${d.label}:** ${d.text}` : d.text).tokens),
-    [course.details],
-  );
+  const tokens = useMemo(() => (course.notes ? parse(course.notes).tokens : null), [course.notes]);
+  const o = { notePath: file.path, links, openSource, ancestors: [] };
   return (
     <div className="course-foot">
-      {course.links.map((l, n) => {
-        if (l.vault) {
-          const to = links.resolve(l.target, file.path);
-          return to ? <a key={n} href={fileUrl(to)}>{l.text}</a> : <span key={n} className="faint">{l.text}</span>;
-        }
-        return webLink.test(l.target)
-          ? <a key={n} href={l.target} target="_blank" rel="noreferrer">{l.text}</a>
-          : <span key={n} className="faint">{l.text}</span>;
-      })}
-      {details.length > 0 && (
+      <CourseLinks links={course.links} o={o} />
+      {tokens && (
         <details className="fold">
           <summary>Times and policies</summary>
-          {details.map((tokens, n) => (
-            <Markdown key={n} tokens={tokens} opts={{ notePath: file.path, links, openSource, ancestors: [] }} />
-          ))}
+          <Markdown tokens={tokens} opts={o} />
         </details>
       )}
     </div>

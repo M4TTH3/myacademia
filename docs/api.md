@@ -599,23 +599,21 @@ case). The server reads every one into the index, and reads it again
 whenever it changes, through the app or on disk. The format is the one the
 `schedule-and-calendar` skill teaches:
 
-- `# Title`, then a `## CODE - Name` heading per course (also split on
-  `–`, `—` or `: `).
-- Bullets under a course hold its links and details. A bullet that is
-  only links (after an optional `Label:`) gives the course's links. Any
-  other bullet is a detail, split into a label and text at the first `:`.
+- The first `# Title` names the schedule.
+- Each course is a `:::{schedule:course code=CS451} Name` block (see
+  [syntax.md](syntax.md)). A block the syntax check refuses, or one not
+  closed, is not read.
+- Its ` ```{schedule:info} ` block gives the course's links
+  (`link: text | target`) and grade weights (`weight: row | share`).
 - Task lines are the deadlines:
-  ``- [ ] A3 Inverted Index {due}`2026-10-26` {time}`19:00` ``. `{due}` is
-  the due date, `{time}` a time on a 24-hour clock, `{start}` the start
-  date and `{done}` the day it was done (see [syntax.md](syntax.md)). The
-  rest of the line is the title. `[x]` and `[X]` are done, `[-]` is
-  cancelled and counts as done. Lines in front matter and code blocks are
-  not read.
-- A table with a `Weight` column gives the course's grade weights. Each
-  item gets the weight of the row whose name starts its title (`Midterm`,
-  `Final exam`), or else of a group row whose first word matches the
-  item's (`Assignments` for `A3 …` and `Assignment 3`, `Quizzes` for
-  `Quiz 2`).
+  ``- [ ] A3 Inverted Index {due}`2026-10-26` {time}`19:00` {weight}`Assignments` ``.
+  `{due}` is the due date, `{time}` a time on a 24-hour clock, `{start}`
+  the start date, `{weight}` the weight row it counts toward and `{done}`
+  the day it was done. The rest of the line is the title. `[x]` and `[X]`
+  are done, `[-]` is cancelled and counts as done. A deadline outside a
+  course is read with no course.
+- The rest of the block's markdown is the course's `notes`, which the
+  dashboard shows as written.
 
 An item's `id` (16 hex characters) comes from its path, course and title.
 It stays the same when the item's dates,
@@ -641,8 +639,8 @@ leave out items without one. `course` ignores case.
                 "courses": [{"code": "CS451", "name": "Data-Intensive Distributed Computing", "line": 8,
                              "links": [{"text": "Piazza", "target": "https://…"},
                                        {"text": "Lectures", "target": "CS451/Lectures", "vault": true}],
-                             "details": [{"label": "Office hours", "text": "Wed 14:00–15:00"}],
-                             "weights": [{"item": "Midterm", "weight": "20%"}]}]}],
+                             "weights": [{"item": "Midterm", "weight": "20%"}],
+                             "notes": "- Office hours: Wed 14:00–15:00"}]}],
  "items": [Item, …]}
 ```
 
@@ -652,33 +650,37 @@ The schedule's `hash` is the `baseHash` for the two routes below.
 
 ```json
 {"course": "CS451", "title": "A6 Streaming", "due": "2026-12-01", "time": "4:00 pm", "start": "",
- "baseHash": "9f86d0…", "path": "Fall 2026/Schedule.md"}
+ "weight": "Assignments", "baseHash": "9f86d0…", "path": "Fall 2026/Schedule.md"}
 ```
 
-Adds ``- [ ] A6 Streaming {due}`2026-12-01` {time}`16:00` `` under the course: before
+Adds ``- [ ] A6 Streaming {due}`2026-12-01` {time}`16:00` {weight}`Assignments` `` to the course: before
 its first deadline due later, or after its last one, in the same list
-style. A course with no deadlines gets a new list above its weight table.
+style. A course with no deadlines gets a new list at the end of its block.
+`weight`, if given, must name one of the course's weight rows.
 `path` may be left out when one schedule has the course. Only that line
-and its line break are added: the rest of the file stays byte for byte.
+and its line break are added, with a blank line before it in a course with
+no deadlines: the rest of the file stays byte for byte.
 Response 201: `{"item": Item, "file": Written}`.
 
 #### `POST /api/schedule/items/{id}`
 
 ```json
-{"baseHash": "9f86d0…", "done": true, "doneDate": "2026-11-10", "due": "2026-11-12", "time": "", "title": "…", "start": "…"}
+{"baseHash": "9f86d0…", "done": true, "doneDate": "2026-11-10", "due": "2026-11-12", "time": "", "title": "…", "start": "…", "weight": "Midterm"}
 ```
 
-Every field but `baseHash` is optional. A date or time of `""` removes it.
+Every field but `baseHash` is optional. A date, time or weight of `""`
+removes it, and a weight must name one of the item's course's rows.
 `done: true` ticks the box and adds `` {done}`date` `` with `doneDate`
 (default: today on the server, in its `TZ`). `done: false` clears both.
 Only that line changes, with its fields in place and any it gains in the
-order start, due, time, done. Response 200: `{"item": Item, "file": Written}`.
+order start, due, time, weight, done. Response 200: `{"item": Item, "file": Written}`.
 
 Both writes go through the normal write path: the `baseHash` must be the
 schedule's current hash (409 `conflict` with `currentHash` otherwise),
 leases apply (423 `busy`), and the change shows in the history and the live
 event stream. Errors: 400 `bad_request` (a title of 1 to 300 characters
-without control characters or Tasks markers, dates as YYYY-MM-DD, a time),
+without control characters or Tasks markers, dates as YYYY-MM-DD, a time,
+a weight row of the course),
 404 `not_found` (no such item or course), 409, 423, 507.
 
 #### Calendar sync
@@ -953,7 +955,7 @@ the lease and until when.
 | `delete` | no | move a file (`baseHash`) or a folder to `.trash/`. Nothing in the trash can be deleted here |
 | `checkpoint` | no | commit to the history now, with a message |
 | `upload_key` | no | a single-use upload key for a `folder`: JSON (`key`, `url`, `expiresAt`, `example`). `url` is `POST /api/upload/{folder}` at the address Claude connected to (from a trusted proxy, its `X-Forwarded-Host`). See Upload keys under Authentication |
-| `query_schedule` | yes | today's date, each schedule's path and hash, and the items matching `from`, `to`, `course` and `status`, up to 150. `courses` adds each course's links, details and weights |
+| `query_schedule` | yes | today's date, each schedule's path and hash, and the items matching `from`, `to`, `course` and `status`, up to 150. `courses` adds each course's links, weight rows and notes |
 | `schedule_changes` | yes | `GET /api/schedule/changes` for a `target`, then what to do with it |
 | `add_schedule_item` | no | `POST /api/schedule/items`. Gives the item and the schedule's new hash |
 | `update_schedule_item` | no | `POST /api/schedule/items/{id}`. Gives the item and the schedule's new hash |

@@ -478,6 +478,18 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .course-foot .fold{flex-basis:100%}
 .course-foot .fold p{margin:.35rem 0 0;color:var(--ink-2);line-height:1.5}
 .course-foot .fold b{color:var(--ink);font-weight:550}
+.course-foot .fold>.prose,.course-foot .fold ul{margin:.35rem 0 0;color:var(--ink-2);line-height:1.5}
+
+/* a :::{schedule:course} block in a note */
+.course-block{border:1px solid var(--line);border-radius:12px;padding:.9rem 1.1rem .1rem;margin:0 0 1.5em}
+.course-block-head{display:flex;align-items:baseline;gap:.5rem;margin-bottom:.7rem}
+.course-block-head .dot{align-self:center}
+.course-title{color:var(--ink-2);font-size:.9375rem}
+.course-info{margin:0 0 1.1em;font-size:.875rem}
+.course-links{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin:0 0 .6rem}
+.course-links a{color:var(--ink-2)}
+.course-info .weights{margin:0;max-width:22rem}
+.weight-tag{font-size:.75rem;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:.05em .5rem;margin-left:.4rem;white-space:nowrap}
 
 /* prototype: list rows, as in Recent sessions */
 .list a.row{display:flex;align-items:center;gap:.75rem;padding:.7rem .9rem;text-decoration:none;color:var(--ink)}
