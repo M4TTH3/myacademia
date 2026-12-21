@@ -31,11 +31,26 @@ Look before you create: `list_folder` and `search` with kind `name` show where a
 
 ## Markdown
 
-Obsidian-flavoured markdown, as the user writes it:
+Notes are CommonMark with GitHub's tables, strikethrough and `- [ ]` task lists. Anything more is a plugin call. Obsidian syntax (`[[links]]`, `![[embeds]]`, `$math$`, `> [!note]` callouts, emoji dates, `tasks` blocks) is not read: `write_file` and `edit_file` refuse a note that adds any, and say what to write instead. Older notes may still have some, which the app shows as problems. Problems a note already had do not block an edit. When the user asks, rewrite them in the plugin syntax, keeping the text, TeX and dates exactly as they were.
 
-- `[[Note name]]` links by file name. `[[Note name#Heading|shown text]]` links to a heading with other words.
-- `![[diagram.png|600]]` embeds an image at a width. `![[05 - Graphs.pdf#page=7]]` embeds page 7 of a deck. Embed slides this way. Never extract them as images.
-- Callouts: `> [!note] Title`, collapsed with `> [!note]- Title`.
-- Tasks: `- [ ] A3 Inverted Index 📅 2026-10-26`, done as `- [x] … 📅 2026-10-26 ✅ 2026-10-25`.
-- LaTeX: inline `$...$` and display `$$...$$`. Code blocks name their language.
-- A blockquote holds the lecturer's words from a deck's notes. Your own explanation is plain text, never a blockquote.
+A call is `{name}` or `{name:command}`, optionally with `key=value` settings, in one of three forms:
+
+- Inline, before a code span: `` {link}`Note` ``. What is inside the backticks is never markdown, so nothing needs escaping. To put a backtick inside, use more backticks around it: ``` {math}`` a`b `` ```.
+- A fenced block whose info is the call: ` ```{math} `, the body as written.
+- A container for markdown, `:::{callout:note} Title`, ended by a line of at least as many colons: `:::`. Containers nest.
+
+The calls:
+
+- `` {link}`Note name` `` links by file name. `` {link}`Note name#Heading` `` links to a heading, `` {link}`#Heading` `` to one in the same note, and `` {link}`shown text <Note name#Heading>` `` shows other words.
+- `` {embed}`05 - Graphs.pdf#page=7` `` shows page 7 of a deck. Embed slides this way, never extract them as images. `` {embed width=600}`diagram.png` `` sets a width in pixels (`height=` too). `` {embed}`alt text <diagram.png>` `` gives an image alt text.
+- `` {math}`x^2` `` is inline LaTeX, `` {math:display}`x^2` `` a display inside a line. A standalone equation is a block:
+  ````markdown
+  ```{math}
+  PR(v) = \frac{1 - d}{N}
+  ```
+  ````
+- `:::{callout:note} Title` … `:::` is a callout. Any lower-case word names its kind (`note`, `tip`, `warning`, `insight`). `fold=closed` makes it start collapsed, `fold=open` collapsible but open.
+- On a task line, `` {due}`2026-10-26` `` is a due date, `` {time}`16:00` `` a 24-hour time, `` {start}`2026-10-12` `` a start date and `` {done}`2026-10-25` `` the day it was done.
+- A ` ```{schedule:list} ` block lists deadlines from the schedules, ticked like on the dashboard. Its lines are `term: Fall 2026`, `course: CS451`, `status: open` (or `done`, `all`), `from:` and `to:` dates, and `limit: 10`. All are optional.
+
+Code blocks name their language. A blockquote holds the lecturer's words from a deck's notes. Your own explanation is plain text, never a blockquote.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LinkIndex, nameKey, parseLinkInner, resolve } from "./links.ts";
+import { LinkIndex, nameKey, resolve } from "./links.ts";
 
 // The same cases as TestResolve in internal/index/index_test.go: the browser
 // and the server must resolve links alike.
@@ -40,12 +40,6 @@ test("the sample vault's links", () => {
   assert.equal(idx.resolve("Nowhere", note), "");
   assert.equal(idx.resolve("./../Q&A", note), "Fall 2026/CS451/Q&A.md");
   assert.equal(idx.resolve("../../../../x", note), "");
-});
-
-test("parseLinkInner", () => {
-  assert.deepEqual(parseLinkInner("05 - Graphs#PageRank|rank"), { target: "05 - Graphs", fragment: "PageRank", alias: "rank" });
-  assert.deepEqual(parseLinkInner("deck.pdf#page=7"), { target: "deck.pdf", fragment: "page=7", alias: "" });
-  assert.deepEqual(parseLinkInner("Cheat sheet.html\\|cheat"), { target: "Cheat sheet.html", fragment: "", alias: "cheat" });
 });
 
 test("ties break on byte length, as in Go", () => {

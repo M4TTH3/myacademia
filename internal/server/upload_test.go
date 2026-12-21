@@ -98,6 +98,17 @@ func TestUploadKey(t *testing.T) {
 	bases, _ := json.Marshal(map[string]string{"Images/a.png": vault.HashBytes([]byte("PNG"))})
 	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(bases)}, map[string]string{"Images/a.png": "PNG 2"}), http.StatusBadRequest)
 
+	// A note is checked as Claude's writes over MCP are, and nothing is
+	// written. The user's own uploads are not checked.
+	w = ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", nil, map[string]string{"ok.png": "x", "Notes/Graphs.md": "See [[Lectures]]."})
+	expect(t, w, http.StatusBadRequest)
+	if p := decode[problem](t, w); p.Code != "bad_syntax" || !strings.Contains(p.Error, "Notes/Graphs.md: nothing was written") || !strings.Contains(p.Error, "{link}`Lectures`") {
+		t.Fatalf("refused: %s", w.Body)
+	}
+	expect(t, ts.do(req{method: "GET", path: api("files", "Fall 2026/CS451/ok.png"), session: s}), http.StatusNotFound)
+	expect(t, ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", nil, map[string]string{"Notes/Graphs.md": "See {link}`Lectures`."}), http.StatusOK)
+	expect(t, ts.upload(s, "Fall 2026/CS451", nil, map[string]string{"Notes/Old.md": "See [[Lectures]]."}), http.StatusOK)
+
 	// Not in Skills, where files become Claude's instructions, nor in hidden
 	// folders, even with the root as scope.
 	for _, name := range []string{"Skills/evil/SKILL.md", ".obsidian/app.json", "Fall 2026/.trash/x.png", "Fall 2026/.hidden.md"} {

@@ -1,0 +1,131 @@
+package syntax
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// The generated corpus. Notes are made from pieces that sit near the edges
+// of the syntax, so the Go and web parsers are compared on far more than
+// the hand-written cases. -update writes it again from the seed below.
+// The web tests read the same file.
+
+const (
+	fuzzSeed  = 489
+	fuzzNotes = 400
+	fuzzFile  = "testdata/fuzz.json"
+)
+
+var (
+	fuzzInline = []string{"word", "{math}`x^2`", "{math}``a`b``", "{nope}`x`", "{link}`Graphs`", "{link}`a <b#c>`",
+		"{embed width=4}`p.png`", "{due}`2026-10-26`", "{due}`2026-02-30`", "{time}`19:00`", "{math", "}`", "`", "``",
+		"{x}`a", "b`", "[[Graphs]]", "[[a|b]]", "![[p.png|400]]", "![[#x]]", "$x$", "$5", "$$y$$", "$", "\\$", "\\{",
+		"📅 2026-10-26", "⏰ 7:00 pm", "✅ 2026-01-01", "*em*", "**b**", "~~s~~", "[l](u)", "![a](b.png)",
+		"![alt {math}`z`](i.png)", "<http://x.com/$a$>", "http://x.com/[[q]]", "a|b", "\\|", "www.x.com/$a$",
+		"_http://x.com/[[q]]_", "<br>", "&amp;", "{math:display}`q`", "{callout:note}`x`", " ", "\t",
+		"{link}`W#W`", "{embed}`Wx.pdf#page=2W`", "{embedWwidth=4}`p.png`", "{xW}`a`", "[[WGraphsW]]", "$xW$", "📅W2026-10-26"}
+	fuzzStarts = []string{"", "", "", "- ", "* ", "1. ", "> ", "> > ", "- [ ] ", "- [x] ", "  ", "    ", "# ", "| ", "\t", "- > ", "W"}
+	fuzzBlocks = []string{":::{callout:note}", ":::{callout:tip fold=closed} Title $t$", "::::{callout:info}", ":::{nope} arg",
+		":::", "::::", "::: ", ":::W{callout:note}", ":::{callout:noteW}WTitle", "```", "```{math}", "```{math}W", "```W{math}",
+		"```{schedule:list}", "```tasks", "~~~", "````", "$$", "$$ a", "b $$", "$$x$$", "> [!note] T", "> [!tip]- ",
+		"> [!tipW] T", "---", "---W", "***", "| a | b |", "| - | - |", "|W-W|W-W|", "| {math}`a|b` | c |", "", "",
+		"term: Fall 2026", "termW:WFall 2026", "status: maybe", "limit: 3", "from: 2026-01-01", "<div>", "[ref]: http://x",
+		"- [ ] t {due}`2026-01-01` {time}`9:00`"}
+	// Whitespace the two languages could treat apart: W in a piece becomes one.
+	fuzzSpaces = []string{"\u00a0", "\u0085", "\ufeff", "\u2028", "\u3000", "\u2003", "\v", "\f", "\u200b", " ", "\t"}
+)
+
+func fuzzNote(r *rand.Rand) string {
+	pick := func(a []string) string { return a[r.IntN(len(a))] }
+	space := func(s string) string {
+		var b strings.Builder
+		for _, c := range s {
+			if c == 'W' {
+				b.WriteString(pick(fuzzSpaces))
+			} else {
+				b.WriteRune(c)
+			}
+		}
+		return b.String()
+	}
+	var lines []string
+	for range 1 + r.IntN(8) {
+		if r.Float64() < 0.45 {
+			lines = append(lines, pick(fuzzStarts)+pick(fuzzBlocks))
+			continue
+		}
+		words := make([]string, 1+r.IntN(4))
+		for i := range words {
+			words[i] = pick(fuzzInline)
+		}
+		lines = append(lines, pick(fuzzStarts)+strings.Join(words, " "))
+	}
+	src := strings.Join(lines, "\n") + pick([]string{"\n", "", "\n\n", "W\n"})
+	if r.Float64() < 0.1 {
+		src = "---W\ntitle: x\n---\n" + src
+	}
+	return space(src)
+}
+
+func TestFuzzCorpus(t *testing.T) {
+	if *update {
+		r := rand.New(rand.NewPCG(fuzzSeed, 0))
+		var b bytes.Buffer
+		b.WriteString("[\n")
+		for i := range fuzzNotes {
+			src := fuzzNote(r)
+			d := Parse(src)
+			c := testCase{Name: fmt.Sprintf("fuzz %d", i), Src: src, Nodes: d.Nodes, Problems: d.Problems}
+			if c.Nodes == nil {
+				c.Nodes = []Node{}
+			}
+			if c.Problems == nil {
+				c.Problems = []Problem{}
+			}
+			var line bytes.Buffer
+			enc := json.NewEncoder(&line)
+			enc.SetEscapeHTML(false)
+			if err := enc.Encode(c); err != nil {
+				t.Fatal(err)
+			}
+			if i > 0 {
+				b.WriteString(",\n")
+			}
+			b.Write(bytes.TrimSuffix(line.Bytes(), []byte("\n")))
+		}
+		b.WriteString("\n]\n")
+		if err := os.WriteFile(fuzzFile, b.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	data, err := os.ReadFile(fuzzFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []testCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != fuzzNotes {
+		t.Fatalf("%d notes, want %d: run with -update", len(cases), fuzzNotes)
+	}
+	for _, c := range cases {
+		d := Parse(c.Src)
+		if d.Nodes == nil {
+			d.Nodes = []Node{}
+		}
+		if d.Problems == nil {
+			d.Problems = []Problem{}
+		}
+		if !reflect.DeepEqual(d.Nodes, c.Nodes) || !reflect.DeepEqual(d.Problems, c.Problems) {
+			t.Errorf("%s: %q\n got %+v %+v\nwant %+v %+v", c.Name, c.Src, d.Nodes, d.Problems, c.Nodes, c.Problems)
+		}
+	}
+}

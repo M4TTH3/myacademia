@@ -248,7 +248,7 @@ function CourseFoot({ file, course }: { file: ScheduleFile; course: Course }) {
   return (
     <div className="course-foot">
       {course.links.map((l, n) => {
-        if (l.wiki) {
+        if (l.vault) {
           const to = links.resolve(l.target, file.path);
           return to ? <a key={n} href={fileUrl(to)}>{l.text}</a> : <span key={n} className="faint">{l.text}</span>;
         }

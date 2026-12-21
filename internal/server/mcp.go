@@ -225,7 +225,7 @@ Schedule: each term has a Schedule.md of deadlines under a heading per course. q
 
 Sessions: when the conversation turns into a run of questions to learn something, or the user asks for a session, load the session-recap skill, then open_session, or resume_session by name. While a session is open for your key, the files you read and change are recorded in it. Keep its recap note as you go, and call close_session when the user is done.
 
-Notes are Obsidian-flavoured markdown: [[wikilinks]] by file name, ![[deck.pdf#page=7]] embeds a slide, callouts, task lines with dates, inline $...$ and display $$...$$ LaTeX.`
+Notes are CommonMark with GitHub tables and task lists. Everything else is a plugin call, never Obsidian syntax: {link}` + "`Note#Heading`" + ` or {link}` + "`shown text <Note>`" + ` links by file name, {embed}` + "`deck.pdf#page=7`" + ` shows a slide, {math}` + "`x^2`" + ` is inline LaTeX, a ` + "```{math}" + ` block is display math, :::{callout:tip} Title ... ::: is a callout, and {due}` + "`2026-10-26`" + `, {done}, {start} and {time}` + "`16:00`" + ` date tasks. write_file and edit_file refuse a note with new syntax problems and say what to write instead. The using-the-vault skill has the full syntax.`
 
 const mcpReadOnlyNote = `
 

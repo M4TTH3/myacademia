@@ -81,12 +81,12 @@ func changesOf(feed Feed) map[string]string {
 	return out
 }
 
-const feedSchedule = "## CS1 - A\n- [ ] Quiz 📅 2026-01-02\n- [ ] Midterm 📅 2026-02-01\n- [ ] Final 📅 2026-04-01\n"
+const feedSchedule = "## CS1 - A\n- [ ] Quiz {due}`2026-01-02`\n- [ ] Midterm {due}`2026-02-01`\n- [ ] Final {due}`2026-04-01`\n"
 
 func TestQuery(t *testing.T) {
 	f := newFixture(t)
 	f.write(samplePath, sample(t))
-	f.write("Notes/Schedule notes.md", "- [ ] not a schedule 📅 2026-10-01\n")
+	f.write("Notes/Schedule notes.md", "- [ ] not a schedule {due}`2026-10-01`\n")
 	ctx := context.Background()
 
 	all, err := f.s.Query(ctx, Filter{})
@@ -147,8 +147,8 @@ func TestChangeFeed(t *testing.T) {
 	}
 
 	// Move a date, tick one off, remove one, add two and take one away again.
-	f.write("T/Schedule.md", "# T\n## CS1 - A\n- [x] Quiz 📅 2026-01-02 ✅ 2026-01-01\n- [ ] Midterm 📅 2026-02-03\n- [ ] Lab 📅 2026-03-01\n- [ ] Typo 📅 2026-03-02\n")
-	f.write("T/Schedule.md", "# T\n## CS1 - A\n- [x] Quiz 📅 2026-01-02 ✅ 2026-01-01\n- [ ] Midterm 📅 2026-02-03\n- [ ] Lab 📅 2026-03-01\n")
+	f.write("T/Schedule.md", "# T\n## CS1 - A\n- [x] Quiz {due}`2026-01-02` {done}`2026-01-01`\n- [ ] Midterm {due}`2026-02-03`\n- [ ] Lab {due}`2026-03-01`\n- [ ] Typo {due}`2026-03-02`\n")
+	f.write("T/Schedule.md", "# T\n## CS1 - A\n- [x] Quiz {due}`2026-01-02` {done}`2026-01-01`\n- [ ] Midterm {due}`2026-02-03`\n- [ ] Lab {due}`2026-03-01`\n")
 	feed := f.feed("google-calendar")
 	want := map[string]string{"Quiz": "changed", "Midterm": "changed", "Lab": "added", "Final": "removed"}
 	if got := changesOf(feed); len(got) != len(want) || got["Quiz"] != "changed" || got["Midterm"] != "changed" || got["Lab"] != "added" || got["Final"] != "removed" {
@@ -171,7 +171,7 @@ func TestChangeFeed(t *testing.T) {
 	}
 
 	// A change made after the feed was read stays pending after the ack.
-	f.write("T/Schedule.md", "# T\n## CS1 - A\n- [x] Quiz 📅 2026-01-02 ✅ 2026-01-01\n- [ ] Midterm 📅 2026-02-04\n- [ ] Lab 📅 2026-03-01\n")
+	f.write("T/Schedule.md", "# T\n## CS1 - A\n- [x] Quiz {due}`2026-01-02` {done}`2026-01-01`\n- [ ] Midterm {due}`2026-02-04`\n- [ ] Lab {due}`2026-03-01`\n")
 	var final, lab string
 	for _, e := range feed.Changes {
 		switch e.Item.Title {

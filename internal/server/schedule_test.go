@@ -83,7 +83,7 @@ func TestScheduleAPI(t *testing.T) {
 		t.Fatalf("done: %+v", done)
 	}
 	got := *decode[fileResp](t, ts.do(req{method: "GET", path: api("files", schedPath), session: s})).Text
-	want := strings.Replace(text, "- [ ] Midterm 📅 2026-11-10 ⏰ 19:00", "- [x] Midterm 📅 2026-11-10 ⏰ 19:00 ✅ 2026-11-10", 1)
+	want := strings.Replace(text, "- [ ] Midterm {due}`2026-11-10` {time}`19:00`", "- [x] Midterm {due}`2026-11-10` {time}`19:00` {done}`2026-11-10`", 1)
 	if got != want {
 		t.Fatalf("file after tick:\n%s", got)
 	}
@@ -125,7 +125,7 @@ func TestScheduleAPI(t *testing.T) {
 func TestScheduleSyncAPI(t *testing.T) {
 	ts := newTestServer(t)
 	s := ts.signIn()
-	hash := ts.put(s, "", schedPath, "## CS1 - A\n- [ ] Quiz 📅 2026-01-02\n- [ ] Final 📅 2026-04-01\n", "", http.StatusCreated).Hash
+	hash := ts.put(s, "", schedPath, "## CS1 - A\n- [ ] Quiz {due}`2026-01-02`\n- [ ] Final {due}`2026-04-01`\n", "", http.StatusCreated).Hash
 
 	feed := decode[schedule.Feed](t, ts.do(req{method: "GET", path: "/api/schedule/changes?target=google-calendar", session: s}))
 	if !feed.FirstSync || len(feed.Changes) != 2 {
@@ -137,7 +137,7 @@ func TestScheduleSyncAPI(t *testing.T) {
 	if tg := decode[schedule.Target](t, w); tg.Name != "google-calendar" || tg.Pending != 0 {
 		t.Fatalf("ack: %+v", tg)
 	}
-	ts.put(s, "", schedPath, "## CS1 - A\n- [ ] Quiz 📅 2026-01-03\n- [ ] Final 📅 2026-04-01\n", hash, http.StatusOK)
+	ts.put(s, "", schedPath, "## CS1 - A\n- [ ] Quiz {due}`2026-01-03`\n- [ ] Final {due}`2026-04-01`\n", hash, http.StatusOK)
 	feed = decode[schedule.Feed](t, ts.do(req{method: "GET", path: "/api/schedule/changes?target=google-calendar", session: s}))
 	if len(feed.Changes) != 1 || feed.Changes[0].Change != "changed" || feed.Changes[0].EventID != "ev1" {
 		t.Fatalf("after edit: %+v", feed)

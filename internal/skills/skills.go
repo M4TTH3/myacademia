@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -24,6 +25,7 @@ import (
 	mcpskills "github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	"go.yaml.in/yaml/v3"
 
+	"myacademia/internal/lease"
 	"myacademia/internal/vault"
 )
 
@@ -376,6 +378,20 @@ func Default(name string) ([]byte, bool) {
 	return b, err == nil
 }
 
+// DefaultFile returns the default of a starter or built-in skill file at
+// vault path p, such as Skills/how-i-learn/SKILL.md.
+func DefaultFile(p string) ([]byte, bool) {
+	rel, ok := strings.CutPrefix(p, Dir+"/")
+	if !ok {
+		return nil, false
+	}
+	if b, err := starter.ReadFile("starter/" + rel); err == nil {
+		return b, true
+	}
+	b, err := builtin.ReadFile("builtin/" + rel)
+	return b, err == nil
+}
+
 // Protected lists the vault paths of the built-in skills' SKILL.md files.
 func Protected() []string {
 	var out []string
@@ -431,4 +447,58 @@ func Reset(ctx context.Context, v *vault.Vault, actor, name string) (vault.Writt
 		return vault.Written{}, err
 	}
 	return v.Write(ctx, actor, p, bytes.NewReader(def), base)
+}
+
+// UpdateDefaults writes the new default over each starter or built-in skill
+// file still at an earlier one, and returns the paths it wrote. A file open
+// in the editor or changed meanwhile is left for the next start.
+func UpdateDefaults(ctx context.Context, v *vault.Vault, actor string) ([]string, error) {
+	var wrote []string
+	for _, rel := range slices.Compact(slices.Sorted(maps.Values(oldDefaults))) {
+		p := Dir + "/" + rel
+		f, err := v.Read(p)
+		if errors.Is(err, vault.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return wrote, err
+		}
+		f.Close()
+		def, ok := DefaultFile(p)
+		if !ok || oldDefaults[f.Hash] != rel || vault.HashBytes(def) == f.Hash {
+			continue
+		}
+		_, err = v.Write(ctx, actor, p, bytes.NewReader(def), f.Hash)
+		var conflict *vault.ConflictError
+		var busy *lease.BusyError
+		if errors.As(err, &conflict) || errors.As(err, &busy) {
+			continue
+		}
+		if err != nil {
+			return wrote, err
+		}
+		wrote = append(wrote, p)
+	}
+	return wrote, nil
+}
+
+// oldDefaults maps the hash of every earlier default of a starter or
+// built-in skill file to that file, under Skills. A file at one of them was
+// never changed by the user.
+var oldDefaults = map[string]string{
+	"4bc2a48097b33cd65b1e1e5d4ac2cd51dc086728c0416ac77bec0550df592e98": "session-recap/SKILL.md",
+	"88d273047412e84afcea5c2c073630ef827bfa680253ea54af2e19ce427d4e56": "how-i-learn/SKILL.md",
+	"b116dad5dc8a8f18296e2dc92906951756e57dd52d60636d08cb9d7bda302862": "how-i-learn/SKILL.md",
+	"6cb6a35fbccea2fbd9dde3d57fd02778f0acd7c72a0bc268288408f9af3a28b8": "schedule-and-calendar/SKILL.md",
+	"ea5a08d943e65e2ce74e7aa5ce9718a3949271e60c9904e723c2817e0c4e81bb": "schedule-and-calendar/SKILL.md",
+	"a70cbf7bb7f855dc474b7bcf6c203fff95fc13c984b8b5e07c544fbf1a113341": "slide-notes/SKILL.md",
+	"bdedc779a02fa4f6e2fe0ac6be122f064de1d637cbd2892ce34b4f393ccc8fa7": "slide-notes/SKILL.md",
+	"105939bef948d062878e009635716548dfdb32791cede46c3c4abb44bbbd032b": "using-the-vault/SKILL.md",
+	"1a1476ba9ab87e644846ba915ac7d03530729c2095909ab1a7a8c28cac969307": "using-the-vault/SKILL.md",
+	"b1f43a3e6b096ca7fb742975ceba2cbbb04b09841329a25fd21eb5d5df58f3ed": "using-the-vault/SKILL.md",
+	"b1f65ee24b6d4d3e5e2058726f17949cedbc961fdb1df810b03e88f7d12c82bb": "using-the-vault/SKILL.md",
+	"4f1dc079b732441b4cc9c6d647078aa72c5cf84cf631a521eab307cbb2eea561": "vault-over-http/SKILL.md",
+	"994387eea56596b0b2472ee3ef5bac7552918eccc474e6f3cb2f264b9576810e": "vault-over-http/SKILL.md",
+	"9e3adf9a0f7a7f91d66544c190318cc1b634025c37b71256e12b653e317acf2f": "vault-over-http/SKILL.md",
+	"b255502233b340a8611a13897a8aeb65e5ffa8f49d633cd3b912ccf19d504b08": "vault-over-http/SKILL.md",
 }

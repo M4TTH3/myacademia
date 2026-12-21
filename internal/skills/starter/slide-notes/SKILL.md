@@ -20,7 +20,7 @@ Most decks carry **notes under each slide**: the lecturer's written commentary, 
 Embed each slide straight from the PDF. Never extract slide images:
 
 ```markdown
-![[05 - Graphs.pdf#page=7]]
+{embed}`05 - Graphs.pdf#page=7`
 ```
 
 **The printed slide number drifts from the PDF page number.** A hidden slide is left out of the export but still counted in the corner numbering, so the deck runs printed = PDF, then PDF + 1, and so on. Always use the PDF page number, the one `read_slide` takes, and compare the printed number in its image now and then before trusting a whole run.
@@ -32,13 +32,13 @@ A topic header, then for each slide: the embed, the deck's note as a blockquote,
 ```markdown
 # Why one machine isn't enough
 
-![[02 - MapReduce.pdf#page=3]]
+{embed}`02 - MapReduce.pdf#page=3`
 
 > Reading 1 TB off a single drive at 100 MB/s takes about 3 hours.
 
 The slide's point is that the bottleneck is the disk, not the processor...
 
-![[02 - MapReduce.pdf#page=4]]
+{embed}`02 - MapReduce.pdf#page=4`
 
 Spreading the same terabyte over 100 drives cuts that to under two minutes...
 ```
@@ -69,16 +69,16 @@ Sparingly, never as decoration:
 
 - `> ` blockquote: the deck's notes, as above. The one required convention.
 - Tables: comparisons the slides draw in prose.
-- `![[05 - Graphs.pdf#page=7|600]]`: a narrower slide where it renders too large.
-- `> [!note]- Title`: a collapsed callout for a definition or derivation that would interrupt the flow. Rarely.
-- LaTeX: inline `$...$` for a variable or short expression in running text, `$$...$$` for a standalone equation.
+- `` {embed width=600}`05 - Graphs.pdf#page=7` ``: a narrower slide where it renders too large.
+- `:::{callout:note fold=closed} Title` … `:::`: a collapsed callout for a definition or derivation that would interrupt the flow. Rarely.
+- LaTeX: `` {math}`x` `` for a variable or short expression in running text, a ` ```{math} ` block for a standalone equation.
 
 ## Where it goes
 
 - One note per deck, in the course's `Rewritten notes/`, named for the deck: `05 - Graphs.md`.
 - Where a slide matches something the reader implemented, point at their own code instead of inventing an example.
 - Where a run of slides is not testable according to the course's prep hub, say so once at the topic header in a short italic line and keep the text minimal.
-- To cite a slide elsewhere, link it as `[[05 - Graphs.pdf#page=7|slide 7]]`. Not under its own embed.
+- To cite a slide elsewhere, link it as `` {link}`slide 7 <05 - Graphs.pdf#page=7>` ``. Not under its own embed.
 
 ## A long deck
 

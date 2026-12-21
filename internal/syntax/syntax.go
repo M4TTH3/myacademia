@@ -1,0 +1,423 @@
+// Package syntax reads the note syntax: CommonMark with GitHub's tables,
+// strikethrough and task lists, and plugin calls for everything else.
+//
+//	{name}`body`                    inline, the body taken literally
+//	{name:command key=value}`body`  the same with a command and attributes
+//	```{name ...} argument          a block with a literal body
+//	:::{name ...} argument          a block around markdown, closed by :::
+//
+// Parse reads a note with goldmark, a CommonMark parser, and parsers added
+// for the calls and for the Obsidian syntax notes no longer use. It checks
+// each call against its plugin and reports what is wrong, and says what to
+// write instead of Obsidian syntax. The web app reads notes with markdown-it
+// and the same rules, and testdata/cases.json holds cases both pass.
+package syntax
+
+import (
+	"bytes"
+	"cmp"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
+)
+
+// Form is how a plugin is called.
+type Form string
+
+const (
+	Inline    Form = "inline"    // {name}`body`
+	Fence     Form = "fence"     // ```{name}, a literal body
+	Container Form = "container" // :::{name}, a markdown body
+)
+
+// maxDepth is how deep containers nest.
+const maxDepth = 20
+
+// Attr is one key=value in a call's braces.
+type Attr struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// Node is one plugin call.
+type Node struct {
+	Form    Form   `json:"form"`
+	Name    string `json:"name"`
+	Command string `json:"command,omitempty"`
+	Attrs   []Attr `json:"attrs,omitempty"`
+	Arg     string `json:"arg,omitempty"`  // a block's text after the braces
+	Body    string `json:"body,omitempty"` // inline and fence bodies
+	Line    int    `json:"line"`           // from 1
+	Err     string `json:"err,omitempty"`  // why the call is refused
+}
+
+// Attr returns the value of key, "" if it is not set.
+func (n Node) Attr(key string) string {
+	for _, a := range n.Attrs {
+		if a.Key == key {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// Problem is something wrong in a note.
+type Problem struct {
+	Line int    `json:"line"`    // from 1
+	Text string `json:"text"`    // the source it is about
+	Msg  string `json:"message"` // what is wrong and what to write
+}
+
+// Doc is what Parse found in a note.
+type Doc struct {
+	Nodes    []Node
+	Problems []Problem
+}
+
+var (
+	never = regexp.MustCompile(`^[^\x00-\x{10FFFF}]`)
+	// urlRE is goldmark's, with a host that needs no dot, as in the web app.
+	urlRE = regexp.MustCompile(`^(?:http|https|ftp)://[-a-zA-Z0-9@:%._\+~#=]{1,256}(?:\.[a-z]+)?(?::\d+)?(?:[/#?][-a-zA-Z0-9@:%_\+.~#$!?&/=\(\);,'">\^{}\[\]` + "`" + `]*)?`)
+)
+
+// md is goldmark with the note syntax. Raw HTML is text, as in the web app,
+// and bare links are found by their scheme only.
+var md = parser.NewParser(
+	parser.WithBlockParsers(
+		util.Prioritized(indentSpy{}, 0),
+		util.Prioritized(frontMatterParser{}, 10),
+		util.Prioritized(parser.NewSetextHeadingParser(), 100),
+		util.Prioritized(parser.NewThematicBreakParser(), 200),
+		util.Prioritized(listParser{parser.NewListParser()}, 300),
+		util.Prioritized(listParser{parser.NewListItemParser()}, 400),
+		util.Prioritized(parser.NewCodeBlockParser(), 500),
+		util.Prioritized(parser.NewATXHeadingParser(), 600),
+		util.Prioritized(containerParser{}, 650),
+		util.Prioritized(strayParser{}, 660),
+		util.Prioritized(mathBlockParser{}, 670),
+		util.Prioritized(fenceParser{parser.NewFencedCodeBlockParser()}, 700),
+		util.Prioritized(quoteParser{parser.NewBlockquoteParser()}, 800),
+		util.Prioritized(parser.NewParagraphParser(), 1000),
+	),
+	parser.WithInlineParsers(
+		util.Prioritized(mathParser{}, 50),
+		util.Prioritized(callParser{}, 90),
+		util.Prioritized(parser.NewCodeSpanParser(), 100),
+		util.Prioritized(wikiParser{}, 150),
+		util.Prioritized(parser.NewLinkParser(), 200),
+		util.Prioritized(parser.NewAutoLinkParser(), 300),
+		util.Prioritized(parser.NewEmphasisParser(), 500),
+		util.Prioritized(extension.NewStrikethroughParser(), 500),
+		util.Prioritized(extension.NewLinkifyParser(
+			extension.WithLinkifyURLRegexp(urlRE),
+			extension.WithLinkifyWWWRegexp(never),
+			extension.WithLinkifyEmailRegexp(never),
+		), 999),
+	),
+	// Reference links are not read: links are [text](url).
+	parser.WithParagraphTransformers(util.Prioritized(tableTransformer{extension.NewTableParagraphTransformer()}, 200)),
+	parser.WithASTTransformers(util.Prioritized(extension.NewTableASTTransformer(), 0)),
+)
+
+// tree is a parsed note.
+type tree struct {
+	src    []byte
+	root   ast.Node
+	starts []int // where each line starts
+}
+
+// read parses a note, its line endings and NULs made what markdown-it makes them.
+func read(src string) *tree {
+	s := normalize(src)
+	t := &tree{src: []byte(s), starts: []int{0}}
+	last := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' {
+			t.starts = append(t.starts, i+1)
+		}
+	}
+	for n := len(t.starts) - 1; n >= 0; n-- {
+		if strings.HasSuffix(strings.TrimRight(t.line(n), " \t"), "$$") {
+			last = t.starts[n]
+			break
+		}
+	}
+	pc := parser.NewContext()
+	pc.Set(lastDollarKey, last)
+	t.root = md.Parse(text.NewReader(t.src), parser.WithContext(pc))
+	return t
+}
+
+// space reports whether r is whitespace to JavaScript's trim and \s, as
+// the web app's parser sees it: Unicode spaces and U+FEFF, but not U+0085.
+func space(r rune) bool { return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r)) }
+
+// trim and fields cut at whitespace as JavaScript's trim and split(/\s+/) do.
+func trim(s string) string      { return strings.TrimFunc(s, space) }
+func fields(s string) []string  { return strings.FieldsFunc(s, space) }
+func trimRight(b []byte) []byte { return bytes.TrimRightFunc(b, space) }
+
+// normalize makes line endings \n and NULs U+FFFD, and drops a last line
+// of spaces with no newline, as markdown-it does.
+func normalize(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	s = strings.ReplaceAll(s, "\x00", "\uFFFD")
+	if i := strings.LastIndexByte(s, '\n'); strings.Trim(s[i+1:], " \t") == "" {
+		s = s[:i+1]
+	}
+	return s
+}
+
+// line is line n, from 0, without its newline.
+func (t *tree) line(n int) string {
+	end := len(t.src)
+	if n+1 < len(t.starts) {
+		end = t.starts[n+1] - 1
+	}
+	return string(t.src[t.starts[n]:end])
+}
+
+// lineOf is the line, from 0, of the byte at off.
+func (t *tree) lineOf(off int) int {
+	return sort.SearchInts(t.starts, off+1) - 1
+}
+
+// lineText is line n without its blockquote markers and leading spaces,
+// as block problems quote it.
+func (t *tree) lineText(n int) string {
+	_, s := unquote(t.line(n))
+	return strings.TrimLeft(s, " \t")
+}
+
+// Parse reads a note. Its problems are in line order.
+func Parse(src string) Doc {
+	w := walker{t: read(src)}
+	w.walk(w.t.root, false, false)
+	slices.SortStableFunc(w.d.Problems, func(a, b Problem) int { return cmp.Compare(a.Line, b.Line) })
+	return w.d
+}
+
+var (
+	calloutRE = regexp.MustCompile(`^\[!([^\] \t]+)\]([+-]?)[ \t]*([^\n]*)$`)
+	listItem  = regexp.MustCompile(`^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)`)
+)
+
+// walker collects a tree's calls and problems.
+type walker struct {
+	t *tree
+	d Doc
+}
+
+func (w *walker) problem(off int, text, msg string) {
+	w.d.Problems = append(w.d.Problems, Problem{Line: w.t.lineOf(off) + 1, Text: clip(text), Msg: msg})
+}
+
+// walk visits n and what is in it. task is whether n is in the text of a
+// task, where dates are looked for, and image whether it is in an image's
+// alt text, where they are not.
+func (w *walker) walk(n ast.Node, task, image bool) {
+	switch n := n.(type) {
+	case *containerNode:
+		n.call.Line = w.t.lineOf(n.Pos()) + 1
+		w.d.Nodes = append(w.d.Nodes, n.call)
+		if n.call.Err != "" {
+			w.problem(n.Pos(), n.text, n.call.Err)
+		}
+		if !n.closed {
+			w.problem(n.Pos(), n.text, "{"+callName(n.call)+"} is not closed. End it with a line of "+strings.Repeat(":", n.colons))
+		}
+	case *strayNode:
+		w.problem(n.Pos(), n.text, n.msg)
+	case *mathBlockNode:
+		w.problem(n.Pos(), n.text, msgMathBlock)
+	case *ast.FencedCodeBlock:
+		w.fence(n)
+		return
+	case *ast.CodeSpan, *ast.CodeBlock, *ast.AutoLink:
+		return
+	case *ast.Blockquote:
+		if p, ok := n.FirstChild().(*ast.Paragraph); ok && p.Lines().Len() > 0 {
+			first := p.Lines().At(0)
+			if m := calloutRE.FindStringSubmatch(trim(string(first.Value(w.t.src)))); m != nil {
+				w.problem(first.Start, w.t.lineText(w.t.lineOf(first.Start)), calloutMsg(m))
+			}
+		}
+	case *ast.ListItem:
+		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+			w.walk(c, c == n.FirstChild() && isTask(c, w.t.src), image)
+		}
+		return
+	case *callNode:
+		n.call.Line = w.t.lineOf(n.start) + 1
+		w.d.Nodes = append(w.d.Nodes, n.call)
+		if n.call.Err != "" {
+			w.problem(n.start, n.text, n.call.Err)
+		}
+	case *oldNode:
+		w.problem(n.start, n.text, n.message())
+	case *ast.Image:
+		image = true
+	}
+	w.children(n, task, image)
+}
+
+// children walks n's children. In a task, each run of text, which goldmark
+// may split, is searched for dates.
+func (w *walker) children(n ast.Node, task, image bool) {
+	var run strings.Builder
+	start, end := -1, -1
+	flush := func() {
+		if start >= 0 {
+			for _, o := range dates(run.String(), start) {
+				w.problem(o.start, o.text, o.message())
+			}
+		}
+		run.Reset()
+		start, end = -1, -1
+	}
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if t, ok := c.(*ast.Text); ok && task && !image {
+			if t.Segment.Start != end {
+				flush()
+				start = t.Segment.Start
+			}
+			run.Write(t.Segment.Value(w.t.src))
+			end = t.Segment.Stop
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				flush()
+			}
+			continue
+		}
+		flush()
+		w.walk(c, task, image)
+	}
+	flush()
+}
+
+// fence reads a fenced code block: a ```{name} call, an Obsidian Tasks
+// query, or code.
+func (w *walker) fence(n *ast.FencedCodeBlock) {
+	info := ""
+	if n.Info != nil {
+		info = trim(string(n.Info.Segment.Value(w.t.src)))
+	}
+	text := w.t.lineText(w.t.lineOf(n.Pos()))
+	switch {
+	case strings.HasPrefix(info, "{"):
+		nd := Node{Form: Fence, Line: w.t.lineOf(n.Pos()) + 1, Body: strings.TrimSuffix(string(n.Lines().Value(w.t.src)), "\n")}
+		nd.Arg = headerOf(&nd, info)
+		check(&nd)
+		if nd.Err == "" && !closedFence(n) {
+			nd.Err = "the ```{" + callName(nd) + "} block is not closed"
+		}
+		w.d.Nodes = append(w.d.Nodes, nd)
+		if nd.Err != "" {
+			w.problem(n.Pos(), text, nd.Err)
+		}
+	case firstWord(info) == "tasks":
+		w.problem(n.Pos(), text, msgTasks)
+	}
+}
+
+// isTask reports whether n, the first block in a list item, is a task:
+// it starts with one character in brackets.
+func isTask(n ast.Node, src []byte) bool {
+	if n.Kind() != ast.KindParagraph && n.Kind() != ast.KindTextBlock {
+		return false
+	}
+	s := string(n.Lines().Value(src))
+	if len(s) < 3 || s[0] != '[' {
+		return false
+	}
+	r, size := rune(s[1]), 1
+	if r >= 0x80 {
+		for _, rr := range s[1:] {
+			r = rr
+			break
+		}
+		size = len(string(r))
+	}
+	i := 1 + size
+	if r == ']' || r > 0xFFFF || i >= len(s) || s[i] != ']' {
+		return false
+	}
+	i++
+	return i == len(s) || s[i] == ' ' || s[i] == '\t'
+}
+
+// headerOf reads "{name:command key=value} argument" into nd and returns
+// the argument.
+func headerOf(nd *Node, s string) string {
+	end := strings.IndexByte(s, '}')
+	if end < 0 {
+		nd.Err = "bad plugin call " + clip(s) + ": the braces are not closed"
+		return ""
+	}
+	nd.Name, nd.Command, nd.Attrs, nd.Err = parseHeader(s[1:end])
+	return trim(s[end+1:])
+}
+
+// callName is "name" or "name:command".
+func callName(nd Node) string {
+	if nd.Command != "" {
+		return nd.Name + ":" + nd.Command
+	}
+	return nd.Name
+}
+
+// splitLines splits at \n, \r\n and a lone \r, as markdown does.
+func splitLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(normalize(s), "\n"), "\n")
+}
+
+// unquote drops a line's blockquote markers and returns how many it had.
+func unquote(l string) (int, string) {
+	depth, i := 0, 0
+	for {
+		j := i
+		for j < len(l) && (l[j] == ' ' || l[j] == '\t') {
+			j++
+		}
+		if j >= len(l) || l[j] != '>' {
+			break
+		}
+		j++
+		if j < len(l) && (l[j] == ' ' || l[j] == '\t') {
+			j++
+		}
+		i = j
+		depth++
+	}
+	return depth, l[i:]
+}
+
+func firstWord(s string) string {
+	if f := fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
+var lineBreaks = regexp.MustCompile(`\n[ \t]*`)
+
+// clip shortens source quoted in a problem, a line break and the
+// indentation after it read as one space.
+func clip(s string) string {
+	s = lineBreaks.ReplaceAllString(strings.Trim(s, " \t\n"), " ")
+	if r := []rune(s); len(r) > 80 {
+		return string(r[:79]) + "…"
+	}
+	return s
+}

@@ -16,12 +16,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
 )
 
 // parserVersion is stored with each parsed file, so a newer parser
 // reads every schedule again.
-const parserVersion = 2
+const parserVersion = 3
 
 const maxScheduleBytes = 4 << 20
 
@@ -275,7 +276,7 @@ var errFilter = &InputError{"from and to must be YYYY-MM-DD dates and status one
 
 // Query returns the schedules and the matching items, soonest first.
 func (s *Store) Query(ctx context.Context, f Filter) (Snapshot, error) {
-	if (f.From != "" && !ValidDate(f.From)) || (f.To != "" && !ValidDate(f.To)) ||
+	if (f.From != "" && !syntax.ValidDate(f.From)) || (f.To != "" && !syntax.ValidDate(f.To)) ||
 		!slices.Contains([]string{"", "all", "open", "done"}, f.Status) {
 		return Snapshot{}, errFilter
 	}

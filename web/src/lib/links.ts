@@ -1,4 +1,4 @@
-// Wikilink resolution, ported from resolve() in internal/index/links.go. The two must agree.
+// Link resolution, ported from resolve() in internal/index/links.go. The two must agree.
 // The browser resolves the links it draws from the file tree, so a note need not wait for the index.
 
 import { baseName } from "./paths.ts";
@@ -90,16 +90,4 @@ export function resolve(target: string, src: string, candidates: string[]): stri
 function compare(a: number[], b: number[]): number {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
   return 0;
-}
-
-/** Splits the inside of [[...]]: "target#fragment|alias". */
-export function parseLinkInner(inner: string): { target: string; fragment: string; alias: string } {
-  const bar = inner.indexOf("|");
-  let target = bar < 0 ? inner : inner.slice(0, bar);
-  const alias = bar < 0 ? "" : inner.slice(bar + 1).trim();
-  if (target.endsWith("\\")) target = target.slice(0, -1); // [[a\|b]] inside a table
-  const hash = target.indexOf("#");
-  const fragment = hash < 0 ? "" : target.slice(hash + 1).trim();
-  if (hash >= 0) target = target.slice(0, hash);
-  return { target: target.trim(), fragment, alias };
 }

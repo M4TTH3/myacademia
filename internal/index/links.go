@@ -3,74 +3,34 @@ package index
 import (
 	"context"
 	"path"
-	"regexp"
 	"strings"
+
+	"myacademia/internal/syntax"
 )
 
-// A wikilink as written: [[target#fragment|alias]] or ![[...]] for embeds.
+// rawLink is a link or embed call as written, from syntax.Doc.Links.
 type rawLink struct {
-	target   string // path or name as written, trimmed, without #fragment and |alias
+	target   string // path or name as written, without the #fragment
 	fragment string // heading, ^block or page=N
 	embed    bool
 }
 
-var (
-	wikiLinkRE   = regexp.MustCompile(`(!?)\[\[([^\[\]\n]+?)\]\]`)
-	inlineCodeRE = regexp.MustCompile("`[^`\n]*`")
-)
-
-// extractLinks finds the [[wikilinks]] and ![[embeds]] in a markdown note,
-// skipping fenced code blocks and inline code, as Obsidian does.
+// extractLinks finds the link and embed calls in a markdown note. A link to a
+// heading in the same note has no target and is left out. Bump
+// parserVersion when what it finds changes.
 func extractLinks(md string) []rawLink {
 	var out []rawLink
-	fence := ""
-	for line := range strings.SplitSeq(md, "\n") {
-		trimmed := strings.TrimLeft(line, " \t>")
-		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) {
-				fence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") {
-			fence = "```"
-			continue
-		}
-		if strings.HasPrefix(trimmed, "~~~") {
-			fence = "~~~"
-			continue
-		}
-		if !strings.Contains(line, "[[") {
-			continue
-		}
-		line = inlineCodeRE.ReplaceAllString(line, "")
-		for _, m := range wikiLinkRE.FindAllStringSubmatch(line, -1) {
-			if l, ok := parseLink(m[2]); ok {
-				l.embed = m[1] == "!"
-				out = append(out, l)
-			}
+	for _, l := range syntax.Parse(md).Links() {
+		if l.Path != "" {
+			out = append(out, rawLink{target: l.Path, fragment: l.Fragment, embed: l.Embed})
 		}
 	}
 	return out
 }
 
-// parseLink splits "target#fragment|alias", the inside of [[...]]. What
-// follows | (an alias, or an embed's width) does not affect resolution.
-// In tables the pipe is escaped as \|.
-func parseLink(inner string) (rawLink, bool) {
-	target, _, _ := strings.Cut(inner, "|")
-	target = strings.TrimSuffix(target, `\`)
-	target, fragment, _ := strings.Cut(target, "#")
-	target = strings.TrimSpace(target)
-	if target == "" {
-		return rawLink{}, false // [[#heading]]: a link within the same note
-	}
-	return rawLink{target: target, fragment: strings.TrimSpace(fragment)}, true
-}
-
 // nameKey is what a file name and a link target are matched on: the last
-// segment, lower-case, with a .md extension dropped. [[Lectures]],
-// [[lectures.md]] and Lectures.md all have the key "lectures".
+// segment, lower-case, with a .md extension dropped. {link}`Lectures`,
+// {link}`lectures.md` and Lectures.md all have the key "lectures".
 func nameKey(p string) string {
 	b := path.Base(p)
 	if strings.EqualFold(path.Ext(b), ".md") {
@@ -84,8 +44,8 @@ func nameKey(p string) string {
 //
 //   - A target starting with ./ or ../ is relative to the linking note.
 //   - Otherwise the target matches a file whose vault path ends with it,
-//     with or without .md, ignoring case. [[Graphs]] matches any
-//     Graphs.md, [[CS451/Lectures]] only one under a CS451 folder.
+//     with or without .md, ignoring case. {link}`Graphs` matches any
+//     Graphs.md, {link}`CS451/Lectures` only one under a CS451 folder.
 //   - Among several, an exact vault path wins, then a file in the same
 //     folder as the note, then the one with the shortest path.
 func resolve(target, src string, candidates []string) (string, bool) {
@@ -135,7 +95,7 @@ func less(a, b [3]int) bool {
 	return false
 }
 
-// Link is one [[wikilink]] or ![[embed]] in a note.
+// Link is one {link} or {embed} call in a note.
 type Link struct {
 	Target   string `json:"target"`   // as written, without #fragment and |alias
 	Fragment string `json:"fragment"` // heading, ^block or page=N, "" if none

@@ -8,6 +8,6 @@ Slides live in `Slides/`; rewritten notes in `Rewritten notes/`.
 | 02 | MapReduce                     | —                               | —                                  |
 | 03 | Counting and pairs/stripes    | —                               | —                                  |
 | 04 | Inverted indexing             | —                               | —                                  |
-| 05 | Graphs                        | [[05 - Graphs.pdf]]             | [[05 - Graphs]]                    |
+| 05 | Graphs                        | {link}`05 - Graphs.pdf`             | {link}`05 - Graphs`                    |
 
-Questions from lectures go in [[Q&A]].
+Questions from lectures go in {link}`Q&A`.

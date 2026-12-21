@@ -131,6 +131,18 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		}
 		log.Info("skills created", "folder", skills.Dir, "starter", seeded, "built_in", strings.Join(builtIn, ","), "commit", id)
 	}
+	// A skill file the user never changed gets its new default.
+	updated, err := skills.UpdateDefaults(ctx, v, "server")
+	if err != nil {
+		log.Error("update the skills", "err", err.Error())
+	}
+	if len(updated) > 0 {
+		id, err := hist.Commit(ctx, "Skills at their new defaults")
+		if err != nil {
+			return fmt.Errorf("commit the skills: %w", err)
+		}
+		log.Info("skills updated", "files", strings.Join(updated, ","), "commit", id)
+	}
 
 	// Slides are read with poppler. Without it the server runs and the
 	// slides tool says so.

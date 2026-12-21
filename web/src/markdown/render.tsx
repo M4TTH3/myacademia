@@ -11,9 +11,16 @@ import { api } from "../lib/api.ts";
 import { affects, useVaultEvents } from "../lib/events.ts";
 import type { LinkIndex } from "../lib/links.ts";
 import { baseName, decode, decodePath, displayName, fileUrl, kindOf, pageOf, rawUrl, slugify } from "../lib/paths.ts";
+import { clock } from "../lib/due.ts";
+import { tick, useSchedule } from "../lib/schedule.ts";
 import { shortDate } from "../lib/time.ts";
-import { attr, meta, type CalloutInfo, type TaskInfo, type WikiLink } from "./obsidian.ts";
+import { why } from "../lib/api.ts";
+import { toast } from "../components/Toasts.tsx";
+import { useApp } from "../app/context.tsx";
+import { external, maxShown, resolveRelative, shownIn } from "./budget.ts";
 import { parse, section } from "./parse.ts";
+import { attrOf, callName, parseList, target, type Call } from "./plugins.ts";
+import { attr, meta, type CallMeta, type OldMeta, type TaskInfo } from "./syntax.ts";
 
 export interface RenderOptions {
   notePath: string;
@@ -23,6 +30,8 @@ export interface RenderOptions {
   openSource: (ref: SourceRef) => void;
   /** Notes being embedded, outermost first, against embedding loops. */
   ancestors: string[];
+  /** The note embeds and schedule lists drawn in full, set by Markdown. */
+  shown?: Set<Token>;
 }
 
 interface Node {
@@ -55,7 +64,8 @@ const lineOf = (t: Token, o: RenderOptions) => (t.map && o.ancestors.length === 
 
 export const Markdown = memo(function Markdown({ tokens, opts }: { tokens: Token[]; opts: RenderOptions }) {
   const tree = useMemo(() => nest(tokens), [tokens]);
-  return <>{blocks(tree, opts)}</>;
+  const o = useMemo(() => ({ ...opts, shown: shownIn(tokens, opts.links, opts.notePath) }), [tokens, opts]);
+  return <>{blocks(tree, o)}</>;
 });
 
 function blocks(nodes: (Node | Token)[], o: RenderOptions, taskText = false): ReactNode[] {
@@ -69,8 +79,17 @@ function blockLeaf(t: Token, o: RenderOptions, key: number): ReactNode {
     case "fence":
     case "code_block":
       return <Code key={key} code={t.content.replace(/\n$/, "")} lang={t.info} line={lineOf(t, o)} />;
-    case "math_display":
-      return <TeX key={key} tex={t.content} display line={lineOf(t, o)} />;
+    case "call_fence":
+      return <CallFence key={key} c={meta<CallMeta>(t)} source={t.content} line={lineOf(t, o)} shown={!!o.shown?.has(t)} />;
+    case "old_block":
+    case "old_fence": {
+      const m = meta<OldMeta>(t);
+      return (
+        <Problem key={key} message={m.message} line={lineOf(t, o)}>
+          {t.content && <pre><code>{t.content.replace(/\n$/, "")}</code></pre>}
+        </Problem>
+      );
+    }
     case "hr":
       return <hr key={key} data-line={lineOf(t, o)} />;
     default:
@@ -106,22 +125,35 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
     }
     case "blockquote_open":
       return <blockquote key={key} data-line={line}>{kids()}</blockquote>;
-    case "callout_open": {
-      const c = meta<CalloutInfo>(t);
-      const [title, ...body] = n.children;
-      const titleContent = isNode(title) ? blocks(title.children, o) : null;
-      if (c.fold) {
+    case "call_open": {
+      const { call, problem } = meta<CallMeta>(t);
+      const [first, ...rest] = n.children;
+      const hasTitle = isNode(first) && first.token.type === "call_title_open";
+      const title = hasTitle ? blocks(first.children, o) : null;
+      const body = blocks(hasTitle ? rest : n.children, o);
+      const note = problem && <Problem message={problem} />;
+      const err = call.err || (call.name !== "callout" ? `{${callName(call)}} has no view here` : "");
+      if (err) {
         return (
-          <details key={key} className={"callout callout-" + c.kind} open={c.fold === "+"} data-line={line}>
-            <summary className="callout-title">{titleContent}</summary>
-            {blocks(body, o)}
+          <Problem key={key} message={err} line={line}>
+            {title && <div className="callout-title">{title}</div>}
+            {body}
+          </Problem>
+        );
+      }
+      const fold = attrOf(call, "fold");
+      if (fold) {
+        return (
+          <details key={key} className={"callout callout-" + call.command} open={fold === "open"} data-line={line}>
+            <summary className="callout-title">{title}</summary>
+            {note}{body}
           </details>
         );
       }
       return (
-        <div key={key} className={"callout callout-" + c.kind} data-line={line}>
-          <div className="callout-title">{titleContent}</div>
-          {blocks(body, o)}
+        <div key={key} className={"callout callout-" + call.command} data-line={line}>
+          {title && <div className="callout-title">{title}</div>}
+          {note}{body}
         </div>
       );
     }
@@ -183,37 +215,16 @@ function inlineNodes(nodes: (Node | Token)[], o: RenderOptions): ReactNode[] {
       case "softbreak":
       case "hardbreak": return <br key={i} />;
       case "code_inline": return <code key={i}>{n.content}</code>;
-      case "math_inline": return <TeX key={i} tex={n.content} display={false} />;
-      case "math_inline_display": return <TeX key={i} tex={n.content} display />;
-      case "wikilink": return <WikiLinkView key={i} link={meta<WikiLink>(n)} o={o} />;
-      case "image": return <MdImage key={i} src={attr(n, "src")} alt={n.content} o={o} />;
-      case "task_date": {
-        const d = meta<{ kind: "due" | "done"; date: string }>(n);
-        return (
-          <span key={i} className="task-date" title={n.content}>
-            {d.kind === "due" ? "Due" : "Done"} {shortDate(d.date)}
-          </span>
-        );
-      }
+      case "call": return <InlineCall key={i} call={meta<CallMeta>(n).call} source={n.content} o={o} shown={!!o.shown?.has(n)} />;
+      case "old": return <Bad key={i} text={n.content} message={meta<OldMeta>(n).message} />;
+      case "image": return <MdImage key={i} src={attr(n, "src")} alt={n.content} o={o} shown={!!o.shown?.has(n)} />;
       default: return n.content || null;
     }
   });
 }
 
-const external = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
-
 /** The page id a heading fragment links to. Block ids (^abc) are not anchors here. */
 const headingHash = (fragment: string) => (fragment && !fragment.startsWith("^") ? slugify(fragment) : "");
-
-/** A markdown link's path: next to the note first, then by name like a wikilink. */
-function resolveRelative(href: string, o: RenderOptions): { path: string; fragment: string } {
-  const hash = href.indexOf("#");
-  const fragment = hash < 0 ? "" : decodePath(href.slice(hash + 1));
-  const target = decodePath(hash < 0 ? href : href.slice(0, hash));
-  if (!target) return { path: "", fragment };
-  const rel = target.startsWith("./") || target.startsWith("../") ? target : "./" + target;
-  return { path: o.links.resolve(rel, o.notePath) || o.links.resolve(target, o.notePath), fragment };
-}
 
 function MdLink({ href, o, children }: { href: string; o: RenderOptions; children: ReactNode }) {
   if (external(href)) {
@@ -221,7 +232,7 @@ function MdLink({ href, o, children }: { href: string; o: RenderOptions; childre
     return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
   }
   if (href.startsWith("#")) return <a href={"#" + slugify(decode(href.slice(1)))}>{children}</a>;
-  const { path, fragment } = resolveRelative(href, o);
+  const { path, fragment } = resolveRelative(href, o.links, o.notePath);
   if (!path) return <span className="is-unresolved" title="No file at this link">{children}</span>;
   return <VaultLink path={path} fragment={fragment} o={o}>{children}</VaultLink>;
 }
@@ -244,58 +255,153 @@ function VaultLink({ path, fragment, o, children }: { path: string; fragment: st
   return <a href={fileUrl(path, headingHash(fragment))}>{children}</a>;
 }
 
-function WikiLinkView({ link, o }: { link: WikiLink; o: RenderOptions }) {
-  if (link.embed) return <Embed link={link} o={o} />;
-  const text = link.alias || (link.fragment && link.target ? `${link.target} > ${link.fragment}` : link.target || link.fragment);
-  if (!link.target) return <a href={"#" + slugify(link.fragment)}>{text}</a>;
-  const path = o.links.resolve(link.target, o.notePath);
-  if (!path) return <span className="is-unresolved" title={`No file named “${link.target}” yet`}>{text}</span>;
-  return <VaultLink path={path} fragment={link.fragment} o={o}>{text}</VaultLink>;
+/** A problem the syntax check found, drawn where it is with what to write instead. */
+function Problem({ message, line, children }: { message: string; line?: number; children?: ReactNode }) {
+  return (
+    <div className="syntax-problem" data-line={line}>
+      <p className="syntax-problem-msg" role="note"><Icon name="alert" />{message}</p>
+      {children}
+    </div>
+  );
 }
 
-function MdImage({ src, alt, o }: { src: string; alt: string; o: RenderOptions }) {
+/** Inline source the check refused, kept as written and marked. */
+function Bad({ text, message }: { text: string; message: string }) {
+  return <code className="syntax-bad" title={message}>{text}</code>;
+}
+
+const dateWords: Record<string, string> = { due: "Due", start: "Starts", done: "Done" };
+
+function InlineCall({ call, source, o, shown }: { call: Call; source: string; o: RenderOptions; shown: boolean }) {
+  if (call.err) return <Bad text={source} message={call.err} />;
+  switch (call.name) {
+    case "math":
+      return <TeX tex={call.body} display={call.command === "display"} />;
+    case "link":
+      return <CallLink body={call.body} o={o} />;
+    case "embed": {
+      const t = target(call.body);
+      const width = Number(attrOf(call, "width")) || undefined;
+      const height = Number(attrOf(call, "height")) || undefined;
+      return <Embed target={t.path} fragment={t.fragment} alt={t.text} width={width} height={height} o={o} shown={shown} />;
+    }
+    case "due":
+    case "start":
+    case "done":
+      return <span className="task-date" title={source}>{dateWords[call.name]} {shortDate(call.body)}</span>;
+    case "time":
+      return <span className="task-date" title={source}>{clock(call.body)}</span>;
+    default:
+      return <Bad text={source} message={`{${callName(call)}} has no view here`} />;
+  }
+}
+
+function CallLink({ body, o }: { body: string; o: RenderOptions }) {
+  const t = target(body);
+  const text = t.text || (t.fragment && t.path ? `${t.path} > ${t.fragment}` : t.path || t.fragment);
+  if (!t.path) return <a href={"#" + slugify(t.fragment)}>{text}</a>;
+  const path = o.links.resolve(t.path, o.notePath);
+  if (!path) return <span className="is-unresolved" title={`No file named “${t.path}” yet`}>{text}</span>;
+  return <VaultLink path={path} fragment={t.fragment} o={o}>{text}</VaultLink>;
+}
+
+function CallFence({ c, source, line, shown }: { c: CallMeta; source: string; line?: number; shown: boolean }) {
+  const { call } = c;
+  const err = call.err || (call.name !== "math" && call.name !== "schedule" ? `{${callName(call)}} has no view here` : "");
+  if (err) {
+    return (
+      <Problem message={err} line={line}>
+        <pre><code>{source.replace(/\n$/, "")}</code></pre>
+      </Problem>
+    );
+  }
+  if (call.name === "math") return <TeX tex={call.body} display line={line} />;
+  if (!shown) return <p className="faint" data-line={line}>Only {maxShown} schedule lists are shown in one note.</p>;
+  return <ScheduleList body={call.body} line={line} />;
+}
+
+/** A schedule:list block: the deadlines it asks for, ticked like on the dashboard. */
+function ScheduleList({ body, line }: { body: string; line?: number }) {
+  const sched = useSchedule();
+  const { courseClass } = useApp();
+  const { list } = parseList(body);
+  const items = (sched?.items ?? []).filter((i) =>
+    (!list.term || i.term.toLowerCase() === list.term.toLowerCase()) &&
+    (!list.course || i.course.toLowerCase() === list.course.toLowerCase()) &&
+    (list.status === "all" || (list.status === "done") === i.done) &&
+    (!(list.from || list.to) || (!!i.due && (!list.from || i.due >= list.from) && (!list.to || i.due <= list.to))),
+  ).slice(0, list.limit || 100);
+  return (
+    <ul className="list tasks schedule-list" data-line={line}>
+      {!sched && <li><span className="none">Loading the schedule…</span></li>}
+      {sched && items.length === 0 && <li><span className="none">Nothing matches.</span></li>}
+      {items.map((i) => (
+        <li key={i.id} className={courseClass(i.term + "/" + i.course) + (i.done ? " is-done" : "")}>
+          <button className="tick" type="button" aria-label={(i.done ? "Mark as not done: " : "Mark as done: ") + i.title}
+            aria-pressed={i.done} onClick={() => tick(i, !i.done).catch((e) => toast(why(e)))}>
+            <Icon name="check" />
+          </button>
+          <span className="t" title={i.title}><b>{i.course}</b>{i.title}</span>
+          <span className="when">
+            <span className="d num">{i.due ? shortDate(i.due) : "No date"}{i.time && ", " + clock(i.time)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MdImage({ src, alt, o, shown }: { src: string; alt: string; o: RenderOptions; shown: boolean }) {
   if (external(src)) {
     // img-src allows this site only, and the vault should not phone home: link instead.
     return <a href={src} target="_blank" rel="noopener noreferrer" className="file-chip"><Icon name="image" />{alt || "Image on the web"}</a>;
   }
-  const { path, fragment } = resolveRelative(src, o);
-  return <Embed link={{ target: path || decodePath(src), fragment, alias: alt, embed: true }} resolved={path} o={o} />;
+  const { path, fragment } = resolveRelative(src, o.links, o.notePath);
+  return <Embed target={path || decodePath(src)} fragment={fragment} alt={alt} resolved={path} o={o} shown={shown} />;
 }
 
 /** Whether a paragraph holds an embed drawn as a block: a slide, a note or a web page. */
 function hasBlockEmbed(inline: Token | undefined, o: RenderOptions): boolean {
   return (inline?.children ?? []).some((c) => {
-    if (c.type !== "wikilink" || !meta<WikiLink>(c).embed) return false;
-    const k = kindOf(o.links.resolve(meta<WikiLink>(c).target, o.notePath));
+    if (c.type !== "call") return false;
+    const { call } = meta<CallMeta>(c);
+    if (call.err || call.name !== "embed") return false;
+    const k = kindOf(o.links.resolve(target(call.body).path, o.notePath));
     return k === "pdf" || k === "markdown" || k === "html";
   });
 }
 
-/** "400" or "400x300" from an embed's alias. */
-function size(alias: string): { width?: number; height?: number } {
-  const m = /^(\d+)(?:x(\d+))?$/.exec(alias.trim());
-  return m ? { width: Number(m[1]), height: m[2] ? Number(m[2]) : undefined } : {};
+interface EmbedProps {
+  target: string;
+  fragment: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  resolved?: string;
+  o: RenderOptions;
+  /** Whether a note is drawn in full, rather than as a link. */
+  shown: boolean;
 }
 
-function Embed({ link, o, resolved }: { link: WikiLink; o: RenderOptions; resolved?: string }) {
-  const path = resolved ?? o.links.resolve(link.target, o.notePath);
+function Embed({ target: name, fragment, alt: altText, width, height, resolved, o, shown }: EmbedProps) {
+  const path = resolved ?? o.links.resolve(name, o.notePath);
   if (!path) {
-    return <span className="is-unresolved" title={`No file named “${link.target}” yet`}>{link.target}</span>;
+    return <span className="is-unresolved" title={`No file named “${name}” yet`}>{altText || name}</span>;
   }
-  const { width, height } = size(link.alias);
-  const alt = width ? displayName(path) : link.alias || displayName(path);
+  const alt = altText || displayName(path);
   switch (kindOf(path)) {
     case "image":
     case "svg":
       // SVG in an <img> never runs scripts, and the raw route sandboxes it too.
       return <img className={kindOf(path) === "svg" ? "is-svg" : undefined} src={rawUrl(path)} alt={alt} width={width} height={height} loading="lazy" />;
     case "pdf":
-      return <SlideEmbed path={path} page={pageOf(link.fragment)} width={width} o={o} />;
+      return <SlideEmbed path={path} page={pageOf(fragment)} width={width} o={o} />;
     case "markdown":
-      if (o.ancestors.includes(path) || o.ancestors.length >= 3) {
+      // One level deep, so the notes a page draws stay few.
+      if (!shown || o.ancestors.includes(path) || o.ancestors.length >= 2) {
         return <a href={fileUrl(path)}>{displayName(path)}</a>;
       }
-      return <NoteEmbed key={path} path={path} fragment={link.fragment} o={o} />;
+      return <NoteEmbed key={path} path={path} fragment={fragment} o={o} />;
     case "html":
       return (
         <>

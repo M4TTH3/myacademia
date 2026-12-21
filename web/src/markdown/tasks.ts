@@ -1,9 +1,13 @@
 // Ticking a task in read mode edits only its line. Everything else stays byte for byte.
 
-const taskLine = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\].*)$/;
-const doneDate = /[ \t]*✅\uFE0F?[ \t]*\d{4}-\d{2}-\d{2}/u;
+import type { Token } from "markdown-it";
+import { parse } from "./parse.ts";
+import { meta, type CallMeta } from "./syntax.ts";
 
-/** Today in the reader's own time zone, as the Tasks plugin writes it. */
+const taskLine = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\].*)$/;
+const doneDate = /[ \t]*\{done\}`[^`\n]*`/g;
+
+/** Today in the reader's own time zone, as YYYY-MM-DD. */
 export function today(now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
@@ -21,8 +25,19 @@ export function setTask(src: string, line: number, done: boolean, date: string):
   let rest = m[3].replace(doneDate, "");
   if (done) {
     const trailing = /\s*$/.exec(rest)?.[0] ?? "";
-    rest = rest.slice(0, rest.length - trailing.length) + " ✅ " + date + trailing;
+    const dated = rest.slice(0, rest.length - trailing.length) + " {done}`" + date + "`" + trailing;
+    // Text such as an open backtick would swallow the date. Then the task is ticked without one.
+    if (readsDone(m[1] + "x" + dated, date)) rest = dated;
   }
   parts[line] = m[1] + (done ? "x" : " ") + rest + ending;
   return parts.join("");
+}
+
+function readsDone(line: string, date: string): boolean {
+  const flat = (ts: Token[]): Token[] => ts.flatMap((t) => [t, ...(t.children ? flat(t.children) : [])]);
+  return flat(parse(line).tokens).some((t) => {
+    if (t.type !== "call") return false;
+    const c = meta<CallMeta>(t).call;
+    return c.name === "done" && c.body === date && !c.err;
+  });
 }

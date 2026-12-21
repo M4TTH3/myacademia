@@ -105,7 +105,8 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | 409 | `is_folder` | a file operation on a folder |
 | 409 | `not_folder` | a folder on the way is a file |
 | 409 | `broken` | a session's `session.yaml` cannot be read, so it cannot be changed until it is fixed |
-| 413 | `too_large` | a file over the upload limit. `maxBytes` |
+| 400 | `bad_syntax` | a note written with a key has syntax problems it did not have. See [syntax.md](syntax.md) |
+| 413 | `too_large` | a file over the upload limit (`maxBytes`), or a note written with a key over 1 MiB |
 | 415 | | wrong `Content-Type` (JSON or multipart expected) |
 | 423 | `busy` | another actor holds an edit lease. `holder`, `expiresAt` |
 | 500 | | internal error (details only in the server log) |
@@ -245,8 +246,10 @@ there). Send the hash you read to replace. Writes are atomic: readers see the
 old file or the new one, never a mix. Writing the same content again changes
 nothing.
 
+With a key, a `.md` file is checked as over MCP (see Syntax under MCP).
+
 Response: 201 (created) or 200 with a Written.
-Errors: 400 `bad_path`, 409 `conflict` / `exists` / `is_folder` /
+Errors: 400 `bad_path` / `bad_syntax`, 409 `conflict` / `exists` / `is_folder` /
 `not_folder`, 413 `too_large`, 423 `busy`, 507 `disk_full`.
 
 #### `DELETE /api/files/{path}?baseHash={hash}`
@@ -276,10 +279,11 @@ Errors: 400, 409 `exists` / `not_folder`, 507 `disk_full`.
 Renames or moves a file (needs `baseHash`) or a folder (no hash). Missing
 parents of `to` are created, and `to` must not exist. Moving out of `.trash/`
 restores a deleted item. The trash folder itself cannot move, and a folder
-cannot move into itself.
+cannot move into itself. With a key, a move that makes a file a note
+checks it as a new note, and a folder cannot take a name ending `.md`.
 
 Response: 200 with the Entry at `to`.
-Errors: 400 `bad_path`, 404, 409 `conflict` / `exists` / `not_folder`, 423 `busy`,
+Errors: 400 `bad_path` / `bad_syntax`, 404, 409 `conflict` / `exists` / `not_folder`, 413 `too_large`, 423 `busy`,
 507 `disk_full`.
 
 #### `GET /api/tree`
@@ -301,8 +305,8 @@ The file's bytes, with:
   `X-Frame-Options: SAMEORIGIN`: no scripts, an opaque origin, so a note
   cannot read the session or call the API. Show them in an `<iframe>`.
 
-`![[deck.pdf#page=3]]` links resolve (via `/api/links/`) to the PDF's path.
-The page number is the link's `fragment`.
+`` {embed}`deck.pdf#page=3` `` resolves (via `/api/links/`) to the PDF's
+path. The page number is the link's `fragment`.
 
 #### `GET /api/download/{path}`
 
@@ -344,6 +348,11 @@ otherwise). `baseHashes` is refused (400), so a file that exists is
 refused with `exists`, without its hash. The key is used up when the
 request starts, whatever the outcome.
 
+With any key, a `.md` file is checked as over MCP, against the version its
+base hash names: one with new syntax problems fails the upload with 400
+`bad_syntax`, and one over 1 MiB with 413 `too_large`, each naming the
+file.
+
 Response: 200 `{"files": [Written, …]}`.
 
 If any file is refused, nothing is written and the response is 409 (or 423
@@ -358,7 +367,7 @@ refused files:
 ```
 
 Other errors: 400 (bad or repeated name, a name leaving the folder, no
-files, too many), 401 (an upload key that is unknown, used or expired), 413
+files, too many, `bad_syntax`), 401 (an upload key that is unknown, used or expired), 413
 `too_large`, 415 (not multipart), 507 `disk_full` (nothing was written).
 
 #### `PUT /api/leases/{path}` and `DELETE /api/leases/{path}`
@@ -402,8 +411,8 @@ startup and on every sync tick.
 
 #### `GET /api/links/{path}`
 
-The `[[wikilinks]]` and `![[embeds]]` in a note, each resolved to a vault
-path, and the notes that link to (or embed) this file.
+The `{link}` and `{embed}` calls in a note, each resolved to a vault path,
+and the notes that link to (or embed) this file.
 
 ```json
 {"path": "Fall 2026/CS451/Rewritten notes/05 - Graphs.md",
@@ -413,12 +422,13 @@ path, and the notes that link to (or embed) this file.
  "backlinks": [{"path": "Fall 2026/CS451/Q&A.md", "title": "CS451 Q&A"}]}
 ```
 
-Links are listed in order of appearance. Links inside code blocks and inline
-code are ignored. `target` is as written, without `#fragment` and `|alias`
-or `|width`. `fragment` is the part after `#` (a heading, `^block` or
-`page=N`). `resolved` is `""` if nothing matches. Resolution follows
-Obsidian: case-insensitive, `.md` optional, and `[[Name]]` matches any file
-whose path ends with it. `./` and `../` are relative to the note. Among
+Links are listed in order of appearance. Calls inside code and calls with
+a problem are left out, and so is a link to a heading in the same note.
+`target` is the path as written, without `#fragment` and shown text.
+`fragment` is the part after `#` (a heading, `^block` or `page=N`).
+`resolved` is `""` if nothing matches. Resolution is case-insensitive,
+`.md` is optional, and `` {link}`Name` `` matches any file whose path ends
+with it. `./` and `../` are relative to the note. Among
 several matches an exact vault path wins, then one in the note's folder,
 then the shortest path. Backlinks are resolved the same way at query time,
 so they stay right after renames.
@@ -593,21 +603,21 @@ whenever it changes, through the app or on disk. The format is the one the
 - Bullets under a course hold its links and details. A bullet that is
   only links (after an optional `Label:`) gives the course's links. Any
   other bullet is a detail, split into a label and text at the first `:`.
-- [Obsidian Tasks](https://publish.obsidian.md/tasks/) lines are the
-  deadlines: `- [ ] A3 Inverted Index 📅 2026-10-26 ⏰ 19:00`. `📅` (or
-  `📆`, `🗓`) is the due date, `⏰` a time (`19:00` or `7:00 pm`),
-  `🛫` the start date, `✅` the day it was done. `[x]` and `[X]` are done,
-  `[-]` is cancelled and counts as done. Other Tasks fields (`⏳`, `➕`,
-  `🔁`, `🆔`, priorities) are kept as written. Lines in front matter and
-  code blocks are not read.
+- Task lines are the deadlines:
+  ``- [ ] A3 Inverted Index {due}`2026-10-26` {time}`19:00` ``. `{due}` is
+  the due date, `{time}` a time on a 24-hour clock, `{start}` the start
+  date and `{done}` the day it was done (see [syntax.md](syntax.md)). The
+  rest of the line is the title. `[x]` and `[X]` are done, `[-]` is
+  cancelled and counts as done. Lines in front matter and code blocks are
+  not read.
 - A table with a `Weight` column gives the course's grade weights. Each
   item gets the weight of the row whose name starts its title (`Midterm`,
   `Final exam`), or else of a group row whose first word matches the
   item's (`Assignments` for `A3 …` and `Assignment 3`, `Quizzes` for
   `Quiz 2`).
 
-An item's `id` (16 hex characters) comes from its path, course and title,
-or from its `🆔` if it has one. It stays the same when the item's dates,
+An item's `id` (16 hex characters) comes from its path, course and title.
+It stays the same when the item's dates,
 time, done state or line change. Renaming an item gives it a new id.
 
 ```json
@@ -629,7 +639,7 @@ leave out items without one. `course` ignores case.
                 "hash": "9f86d0…",
                 "courses": [{"code": "CS451", "name": "Data-Intensive Distributed Computing", "line": 8,
                              "links": [{"text": "Piazza", "target": "https://…"},
-                                       {"text": "Lectures", "target": "CS451/Lectures", "wiki": true}],
+                                       {"text": "Lectures", "target": "CS451/Lectures", "vault": true}],
                              "details": [{"label": "Office hours", "text": "Wed 14:00–15:00"}],
                              "weights": [{"item": "Midterm", "weight": "20%"}]}]}],
  "items": [Item, …]}
@@ -644,7 +654,7 @@ The schedule's `hash` is the `baseHash` for the two routes below.
  "baseHash": "9f86d0…", "path": "Fall 2026/Schedule.md"}
 ```
 
-Adds `- [ ] A6 Streaming 📅 2026-12-01 ⏰ 16:00` under the course: before
+Adds ``- [ ] A6 Streaming {due}`2026-12-01` {time}`16:00` `` under the course: before
 its first deadline due later, or after its last one, in the same list
 style. A course with no deadlines gets a new list above its weight table.
 `path` may be left out when one schedule has the course. Only that line
@@ -658,10 +668,10 @@ Response 201: `{"item": Item, "file": Written}`.
 ```
 
 Every field but `baseHash` is optional. A date or time of `""` removes it.
-`done: true` ticks the box and adds `✅` with `doneDate` (default: today
-on the server, in its `TZ`). `done: false` clears both. Only that line
-changes, with its fields in place and any it gains put where Tasks puts
-them. Response 200: `{"item": Item, "file": Written}`.
+`done: true` ticks the box and adds `` {done}`date` `` with `doneDate`
+(default: today on the server, in its `TZ`). `done: false` clears both.
+Only that line changes, with its fields in place and any it gains in the
+order start, due, time, done. Response 200: `{"item": Item, "file": Written}`.
 
 Both writes go through the normal write path: the `baseHash` must be the
 schedule's current hash (409 `conflict` with `currentHash` otherwise),
@@ -936,9 +946,9 @@ the lease and until when.
 | `get_skill` | yes | no `name`: every skill, with any problem. A `name`: that skill's `SKILL.md` and the names of its other files. For clients that do not load served skills |
 | `read_slide` | yes | one page of a PDF (`path`, `page` from 1) as two blocks: JSON (`path`, `page`, `pages`), then the page as an image. See Slides below |
 | `status` | yes | what changed since the key was last here, the open session and the calendar. See Status below |
-| `write_file` | no | create a file (no `baseHash`) or replace it (`baseHash` from your last read). Text only |
-| `edit_file` | no | replace `oldText` with `newText` in a text file, which must occur once (or set `replaceAll`). Needs `baseHash` |
-| `move` | no | rename or move a file (`baseHash`) or a folder |
+| `write_file` | no | create a file (no `baseHash`) or replace it (`baseHash` from your last read). Text only. A note with new syntax problems is refused, see below |
+| `edit_file` | no | replace `oldText` with `newText` in a text file, which must occur once (or set `replaceAll`). Needs `baseHash`. A note with new syntax problems is refused, see below |
+| `move` | no | rename or move a file (`baseHash`) or a folder. A file renamed to `.md` is checked as a new note, see below |
 | `delete` | no | move a file (`baseHash`) or a folder to `.trash/`. Nothing in the trash can be deleted here |
 | `checkpoint` | no | commit to the history now, with a message |
 | `upload_key` | no | a single-use upload key for a `folder`: JSON (`key`, `url`, `expiresAt`, `example`). `url` is `POST /api/upload/{folder}` at the address Claude connected to (from a trusted proxy, its `X-Forwarded-Host`). See Upload keys under Authentication |
@@ -952,6 +962,15 @@ the lease and until when.
 | `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its files and recap path. An unknown name lists similar titles |
 | `close_session` | no | close the session open for the key, or one by `name` |
 | `set_aliases` | no | name the session's files (`aliases`: `path` and `alias` pairs), in the open session or one named by `session` |
+
+**Syntax.** `write_file` and `edit_file` parse a `.md` file before and
+after the change ([syntax.md](syntax.md)). If the new text has a
+problem the old text did not, nothing is written and the error starts
+`bad_syntax:`, with up to 10 problems as `line N, at "text": message`.
+The old text is the version `baseHash` names: a file not at that version
+is a `conflict`, checked first. A `move` that makes a file a note checks
+it as a new note, with no old text. A note a key writes is at most 1 MiB
+(`too_large:`). The same check covers a key's writes over HTTP.
 
 While a session is open for the key, `read_file`, `read_slide`,
 `write_file`, `edit_file` and `move` are recorded in it (see Sessions). A

@@ -26,20 +26,20 @@ func onlyLineChanged(t *testing.T, a, b string, n int, want string) {
 }
 
 func TestUpdateLine(t *testing.T) {
-	text := "# T\n## CS1 - A\n- [ ] A3  Inverted Index 📅 2026-10-26 ⏰ 19:00 #hw\nlast line\n"
+	text := "# T\n## CS1 - A\n- [ ] A3  Inverted Index {due}`2026-10-26` {time}`19:00` #hw\nlast line\n"
 	cases := []struct {
 		name string
 		c    Change
 		want string
 	}{
-		{"done", Change{Done: ptr(true), DoneDate: "2026-10-25"}, "- [x] A3  Inverted Index 📅 2026-10-26 ⏰ 19:00 #hw ✅ 2026-10-25"},
-		{"due moves in place", Change{Due: ptr("2026-11-02")}, "- [ ] A3  Inverted Index 📅 2026-11-02 ⏰ 19:00 #hw"},
-		{"time cleared", Change{Time: ptr("")}, "- [ ] A3  Inverted Index 📅 2026-10-26 #hw"},
-		{"time in words", Change{Time: ptr("4:00 pm")}, "- [ ] A3  Inverted Index 📅 2026-10-26 ⏰ 16:00 #hw"},
-		{"start before due", Change{Start: ptr("2026-10-12")}, "- [ ] A3  Inverted Index 🛫 2026-10-12 📅 2026-10-26 ⏰ 19:00 #hw"},
-		{"due cleared", Change{Due: ptr("")}, "- [ ] A3  Inverted Index ⏰ 19:00 #hw"},
-		{"title, tags included", Change{Title: ptr("A3 Search")}, "- [ ] A3 Search 📅 2026-10-26 ⏰ 19:00"},
-		{"nothing", Change{}, "- [ ] A3  Inverted Index 📅 2026-10-26 ⏰ 19:00 #hw"},
+		{"done", Change{Done: ptr(true), DoneDate: "2026-10-25"}, "- [x] A3  Inverted Index {due}`2026-10-26` {time}`19:00` #hw {done}`2026-10-25`"},
+		{"due moves in place", Change{Due: ptr("2026-11-02")}, "- [ ] A3  Inverted Index {due}`2026-11-02` {time}`19:00` #hw"},
+		{"time cleared", Change{Time: ptr("")}, "- [ ] A3  Inverted Index {due}`2026-10-26` #hw"},
+		{"time in words", Change{Time: ptr("4:00 pm")}, "- [ ] A3  Inverted Index {due}`2026-10-26` {time}`16:00` #hw"},
+		{"start before due", Change{Start: ptr("2026-10-12")}, "- [ ] A3  Inverted Index {start}`2026-10-12` {due}`2026-10-26` {time}`19:00` #hw"},
+		{"due cleared", Change{Due: ptr("")}, "- [ ] A3  Inverted Index {time}`19:00` #hw"},
+		{"title, tags included", Change{Title: ptr("A3 Search")}, "- [ ] A3 Search {due}`2026-10-26` {time}`19:00`"},
+		{"nothing", Change{}, "- [ ] A3  Inverted Index {due}`2026-10-26` {time}`19:00` #hw"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,14 +58,14 @@ func TestUpdateAddsMissingFields(t *testing.T) {
 		c    Change
 		want string
 	}{
-		{"- [ ] Quiz", Change{Due: ptr("2026-01-02"), Time: ptr("9:00")}, "- [ ] Quiz 📅 2026-01-02 ⏰ 09:00"},
-		{"- [ ] Quiz ✅ 2026-01-01", Change{Due: ptr("2026-01-02")}, "- [ ] Quiz 📅 2026-01-02 ✅ 2026-01-01"},
-		{"- [ ] Quiz 📅 2026-01-02 ✅ 2026-01-01", Change{Time: ptr("10:00")}, "- [ ] Quiz 📅 2026-01-02 ⏰ 10:00 ✅ 2026-01-01"},
-		{"- [ ] 📅 2026-01-02 Quiz extra", Change{Title: ptr("Test")}, "- [ ] 📅 2026-01-02 Test"},
-		{"- [ ] Quiz 📅 2026-01-02 more ⏰ 10:00 words", Change{Title: ptr("Test")}, "- [ ] Test 📅 2026-01-02 ⏰ 10:00"},
-		{"> - [x] Quoted 📅 2026-01-02 ✅ 2026-01-01  ", Change{Done: ptr(false)}, "> - [ ] Quoted 📅 2026-01-02  "},
-		{"- [x] Kept 📅 2026-01-02 ✅ 2026-01-01", Change{Done: ptr(true)}, "- [x] Kept 📅 2026-01-02 ✅ 2026-01-01"},
-		{"- [-] Cancelled", Change{Done: ptr(true), DoneDate: "2026-01-03"}, "- [x] Cancelled ✅ 2026-01-03"},
+		{"- [ ] Quiz", Change{Due: ptr("2026-01-02"), Time: ptr("9:00")}, "- [ ] Quiz {due}`2026-01-02` {time}`09:00`"},
+		{"- [ ] Quiz {done}`2026-01-01`", Change{Due: ptr("2026-01-02")}, "- [ ] Quiz {due}`2026-01-02` {done}`2026-01-01`"},
+		{"- [ ] Quiz {due}`2026-01-02` {done}`2026-01-01`", Change{Time: ptr("10:00")}, "- [ ] Quiz {due}`2026-01-02` {time}`10:00` {done}`2026-01-01`"},
+		{"- [ ] {due}`2026-01-02` Quiz extra", Change{Title: ptr("Test")}, "- [ ] {due}`2026-01-02` Test"},
+		{"- [ ] Quiz {due}`2026-01-02` more {time}`10:00` words", Change{Title: ptr("Test")}, "- [ ] Test {due}`2026-01-02` {time}`10:00`"},
+		{"> - [x] Quoted {due}`2026-01-02` {done}`2026-01-01`  ", Change{Done: ptr(false)}, "> - [ ] Quoted {due}`2026-01-02`  "},
+		{"- [x] Kept {due}`2026-01-02` {done}`2026-01-01`", Change{Done: ptr(true)}, "- [x] Kept {due}`2026-01-02` {done}`2026-01-01`"},
+		{"- [-] Cancelled", Change{Done: ptr(true), DoneDate: "2026-01-03"}, "- [x] Cancelled {done}`2026-01-03`"},
 	}
 	for _, tc := range cases {
 		got, err := Update(tc.line, 1, tc.c)
@@ -109,12 +109,12 @@ func indexOf(items []Item, id string) int {
 }
 
 func TestUpdateKeepsCRLF(t *testing.T) {
-	text := "## CS1 - A\r\n- [ ] Quiz 📅 2026-01-02\r\n| a | b |\r\n"
+	text := "## CS1 - A\r\n- [ ] Quiz {due}`2026-01-02`\r\n| a | b |\r\n"
 	got, err := Update(text, 2, Change{Done: ptr(true), DoneDate: "2026-01-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "## CS1 - A\r\n- [x] Quiz 📅 2026-01-02 ✅ 2026-01-01\r\n| a | b |\r\n"; got != want {
+	if want := "## CS1 - A\r\n- [x] Quiz {due}`2026-01-02` {done}`2026-01-01`\r\n| a | b |\r\n"; got != want {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -125,7 +125,12 @@ func TestUpdateRefuses(t *testing.T) {
 	for name, c := range map[string]Change{
 		"empty title":    {Title: ptr("  ")},
 		"two lines":      {Title: ptr("a\nb")},
-		"marker in it":   {Title: ptr("Quiz 📅 2026-01-01")},
+		"call in it":     {Title: ptr("Quiz {due}`2026-01-01`")},
+		"link in it":     {Title: ptr("See {link}`Notes`")},
+		"bad call":       {Title: ptr("Quiz {nope}`x`")},
+		"obsidian date":  {Title: ptr("Quiz 📅 2026-01-01")},
+		"obsidian link":  {Title: ptr("Quiz [[Notes]]")},
+		"open backtick":  {Title: ptr("Quiz `x")},
 		"bad due":        {Due: ptr("2026-02-30")},
 		"bad time":       {Time: ptr("25:00")},
 		"no done date":   {Done: ptr(true)},
@@ -150,10 +155,10 @@ func TestAdd(t *testing.T) {
 		it     NewItem
 		after  string // the line the new one follows
 	}{
-		{"CS451", NewItem{Title: "A4b Pagerank", Due: "2026-11-05", Time: "4:00 pm"}, "- [ ] A4 Graph Algorithms 📅 2026-11-04"},
+		{"CS451", NewItem{Title: "A4b Pagerank", Due: "2026-11-05", Time: "4:00 pm"}, "- [ ] A4 Graph Algorithms {due}`2026-11-04`"},
 		{"cs480", NewItem{Title: "A0 Setup", Due: "2026-09-01"}, ""},
-		{"STAT341", NewItem{Title: "Take-home final"}, "- [ ] A2 Bootstrap 📅 2026-11-19"},
-		{"CS451", NewItem{Title: "Bonus", Start: "2026-12-01", Due: "2026-12-20"}, "- [ ] Final exam 📅 2026-12-15"},
+		{"STAT341", NewItem{Title: "Take-home final"}, "- [ ] A2 Bootstrap {due}`2026-11-19`"},
+		{"CS451", NewItem{Title: "Bonus", Start: "2026-12-01", Due: "2026-12-20"}, "- [ ] Final exam {due}`2026-12-15`"},
 	}
 	for _, tc := range cases {
 		got, line, err := Add(text, tc.course, tc.it)
@@ -194,12 +199,12 @@ func mustAdd(t *testing.T, text, course string, it NewItem) string {
 func TestAddToEmptyCourse(t *testing.T) {
 	cases := []struct{ text, want string }{
 		{"## CS1 - A\n- Office hours: Mon\n\n| Item | Weight |\n| - | - |\n| Quiz | 5% |\n",
-			"## CS1 - A\n- Office hours: Mon\n\n- [ ] Quiz 📅 2026-01-02\n\n| Item | Weight |\n| - | - |\n| Quiz | 5% |\n"},
-		{"## CS1 - A\n## CS2 - B\n", "## CS1 - A\n- [ ] Quiz 📅 2026-01-02\n\n## CS2 - B\n"},
-		{"## CS1 - A\r\n- Lectures: Tue", "## CS1 - A\r\n- Lectures: Tue\r\n\r\n- [ ] Quiz 📅 2026-01-02"},
-		{"## CS1 - A\n- [ ] Old 📅 2026-02-01", "## CS1 - A\n- [ ] Quiz 📅 2026-01-02\n- [ ] Old 📅 2026-02-01"},
-		{"## CS1 - A\n- [ ] Old 📅 2025-02-01", "## CS1 - A\n- [ ] Old 📅 2025-02-01\n- [ ] Quiz 📅 2026-01-02"},
-		{"## CS1 - A\n> - [ ] Old\n>     - [ ] Sub 📅 2027-01-01\n", "## CS1 - A\n> - [ ] Old\n>     - [ ] Sub 📅 2027-01-01\n> - [ ] Quiz 📅 2026-01-02\n"},
+			"## CS1 - A\n- Office hours: Mon\n\n- [ ] Quiz {due}`2026-01-02`\n\n| Item | Weight |\n| - | - |\n| Quiz | 5% |\n"},
+		{"## CS1 - A\n## CS2 - B\n", "## CS1 - A\n- [ ] Quiz {due}`2026-01-02`\n\n## CS2 - B\n"},
+		{"## CS1 - A\r\n- Lectures: Tue", "## CS1 - A\r\n- Lectures: Tue\r\n\r\n- [ ] Quiz {due}`2026-01-02`"},
+		{"## CS1 - A\n- [ ] Old {due}`2026-02-01`", "## CS1 - A\n- [ ] Quiz {due}`2026-01-02`\n- [ ] Old {due}`2026-02-01`"},
+		{"## CS1 - A\n- [ ] Old {due}`2025-02-01`", "## CS1 - A\n- [ ] Old {due}`2025-02-01`\n- [ ] Quiz {due}`2026-01-02`"},
+		{"## CS1 - A\n> - [ ] Old\n>     - [ ] Sub {due}`2027-01-01`\n", "## CS1 - A\n> - [ ] Old\n>     - [ ] Sub {due}`2027-01-01`\n> - [ ] Quiz {due}`2026-01-02`\n"},
 	}
 	for _, tc := range cases {
 		got, line, err := Add(tc.text, "CS1", NewItem{Title: "Quiz", Due: "2026-01-02"})

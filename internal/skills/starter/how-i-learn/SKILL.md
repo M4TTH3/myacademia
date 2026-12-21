@@ -17,7 +17,7 @@ I'm a computer science student. I often learn a course from its slides alone, th
 - Use the course's notation and words, not a textbook's, and not your own metaphors.
 - Diagrams: a rendered visual or a markdown table, never text art. Write a relationship out in words instead of `->`.
 - LaTeX in chat: never inline `$...$`. Every expression goes in its own `$$...$$` block, one per line. A lone variable in a sentence is a plain letter ("the matrix A"). No `\begin{aligned}`.
-- Cite sources in chat as plain text ("05 - Graphs.pdf, slide 9"), not as `[[wikilinks]]`.
+- Cite sources in chat as plain text ("05 - Graphs.pdf, slide 9"), not as `{link}` calls.
 
 ## Sessions
 
@@ -26,6 +26,6 @@ I'm a computer science student. I often learn a course from its slides alone, th
 
 ## Notes in the vault
 
-- Notes are read in this app, where `[[wikilinks]]`, slide embeds and inline `$...$` render. Use inline LaTeX for variables in running text and `$$...$$` only for a standalone equation.
+- Notes are read in this app, in its own syntax (the using-the-vault skill). Use `` {math}`x` `` for variables in running text and a ` ```{math} ` block only for a standalone equation.
 - A question I add to a course `Q&A.md` gets an answer right under it, a couple of sentences at most: `**Q.**` on one line, `**A.**` on the next.
 - Study material favours worked examples with real numbers, named theorems and formulas over explanations of why a method exists. Check every example's arithmetic.

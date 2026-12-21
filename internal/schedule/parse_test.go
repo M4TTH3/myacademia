@@ -94,26 +94,28 @@ func TestParseSample(t *testing.T) {
 func TestParseOddLines(t *testing.T) {
 	text := strings.Join([]string{
 		"---",
-		"- [ ] in front matter 📅 2026-01-01",
+		"- [ ] in front matter {due}`2026-01-01`",
 		"---",
 		"# Term",
-		"- [ ] before any course 📅 2026-01-02",
+		"- [ ] before any course {due}`2026-01-02`",
 		"## CS101: Intro",
 		"```tasks",
-		"- [ ] inside a code block 📅 2026-01-03",
+		"- [ ] inside a code block {due}`2026-01-03`",
 		"```",
-		"> - [ ] quoted 📅 2026-01-04",
-		"1. [ ] numbered 📅 2026-01-05",
-		"    - [ ] indented 📅 2026-01-06",
-		"- [X] upper X 📅 2026-01-07 ✅ 2026-01-06",
-		"- [-] cancelled 📅 2026-01-08",
-		"- [ ] selector 📅\uFE0F 2026-01-09",
-		"- [ ] bad date 📅 2026-13-45",
-		"- [ ] 📅 2026-01-10 date first",
-		"- [ ] evening 📅 2026-01-11 ⏰ 7:30 pm",
+		"> - [ ] quoted {due}`2026-01-04`",
+		"1. [ ] numbered {due}`2026-01-05`",
+		"    - [ ] indented {due}`2026-01-06`",
+		"- [X] upper X {due}`2026-01-07` {done}`2026-01-06`",
+		"- [-] cancelled {due}`2026-01-08`",
+		"- [ ] code spans {due}`` 2026-01-09 ``",
+		"- [ ] bad date {due}`2026-13-45`",
+		"- [ ] {due}`2026-01-10` date first",
+		"- [ ] evening {due}`2026-01-11` {time}`19:30`",
 		"- [ ] ",
-		"- [ ] extras ⏫ 🔁 every week 🛫 2026-01-01 🆔 abc123 📅 2026-01-12",
-		"-\t[ ]\ttabs\t📅 2026-01-13",
+		"- [ ] extras {link}`Notes` {start}`2026-01-01` {due}`2026-01-12`",
+		"- [ ] escaped \\{due}`2026-01-14`",
+		"- [ ] in code `{due}`2026-01-15``",
+		"-\t[ ]\ttabs\t{due}`2026-01-13`",
 		"- [ ]no space",
 		"* not a task",
 		"### Assignments",
@@ -124,8 +126,9 @@ func TestParseOddLines(t *testing.T) {
 	for _, it := range doc.Items {
 		titles = append(titles, it.Title)
 	}
-	want := []string{"before any course", "quoted", "numbered", "indented", "upper X", "cancelled", "selector",
-		"bad date 📅 2026-13-45", "date first", "evening", "extras", "tabs", "under a sub-heading"}
+	want := []string{"before any course", "quoted", "numbered", "indented", "upper X", "cancelled", "code spans",
+		"bad date {due}`2026-13-45`", "date first", "evening", "extras {link}`Notes`", "escaped \\{due}`2026-01-14`",
+		"in code `{due}`2026-01-15``", "tabs", "under a sub-heading"}
 	if !slices.Equal(titles, want) {
 		t.Fatalf("titles\n got %q\nwant %q", titles, want)
 	}
@@ -141,16 +144,21 @@ func TestParseOddLines(t *testing.T) {
 	if !find(t, doc.Items, "cancelled").Done {
 		t.Error("cancelled is closed")
 	}
-	if it := find(t, doc.Items, "selector"); it.Due != "2026-01-09" {
-		t.Errorf("selector %+v", it)
+	if it := find(t, doc.Items, "code spans"); it.Due != "2026-01-09" {
+		t.Errorf("code spans %+v", it)
 	}
-	if it := find(t, doc.Items, "bad date 📅 2026-13-45"); it.Due != "" {
+	for _, s := range []string{"escaped \\{due}`2026-01-14`", "in code `{due}`2026-01-15``"} {
+		if it := find(t, doc.Items, s); it.Due != "" {
+			t.Errorf("not a call %+v", it)
+		}
+	}
+	if it := find(t, doc.Items, "bad date {due}`2026-13-45`"); it.Due != "" {
 		t.Errorf("bad date %+v", it)
 	}
 	if it := find(t, doc.Items, "evening"); it.Time != "19:30" {
 		t.Errorf("evening %+v", it)
 	}
-	if it := find(t, doc.Items, "extras"); it.Start != "2026-01-01" || it.Due != "2026-01-12" {
+	if it := find(t, doc.Items, "extras {link}`Notes`"); it.Start != "2026-01-01" || it.Due != "2026-01-12" {
 		t.Errorf("extras %+v", it)
 	}
 	if it := find(t, doc.Items, "tabs"); it.Due != "2026-01-13" || it.Course != "CS101" {
@@ -159,8 +167,8 @@ func TestParseOddLines(t *testing.T) {
 }
 
 func TestIDsSurviveEdits(t *testing.T) {
-	before := "## CS1 - A\n- [ ] Quiz 📅 2026-01-01\n- [ ] Quiz 📅 2026-02-01\n- [ ] Named 🆔 n1 📅 2026-03-01\n"
-	after := "# Title\n\n## CS1 - Renamed\n- [x] Quiz 📅 2026-01-05 ✅ 2026-01-05\n- [ ] Quiz 📅 2026-02-01\n- [ ] Renamed 🆔 n1 📅 2026-03-01\n"
+	before := "## CS1 - A\n- [ ] Quiz {due}`2026-01-01`\n- [ ] Quiz {due}`2026-02-01`\n"
+	after := "# Title\n\n## CS1 - Renamed\n- [x] Quiz {due}`2026-01-05` {done}`2026-01-05`\n- [ ] Quiz {due}`2026-02-01`\n"
 	a, b := Parse("S/Schedule.md", before).Items, Parse("S/Schedule.md", after).Items
 	for i := range a {
 		if a[i].ID != b[i].ID {
@@ -207,7 +215,7 @@ func TestCells(t *testing.T) {
 
 // parsedBy and parsedSum pin what Parse makes of the sample to parserVersion.
 // Stored schedules are read again only when parserVersion goes up.
-const parsedBy, parsedSum = 2, "ceb71448df8c82168888ab70f3e498c7d272efdfc9d4f97f5ce049a01dbbdf67"
+const parsedBy, parsedSum = 3, "fc3006858bb4576adcec4dbbad112b549a4606071b58c0638609a16065819a24"
 
 func TestParserVersion(t *testing.T) {
 	text := sample(t) + "\n## CS489 - NLP\n\n| Item | Weight |\n| --- | --- |\n| A1-A3 | 3 \\* 9% |\n"

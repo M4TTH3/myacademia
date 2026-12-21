@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+
+	"myacademia/internal/syntax"
 )
 
 // InputError refuses an edit. Its message is fixed and safe to show.
@@ -15,7 +17,7 @@ var (
 	ErrNoItem   = errors.New("no such item in the schedule")
 	ErrNoCourse = errors.New("no such course in the schedule")
 
-	errTitle    = &InputError{"title must be one line of 1 to 300 characters, without the schedule's emoji markers"}
+	errTitle    = &InputError{"title must be one line of 1 to 300 characters of plain text, without plugin calls such as {due}`2026-10-26` or Obsidian syntax"}
 	errDate     = &InputError{"dates must be real dates written YYYY-MM-DD"}
 	errTime     = &InputError{"time must be a time of day such as 19:00 or 7:00 pm"}
 	errDoneDate = &InputError{"doneDate must be a real date written YYYY-MM-DD"}
@@ -37,22 +39,26 @@ type NewItem struct {
 	Title, Due, Time, Start string
 }
 
-// CleanTitle checks a title for a task line.
+// CleanTitle checks a title for a task line. A call or Obsidian syntax in
+// it would be read as a field or make the line one the check refuses. Nor
+// may it change how a field after it reads, as an open backtick would.
 func CleanTitle(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || len(s) > 300 || strings.ContainsFunc(s, unicode.IsControl) {
 		return "", errTitle
 	}
-	for i := range len(s) {
-		if k, _ := markerAt(s[i:]); k != 0 {
-			return "", errTitle
-		}
+	if doc := syntax.Parse("- [ ] " + s); len(doc.Nodes) > 0 || len(doc.Problems) > 0 {
+		return "", errTitle
+	}
+	doc := syntax.Parse("- [ ] " + s + " {due}`2000-01-01`")
+	if len(doc.Nodes) != 1 || doc.Nodes[0].Name != "due" || doc.Nodes[0].Body != "2000-01-01" || len(doc.Problems) > 0 {
+		return "", errTitle
 	}
 	return s, nil
 }
 
 func cleanDate(p *string) error {
-	if p != nil && *p != "" && !ValidDate(*p) {
+	if p != nil && *p != "" && !syntax.ValidDate(*p) {
 		return errDate
 	}
 	return nil
@@ -88,7 +94,7 @@ func Update(text string, line int, c Change) (string, error) {
 	if err := cleanTime(c.Time); err != nil {
 		return "", err
 	}
-	if c.DoneDate != "" && !ValidDate(c.DoneDate) {
+	if c.DoneDate != "" && !syntax.ValidDate(c.DoneDate) {
 		return "", errDoneDate
 	}
 
@@ -147,7 +153,7 @@ func setField(d string, kind fieldKind, value string) string {
 		if value == "" {
 			return removeSpan(d, f.start, f.end)
 		}
-		return d[:f.vstart] + value + d[f.vend:]
+		return d[:f.start] + write(kind, value) + d[f.end:]
 	}
 	if value == "" {
 		return d
@@ -156,16 +162,16 @@ func setField(d string, kind fieldKind, value string) string {
 	switch kind {
 	case fieldTime:
 		if due, ok := fs.find(fieldDue); ok {
-			return d[:due.end] + " " + emojiOf[kind] + " " + value + d[due.end:]
+			return d[:due.end] + " " + write(kind, value) + d[due.end:]
 		}
-		before = []fieldKind{fieldCancelled, fieldDone}
+		before = []fieldKind{fieldDone}
 	case fieldDue:
-		before = []fieldKind{fieldTime, fieldCancelled, fieldDone}
+		before = []fieldKind{fieldTime, fieldDone}
 	case fieldStart:
-		before = []fieldKind{fieldScheduled, fieldDue, fieldTime, fieldCancelled, fieldDone}
+		before = []fieldKind{fieldDue, fieldTime, fieldDone}
 	}
 	if f, ok := fs.find(before...); ok {
-		return d[:f.start] + emojiOf[kind] + " " + value + " " + d[f.start:]
+		return d[:f.start] + write(kind, value) + " " + d[f.start:]
 	}
 	return appendField(d, kind, value)
 }
@@ -177,7 +183,7 @@ func appendField(d string, kind fieldKind, value string) string {
 	if e == 0 {
 		sep = ""
 	}
-	return d[:e] + sep + emojiOf[kind] + " " + value + d[e:]
+	return d[:e] + sep + write(kind, value) + d[e:]
 }
 
 // removeSpan cuts [a, b) and the spaces before it, or after it when it
@@ -259,13 +265,13 @@ func Add(text, course string, it NewItem) (string, int, error) {
 
 	desc := title
 	if it.Start != "" {
-		desc += " 🛫 " + it.Start
+		desc += " " + write(fieldStart, it.Start)
 	}
 	if it.Due != "" {
-		desc += " 📅 " + it.Due
+		desc += " " + write(fieldDue, it.Due)
 	}
 	if it.Time != "" {
-		desc += " ⏰ " + it.Time
+		desc += " " + write(fieldTime, it.Time)
 	}
 
 	lines := splitLines(text)

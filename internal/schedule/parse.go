@@ -1,6 +1,6 @@
 // Package schedule reads a term's Schedule.md: a section per course with its
-// details, deadlines as task lines in the Obsidian Tasks format, and a grade
-// weight table. It also edits single task lines in place, and keeps the
+// details, deadlines as task lines with {due}, {start}, {time} and {done}
+// calls, and a grade weight table. It also edits single task lines in place, and keeps the
 // parsed schedule and its change feed in SQLite.
 package schedule
 
@@ -11,7 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
+
+	"myacademia/internal/syntax"
 )
 
 // Doc is a parsed Schedule.md.
@@ -34,11 +35,12 @@ type Course struct {
 	table int // its first table line, 0 if none
 }
 
-// Link is a link on a detail line that holds only links.
+// Link is a link on a detail line that holds only links. Vault is set for
+// a {link} call, whose target is a note or file, not a URL.
 type Link struct {
 	Text   string `json:"text"`
 	Target string `json:"target"`
-	Wiki   bool   `json:"wiki,omitempty"`
+	Vault  bool   `json:"vault,omitempty"`
 }
 
 // Detail is a bullet such as "Office hours: Wed 14:00". Text is markdown.
@@ -91,7 +93,6 @@ var (
 	labelRE   = regexp.MustCompile(`^([^:\[\]()]{1,40}):[ \t]+(.+)$`)
 	delimRE   = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
 	mdLinkRE  = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
-	wikiRE    = regexp.MustCompile(`\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]`)
 	courseSep = regexp.MustCompile(`\s+[-–—]\s+|:\s+`)
 	linkJunk  = regexp.MustCompile(`[\s·•|,/–—-]+`)
 )
@@ -218,27 +219,37 @@ func splitCourse(h string) (code, name string) {
 
 func addDetail(c *Course, s string) {
 	var links []Link
-	for _, m := range wikiRE.FindAllStringSubmatch(s, -1) {
-		text := strings.TrimSpace(m[2])
-		if text == "" {
-			text = path.Base(strings.TrimSpace(m[1]))
+	var rest strings.Builder
+	at := 0
+	for _, call := range syntax.Calls(s) {
+		if call.Name != "link" || call.Err != "" {
+			continue
 		}
-		links = append(links, Link{Text: text, Target: strings.TrimSpace(m[1]), Wiki: true})
+		text, target, _ := syntax.Target(call.Body)
+		if target == "" {
+			continue
+		}
+		if text == "" {
+			text = path.Base(target)
+		}
+		links = append(links, Link{Text: text, Target: target, Vault: true})
+		rest.WriteString(s[at:call.Start])
+		at = call.End
 	}
-	rest := wikiRE.ReplaceAllString(s, "")
-	for _, m := range mdLinkRE.FindAllStringSubmatch(rest, -1) {
+	rest.WriteString(s[at:])
+	for _, m := range mdLinkRE.FindAllStringSubmatch(rest.String(), -1) {
 		links = append(links, Link{Text: strings.TrimSpace(m[1]), Target: m[2]})
 	}
-	rest = mdLinkRE.ReplaceAllString(rest, "")
+	others := mdLinkRE.ReplaceAllString(rest.String(), "")
 	label, text := "", s
 	if m := labelRE.FindStringSubmatch(s); m != nil {
 		label, text = strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
-		if lm := labelRE.FindStringSubmatch(rest); lm != nil {
-			rest = lm[2]
+		if lm := labelRE.FindStringSubmatch(others); lm != nil {
+			others = lm[2]
 		}
 	}
 	// A line of links only, such as "Course page: [Learn](…) · [Piazza](…)".
-	if len(links) > 0 && linkJunk.ReplaceAllString(rest, "") == "" {
+	if len(links) > 0 && linkJunk.ReplaceAllString(others, "") == "" {
 		c.Links = append(c.Links, links...)
 		return
 	}
@@ -330,24 +341,18 @@ func parseTask(s string) (Item, bool) {
 			it.Start = f.value
 		case fieldDone:
 			it.DoneDate = f.value
-		case fieldID:
-			it.ID = f.value // replaced by assignIDs, which uses it
 		}
 	}
 	return it, true
 }
 
 // assignIDs gives each item an id that survives edits to its dates and
-// moves within the file: from its Tasks 🆔 if it has one, else from its
-// course and title.
+// moves within the file, from its course and title.
 func assignIDs(items []Item) {
 	seen := map[string]int{}
 	for i := range items {
 		it := &items[i]
-		key := "id\x00" + it.ID
-		if it.ID == "" {
-			key = "title\x00" + strings.ToLower(it.Course) + "\x00" + strings.ToLower(it.Title)
-		}
+		key := "title\x00" + strings.ToLower(it.Course) + "\x00" + strings.ToLower(it.Title)
 		n := seen[key]
 		seen[key] = n + 1
 		sum := sha256.Sum256([]byte(it.Path + "\x00" + key + "\x00" + strconv.Itoa(n)))
@@ -414,10 +419,4 @@ func singular(w string) string {
 		return w[:len(w)-1]
 	}
 	return w
-}
-
-// ValidDate reports whether s is a real YYYY-MM-DD date.
-func ValidDate(s string) bool {
-	_, err := time.Parse("2006-01-02", s)
-	return err == nil && len(s) == 10
 }

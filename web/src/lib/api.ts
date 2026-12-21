@@ -66,7 +66,7 @@ export interface Backlink {
 export interface CourseLink {
   text: string;
   target: string;
-  wiki?: boolean;
+  vault?: boolean;
 }
 
 export interface Course {

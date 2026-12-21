@@ -11,11 +11,11 @@ Each term has one `Schedule.md` in its folder, such as `Fall 2026/Schedule.md`. 
 
 - A heading per course: `## CS451 - Data-Intensive Distributed Computing`. Under it, a list of links, lecture times, office hours and the late policy.
 - Deadlines are task lines under their course:
-  - `- [ ] A3 Inverted Index 📅 2026-10-26` is due that day.
-  - `⏰ 19:00` after the date gives a time.
-  - Done is `- [x] A1 MapReduce 📅 2026-10-05 ✅ 2026-10-05`, with the day it was finished.
+  - ``- [ ] A3 Inverted Index {due}`2026-10-26` `` is due that day.
+  - `` {time}`19:00` `` after the date gives a time, on a 24-hour clock.
+  - Done is ``- [x] A1 MapReduce {due}`2026-10-05` {done}`2026-10-05` ``, with the day it was finished.
 - A grade-weight table per course, with columns Item and Weight. Each item shows the weight of the row it matches.
-- A `tasks` code block at the top is a query the app shows as a list. Leave it alone.
+- A ` ```{schedule:list} ` block at the top shows the open deadlines as a list. Leave it alone.
 
 ## Reading it
 

@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"myacademia/internal/lease"
 	"myacademia/internal/vault"
 )
 
@@ -119,5 +121,125 @@ func TestBuiltInSkill(t *testing.T) {
 	s := Skill{Name: "session-recap", Text: string(def)}
 	if problem := check(&s); problem != "" {
 		t.Fatal(problem)
+	}
+}
+
+// busyLeases is the web editor holding a lease on one path.
+type busyLeases string
+
+func (b busyLeases) Check(_ context.Context, actor string, paths ...string) error {
+	if actor != "web" && slices.Contains(paths, string(b)) {
+		return &lease.BusyError{Path: string(b)}
+	}
+	return nil
+}
+
+func TestUpdateDefaults(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "vault")
+	os.Mkdir(dir, 0o700)
+	const open = "Skills/slide-notes/SKILL.md"
+	v, err := vault.Open(vault.Options{Dir: dir, MaxFileSize: 1 << 20, Leases: busyLeases(open)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	put := func(p, text string) {
+		t.Helper()
+		if _, err := v.Write(ctx, "web", p, strings.NewReader(text), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(p string) string {
+		t.Helper()
+		f, err := v.Read(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		return string(b)
+	}
+	old := func(rel, text string) {
+		h := vault.HashBytes([]byte(text))
+		oldDefaults[h] = rel
+		t.Cleanup(func() { delete(oldDefaults, h) })
+	}
+	// At an old default: updated. Changed by the user, or open in the
+	// editor: left. Missing: not created.
+	old("how-i-learn/SKILL.md", "an old default\n")
+	old("using-the-vault/SKILL.md", "another old default\n")
+	old("slide-notes/SKILL.md", "an open old default\n")
+	put("Skills/how-i-learn/SKILL.md", "an old default\n")
+	put("Skills/using-the-vault/SKILL.md", "changed by the user\n")
+	put(open, "an open old default\n")
+
+	wrote, err := UpdateDefaults(ctx, v, "server")
+	if err != nil || !slices.Equal(wrote, []string{"Skills/how-i-learn/SKILL.md"}) {
+		t.Fatalf("wrote %v %v", wrote, err)
+	}
+	def, _ := DefaultFile("Skills/how-i-learn/SKILL.md")
+	if get("Skills/how-i-learn/SKILL.md") != string(def) {
+		t.Error("not at the new default")
+	}
+	if get("Skills/using-the-vault/SKILL.md") != "changed by the user\n" || get(open) != "an open old default\n" {
+		t.Error("a file was replaced")
+	}
+	if _, err := v.Stat("Skills/schedule-and-calendar/SKILL.md"); !errors.Is(err, vault.ErrNotFound) {
+		t.Errorf("a missing skill was created: %v", err)
+	}
+	// Once at the new default, nothing more.
+	if wrote, err := UpdateDefaults(ctx, v, "server"); err != nil || len(wrote) != 0 {
+		t.Fatalf("second run: %v %v", wrote, err)
+	}
+}
+
+// No file's current default is listed as an earlier one.
+// The defaults now, by hash. Editing one fails this test: add the hash it
+// had to oldDefaults, so a vault still at it gets the new default, then
+// pin the new hash here.
+var currentDefaults = map[string]string{
+	"session-recap/SKILL.md":         "90cd467e6e2af07f2ada0448998fbec00db621b4f1e005cd40fb66c5024dce97",
+	"how-i-learn/SKILL.md":           "e19175163d954e1a96e22d4b6a8ce13f626dd88abaee30369b20b15bd2a1d393",
+	"schedule-and-calendar/SKILL.md": "cb8d838917af476494dd1b46ee91846c3a5a5a9296866fd27cc55d1c745ce36e",
+	"slide-notes/SKILL.md":           "fe0d05d4b8abe9a11497cd0dcc1b8a106e8d40bcb2e256edcde00c250cf43819",
+	"using-the-vault/SKILL.md":       "8d0277a09edea718b9e58efdb3e5b511d2f81e2a5d2e8085800fdccbb9a2c952",
+	"vault-over-http/SKILL.md":       "78e5e11a629f096f6980efea3846867b99d05491f00980d6aa0f8a4cebb7fc88",
+}
+
+func TestCurrentDefaults(t *testing.T) {
+	seen := map[string]bool{}
+	for _, fsys := range []fs.FS{starter, builtin} {
+		fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			_, rel, _ := strings.Cut(p, "/")
+			b, _ := fs.ReadFile(fsys, p)
+			seen[rel] = true
+			h, pinned := vault.HashBytes(b), currentDefaults[rel]
+			switch {
+			case pinned == "":
+				t.Errorf("%s is new: pin %q here", rel, h)
+			case h != pinned:
+				t.Errorf("%s changed: add %q to oldDefaults, then pin %q here", rel, pinned, h)
+			}
+			return nil
+		})
+	}
+	for rel := range currentDefaults {
+		if !seen[rel] {
+			t.Errorf("%s is pinned but is no default", rel)
+		}
+	}
+}
+
+func TestOldDefaults(t *testing.T) {
+	for h, rel := range oldDefaults {
+		if def, ok := DefaultFile(Dir + "/" + rel); !ok {
+			t.Errorf("%s is not a skill file", rel)
+		} else if vault.HashBytes(def) == h {
+			t.Errorf("%s: its current default is listed as old", rel)
+		}
 	}
 }

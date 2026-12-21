@@ -20,6 +20,15 @@ outside the app: changed Fall 2026/Schedule.md
 Each note has versions, diffs and restore. A restore is a new change, so
 history is never rewritten. `jj -R data/vault log` shows it all.
 
+## Notes
+
+Notes are CommonMark plus plugin calls, such as `` {link}`Lectures` ``,
+`` {embed}`05 - Graphs.pdf#page=7` `` and `` {math}`x^2` ``. Anything the
+app cannot read is shown where it is and listed above the note, with what
+to write instead. Claude cannot save a note that adds one. Notes in
+Obsidian syntax are not converted: ask Claude to fix them. See
+[syntax.md](syntax.md).
+
 ## Backups
 
 Settings, Download backup is a zip of the vault, trash included, without
@@ -49,10 +58,10 @@ not deleted.
 ## Schedule
 
 Each term folder can hold a `Schedule.md`: a `## CODE - Name` heading per
-course, links and details as bullets, deadlines as
-[Obsidian Tasks](https://publish.obsidian.md/tasks/) lines
-(`- [ ] A3 Inverted Index 📅 2026-10-26 ⏰ 19:00`) and grade weights as a
-table. See `testdata/sample-vault/Fall 2026/Schedule.md`.
+course, links and details as bullets, deadlines as task lines
+(``- [ ] A3 Inverted Index {due}`2026-10-26` {time}`19:00` ``) and grade
+weights as a table. See `testdata/sample-vault/Fall 2026/Schedule.md`. A
+` ```{schedule:list} ` block in any note lists deadlines too.
 
 The dashboard shows what is due and a card per course. Ticking a deadline
 off edits only that line. Claude syncs your calendar through its own

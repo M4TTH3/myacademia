@@ -1,0 +1,1817 @@
+[
+  {
+    "name": "plain markdown",
+    "src": "# Title\n\nSome *text* with `code` and a [link](a.md).\n",
+    "nodes": [],
+    "problems": []
+  },
+  {
+    "name": "link",
+    "src": "See {link}`Graphs` and {link}`the lectures <Lectures#PageRank>`.\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "Graphs",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "the lectures <Lectures#PageRank>",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "link to a heading",
+    "src": "Back to {link}`#Summary`.\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "#Summary",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "link without target",
+    "src": "A {link}`` `` here and {link}`text <>`.\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "link",
+        "body": " ",
+        "line": 1,
+        "err": "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`"
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "text <>",
+        "line": 1,
+        "err": "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{link}`` ``",
+        "message": "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`"
+      },
+      {
+        "line": 1,
+        "text": "{link}`text <>`",
+        "message": "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`"
+      }
+    ]
+  },
+  {
+    "name": "embed",
+    "src": "{embed}`05 - Graphs.pdf#page=7`\n\n{embed width=400 height=300}`diagram.png`\n\n{embed}`a figure <fig.svg>`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "embed",
+        "body": "05 - Graphs.pdf#page=7",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "embed",
+        "attrs": [
+          {
+            "key": "width",
+            "value": "400"
+          },
+          {
+            "key": "height",
+            "value": "300"
+          }
+        ],
+        "body": "diagram.png",
+        "line": 3
+      },
+      {
+        "form": "inline",
+        "name": "embed",
+        "body": "a figure <fig.svg>",
+        "line": 5
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "embed attributes",
+    "src": "{embed width=0}`a.png` {embed size=4}`a.png` {embed}`#page=3`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "embed",
+        "attrs": [
+          {
+            "key": "width",
+            "value": "0"
+          }
+        ],
+        "body": "a.png",
+        "line": 1,
+        "err": "width=0 is not allowed. Use {embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`"
+      },
+      {
+        "form": "inline",
+        "name": "embed",
+        "attrs": [
+          {
+            "key": "size",
+            "value": "4"
+          }
+        ],
+        "body": "a.png",
+        "line": 1,
+        "err": "{embed} takes no size. Use {embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`"
+      },
+      {
+        "form": "inline",
+        "name": "embed",
+        "body": "#page=3",
+        "line": 1,
+        "err": "the embed names no file. Write {embed}`deck.pdf#page=3` or {embed}`diagram.png`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{embed width=0}`a.png`",
+        "message": "width=0 is not allowed. Use {embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`"
+      },
+      {
+        "line": 1,
+        "text": "{embed size=4}`a.png`",
+        "message": "{embed} takes no size. Use {embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`"
+      },
+      {
+        "line": 1,
+        "text": "{embed}`#page=3`",
+        "message": "the embed names no file. Write {embed}`deck.pdf#page=3` or {embed}`diagram.png`"
+      }
+    ]
+  },
+  {
+    "name": "math",
+    "src": "Inline {math}`x^2` and {math:display}`\\sum_i x_i` too.\n\n```{math}\na^2 + b^2 = c^2\n```\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x^2",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "math",
+        "command": "display",
+        "body": "\\sum_i x_i",
+        "line": 1
+      },
+      {
+        "form": "fence",
+        "name": "math",
+        "body": "a^2 + b^2 = c^2",
+        "line": 3
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "math with backticks",
+    "src": "{math}``a`b`` and {math}`` `x` ``\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "a`b",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "`x`",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "empty math",
+    "src": "{math}` `\n\n```{math}\n\n```\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": " ",
+        "line": 1,
+        "err": "the math is empty"
+      },
+      {
+        "form": "fence",
+        "name": "math",
+        "line": 3,
+        "err": "the math is empty"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{math}` `",
+        "message": "the math is empty"
+      },
+      {
+        "line": 3,
+        "text": "```{math}",
+        "message": "the math is empty"
+      }
+    ]
+  },
+  {
+    "name": "dates",
+    "src": "- [ ] A3 Inverted Index {due}`2026-10-26` {time}`23:59`\n- [x] A1 {start}`2026-09-01` {due}`2026-09-10` {done}`2026-09-09`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "time",
+        "body": "23:59",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "start",
+        "body": "2026-09-01",
+        "line": 2
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-09-10",
+        "line": 2
+      },
+      {
+        "form": "inline",
+        "name": "done",
+        "body": "2026-09-09",
+        "line": 2
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "bad dates",
+    "src": "{due}`2026-02-30` {time}`7pm` {done}`yesterday` {time}`24:00`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-02-30",
+        "line": 1,
+        "err": "\"2026-02-30\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      },
+      {
+        "form": "inline",
+        "name": "time",
+        "body": "7pm",
+        "line": 1,
+        "err": "\"7pm\" is not a time. Write HH:MM on a 24-hour clock, such as {time}`16:00`"
+      },
+      {
+        "form": "inline",
+        "name": "done",
+        "body": "yesterday",
+        "line": 1,
+        "err": "\"yesterday\" is not a date. Write YYYY-MM-DD, such as {done}`2026-10-26`"
+      },
+      {
+        "form": "inline",
+        "name": "time",
+        "body": "24:00",
+        "line": 1,
+        "err": "\"24:00\" is not a time. Write HH:MM on a 24-hour clock, such as {time}`16:00`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{due}`2026-02-30`",
+        "message": "\"2026-02-30\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      },
+      {
+        "line": 1,
+        "text": "{time}`7pm`",
+        "message": "\"7pm\" is not a time. Write HH:MM on a 24-hour clock, such as {time}`16:00`"
+      },
+      {
+        "line": 1,
+        "text": "{done}`yesterday`",
+        "message": "\"yesterday\" is not a date. Write YYYY-MM-DD, such as {done}`2026-10-26`"
+      },
+      {
+        "line": 1,
+        "text": "{time}`24:00`",
+        "message": "\"24:00\" is not a time. Write HH:MM on a 24-hour clock, such as {time}`16:00`"
+      }
+    ]
+  },
+  {
+    "name": "callout",
+    "src": ":::{callout:note} Title with {math}`x`\nBody with {link}`Graphs`.\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Title with {math}`x`",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "Graphs",
+        "line": 2
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "callout folded",
+    "src": ":::{callout:question fold=closed} What is it?\nAn answer.\n:::\n\n:::{callout:tip fold=open}\nOpen.\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "question",
+        "attrs": [
+          {
+            "key": "fold",
+            "value": "closed"
+          }
+        ],
+        "arg": "What is it?",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "attrs": [
+          {
+            "key": "fold",
+            "value": "open"
+          }
+        ],
+        "line": 5
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "nested containers",
+    "src": "::::{callout:note} Outer\n:::{callout:tip} Inner\nText\n:::\nMore\n::::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "arg": "Inner",
+        "line": 2
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "same colons nest",
+    "src": ":::{callout:note} Outer\n:::{callout:tip} Inner\nText\n:::\nMore\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Outer",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "arg": "Inner",
+        "line": 2
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "callout errors",
+    "src": ":::{callout}\nx\n:::\n\n:::{callout:note fold=maybe}\ny\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "line": 1,
+        "err": "{callout} is not written this way. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "attrs": [
+          {
+            "key": "fold",
+            "value": "maybe"
+          }
+        ],
+        "line": 5,
+        "err": "fold=maybe is not allowed. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout}",
+        "message": "{callout} is not written this way. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      },
+      {
+        "line": 5,
+        "text": ":::{callout:note fold=maybe}",
+        "message": "fold=maybe is not allowed. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      }
+    ]
+  },
+  {
+    "name": "unclosed container",
+    "src": ":::{callout:warning} Careful\nThis never ends.\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "warning",
+        "arg": "Careful",
+        "line": 1
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout:warning} Careful",
+        "message": "{callout:warning} is not closed. End it with a line of :::"
+      }
+    ]
+  },
+  {
+    "name": "stray closer",
+    "src": "Text\n\n:::\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 3,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
+    "name": "short closer inside",
+    "src": "::::{callout:note}\nx\n:::\n::::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      }
+    ],
+    "problems": [
+      {
+        "line": 3,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
+    "name": "schedule list",
+    "src": "```{schedule:list}\nterm: Fall 2026\nstatus: open\nlimit: 10\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "term: Fall 2026\nstatus: open\nlimit: 10",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "schedule list errors",
+    "src": "```{schedule:list}\nstatus: soon\n```\n\n```{schedule}\n```\n\n```{schedule:list} Upcoming\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "status: soon",
+        "line": 1,
+        "err": "status is open, done or all"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "line": 5,
+        "err": "{schedule} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+      },
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "arg": "Upcoming",
+        "line": 8,
+        "err": "{schedule:list} takes nothing after the braces. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:list}",
+        "message": "status is open, done or all"
+      },
+      {
+        "line": 5,
+        "text": "```{schedule}",
+        "message": "{schedule} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+      },
+      {
+        "line": 8,
+        "text": "```{schedule:list} Upcoming",
+        "message": "{schedule:list} takes nothing after the braces. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+      }
+    ]
+  },
+  {
+    "name": "unclosed fence",
+    "src": "```{math}\nx^2\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "math",
+        "body": "x^2",
+        "line": 1,
+        "err": "the ```{math} block is not closed"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{math}",
+        "message": "the ```{math} block is not closed"
+      }
+    ]
+  },
+  {
+    "name": "wrong forms",
+    "src": ":::{math}\nx\n:::\n\n```{link}\nGraphs\n```\n\n```{callout:note}\nx\n```\n\nInline {callout:note}`x` and {schedule:list}`x`.\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "math",
+        "line": 1,
+        "err": "{math} is not written this way. Use {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      },
+      {
+        "form": "fence",
+        "name": "link",
+        "body": "Graphs",
+        "line": 5,
+        "err": "{link} is not written this way. Use {link}`Note`, {link}`Note#Heading` or {link}`shown text <Note#Heading>`"
+      },
+      {
+        "form": "fence",
+        "name": "callout",
+        "command": "note",
+        "body": "x",
+        "line": 9,
+        "err": "{callout:note} is not written this way. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      },
+      {
+        "form": "inline",
+        "name": "callout",
+        "command": "note",
+        "body": "x",
+        "line": 13,
+        "err": "{callout:note} is not written this way. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      },
+      {
+        "form": "inline",
+        "name": "schedule",
+        "command": "list",
+        "body": "x",
+        "line": 13,
+        "err": "{schedule:list} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{math}",
+        "message": "{math} is not written this way. Use {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      },
+      {
+        "line": 5,
+        "text": "```{link}",
+        "message": "{link} is not written this way. Use {link}`Note`, {link}`Note#Heading` or {link}`shown text <Note#Heading>`"
+      },
+      {
+        "line": 9,
+        "text": "```{callout:note}",
+        "message": "{callout:note} is not written this way. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      },
+      {
+        "line": 13,
+        "text": "{callout:note}`x`",
+        "message": "{callout:note} is not written this way. Use :::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+      },
+      {
+        "line": 13,
+        "text": "{schedule:list}`x`",
+        "message": "{schedule:list} is not written this way. Use a ```{schedule:list} block of term, course, status, from, to and limit lines"
+      }
+    ]
+  },
+  {
+    "name": "unknown plugin",
+    "src": "{mermaid}`graph TD` and\n\n```{chart}\n```\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "mermaid",
+        "body": "graph TD",
+        "line": 1,
+        "err": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      },
+      {
+        "form": "fence",
+        "name": "chart",
+        "line": 3,
+        "err": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{mermaid}`graph TD`",
+        "message": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      },
+      {
+        "line": 3,
+        "text": "```{chart}",
+        "message": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      }
+    ]
+  },
+  {
+    "name": "bad headers",
+    "src": "{Math}`x` {math:}`x` {link x}`y` {embed width=\"4\"}`a.png` {embed width=1 width=2}`a.png` {}`x`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "",
+        "body": "x",
+        "line": 1,
+        "err": "bad plugin call {Math}: names are lower-case letters, digits and -, as in {name} or {name:command}"
+      },
+      {
+        "form": "inline",
+        "name": "",
+        "body": "x",
+        "line": 1,
+        "err": "bad plugin call {math:}: names are lower-case letters, digits and -, as in {name} or {name:command}"
+      },
+      {
+        "form": "inline",
+        "name": "",
+        "body": "y",
+        "line": 1,
+        "err": "bad plugin call {link x}: attributes are key=value, as in width=400"
+      },
+      {
+        "form": "inline",
+        "name": "",
+        "body": "a.png",
+        "line": 1,
+        "err": "bad plugin call {embed width=\"4\"}: attributes are key=value, as in width=400"
+      },
+      {
+        "form": "inline",
+        "name": "",
+        "body": "a.png",
+        "line": 1,
+        "err": "bad plugin call {embed width=1 width=2}: width is set twice"
+      },
+      {
+        "form": "inline",
+        "name": "",
+        "body": "x",
+        "line": 1,
+        "err": "bad plugin call {}: it names no plugin"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{Math}`x`",
+        "message": "bad plugin call {Math}: names are lower-case letters, digits and -, as in {name} or {name:command}"
+      },
+      {
+        "line": 1,
+        "text": "{math:}`x`",
+        "message": "bad plugin call {math:}: names are lower-case letters, digits and -, as in {name} or {name:command}"
+      },
+      {
+        "line": 1,
+        "text": "{link x}`y`",
+        "message": "bad plugin call {link x}: attributes are key=value, as in width=400"
+      },
+      {
+        "line": 1,
+        "text": "{embed width=\"4\"}`a.png`",
+        "message": "bad plugin call {embed width=\"4\"}: attributes are key=value, as in width=400"
+      },
+      {
+        "line": 1,
+        "text": "{embed width=1 width=2}`a.png`",
+        "message": "bad plugin call {embed width=1 width=2}: width is set twice"
+      },
+      {
+        "line": 1,
+        "text": "{}`x`",
+        "message": "bad plugin call {}: it names no plugin"
+      }
+    ]
+  },
+  {
+    "name": "not calls",
+    "src": "{math} `x` and {math}\n`x`, \\{math}`x`, `{math}`x``, {a{b}`c`, {math}`unclosed\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "b",
+        "body": "c",
+        "line": 2,
+        "err": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": "{b}`c`",
+        "message": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      }
+    ]
+  },
+  {
+    "name": "code is skipped",
+    "src": "```\n[[Graphs]] $x$ {nope}`x`\n```\n\n~~~ python\n$$\n~~~\n\nIndented `[[x]]` code.\n",
+    "nodes": [],
+    "problems": []
+  },
+  {
+    "name": "multi-line call",
+    "src": "Text {math}`a +\nb` after.\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "a + b",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "front matter",
+    "src": "---\ntitle: \"[[x]]\"\ntags: [a]\n---\n\n{link}`Graphs`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "Graphs",
+        "line": 6
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "obsidian links",
+    "src": "See [[Graphs]], [[Lectures#PageRank|the lectures]] and [[#Summary]].\n\n| a | [[x\\|y]] |\n| - | - |\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "[[Graphs]]",
+        "message": "Obsidian link. Write {link}`Graphs`"
+      },
+      {
+        "line": 1,
+        "text": "[[Lectures#PageRank|the lectures]]",
+        "message": "Obsidian link. Write {link}`the lectures <Lectures#PageRank>`"
+      },
+      {
+        "line": 1,
+        "text": "[[#Summary]]",
+        "message": "Obsidian link. Write {link}`#Summary`"
+      },
+      {
+        "line": 3,
+        "text": "[[x|y]]",
+        "message": "Obsidian link. Write {link}`y <x>`"
+      }
+    ]
+  },
+  {
+    "name": "obsidian embeds",
+    "src": "![[05 - Graphs.pdf#page=7]]\n\n![[diagram.png|400]] ![[photo.jpg|600x300]] ![[fig.svg|A figure]]\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "![[05 - Graphs.pdf#page=7]]",
+        "message": "Obsidian embed. Write {embed}`05 - Graphs.pdf#page=7`"
+      },
+      {
+        "line": 3,
+        "text": "![[diagram.png|400]]",
+        "message": "Obsidian embed. Write {embed width=400}`diagram.png`"
+      },
+      {
+        "line": 3,
+        "text": "![[photo.jpg|600x300]]",
+        "message": "Obsidian embed. Write {embed width=600 height=300}`photo.jpg`"
+      },
+      {
+        "line": 3,
+        "text": "![[fig.svg|A figure]]",
+        "message": "Obsidian embed. Write {embed}`A figure <fig.svg>`"
+      }
+    ]
+  },
+  {
+    "name": "not obsidian links",
+    "src": "[[]] [[|x]] ![[#x]] [[a\nb]] [[a]b]]\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "[[#x]]",
+        "message": "Obsidian link. Write {link}`#x`"
+      }
+    ]
+  },
+  {
+    "name": "obsidian math",
+    "src": "Cost $x^2$ and $$\\sum$$ inline.\n\nNot $5 or $10, nor $ x or y $.\n\n$$\na = b\n$$\n\n$$c = d$$\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "$x^2$",
+        "message": "Obsidian math. Write {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      },
+      {
+        "line": 1,
+        "text": "$$\\sum$$",
+        "message": "Obsidian math. Write {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      },
+      {
+        "line": 5,
+        "text": "$$",
+        "message": "Obsidian display math. Write a ```{math} block"
+      },
+      {
+        "line": 9,
+        "text": "$$c = d$$",
+        "message": "Obsidian display math. Write a ```{math} block"
+      }
+    ]
+  },
+  {
+    "name": "obsidian math escapes",
+    "src": "\\$x$ and $a\\$b$.\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "$a\\$b$",
+        "message": "Obsidian math. Write {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      }
+    ]
+  },
+  {
+    "name": "obsidian callouts",
+    "src": "> [!note]- Title\n> Body [[x]]\n\n> plain quote\n> [!tip] not a head\n\n> > [!warning] nested\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "[!note]- Title",
+        "message": "Obsidian callout. Write :::{callout:note fold=closed} Title and end it with :::"
+      },
+      {
+        "line": 2,
+        "text": "[[x]]",
+        "message": "Obsidian link. Write {link}`x`"
+      },
+      {
+        "line": 7,
+        "text": "[!warning] nested",
+        "message": "Obsidian callout. Write :::{callout:warning} nested and end it with :::"
+      }
+    ]
+  },
+  {
+    "name": "obsidian task dates",
+    "src": "- [ ] A3 📅 2026-10-26 ⏰ 7:00 pm\n- [x] A1 📅 2026-09-10 ✅ 2026-09-09 🛫 2026-09-01\n\nProse 📅 2026-10-26 is not a task.\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "📅 2026-10-26",
+        "message": "Obsidian task date. Write {due}`2026-10-26`"
+      },
+      {
+        "line": 1,
+        "text": "⏰ 7:00 pm",
+        "message": "Obsidian task date. Write {time}`19:00`"
+      },
+      {
+        "line": 2,
+        "text": "📅 2026-09-10",
+        "message": "Obsidian task date. Write {due}`2026-09-10`"
+      },
+      {
+        "line": 2,
+        "text": "✅ 2026-09-09",
+        "message": "Obsidian task date. Write {done}`2026-09-09`"
+      },
+      {
+        "line": 2,
+        "text": "🛫 2026-09-01",
+        "message": "Obsidian task date. Write {start}`2026-09-01`"
+      }
+    ]
+  },
+  {
+    "name": "obsidian tasks query",
+    "src": "```tasks\nnot done\n```\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```tasks",
+        "message": "Obsidian Tasks query. Write a ```{schedule:list} block"
+      }
+    ]
+  },
+  {
+    "name": "table with calls",
+    "src": "| Item | Due |\n| --- | --- |\n| A1 | {due}`2026-09-10` |\n| A2 | [[A2]] |\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-09-10",
+        "line": 3
+      }
+    ],
+    "problems": [
+      {
+        "line": 4,
+        "text": "[[A2]]",
+        "message": "Obsidian link. Write {link}`A2`"
+      }
+    ]
+  },
+  {
+    "name": "lists and quotes",
+    "src": "- item {link}`a`\n  continued {math}`x`\n- second [[b]]\n\n> quoted {link}`c`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "a",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x",
+        "line": 2
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "c",
+        "line": 5
+      }
+    ],
+    "problems": [
+      {
+        "line": 3,
+        "text": "[[b]]",
+        "message": "Obsidian link. Write {link}`b`"
+      }
+    ]
+  },
+  {
+    "name": "heading with calls",
+    "src": "## {math}`x` and {link}`y`\nNext line {link}`z`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "y",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "z",
+        "line": 2
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "pipe in a math cell",
+    "src": "| a | b |\n| - | - |\n| {math}`P(A\\|B)` | c |\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "P(A|B)",
+        "line": 3
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "list fence",
+    "src": "1. ```python\n   x = 1\n   ```\n- ```{math}\n  a^2\n  ```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "math",
+        "body": "a^2",
+        "line": 4
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "indented code",
+    "src": "    {math}`x` [[a]]\n\ntext {math}`y`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "y",
+        "line": 3
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "call in double backticks",
+    "src": "{math}``a`b`` and {math}` `` `\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "a`b",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "``",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "unclosed front matter",
+    "src": "---\ntitle: x\n\n{math}`a`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "a",
+        "line": 4
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "lone carriage return",
+    "src": "a {math}`x`\rb {due}`2026-13-01`\r",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-13-01",
+        "line": 2,
+        "err": "\"2026-13-01\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": "{due}`2026-13-01`",
+        "message": "\"2026-13-01\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ]
+  },
+  {
+    "name": "container with a fence",
+    "src": ":::{callout:note} T\n```\n:::\n```\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "T",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "container in a list ends with it",
+    "src": ":::{callout:note}\n- :::{callout:tip}\n  x\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": ":::{callout:tip}",
+        "message": "{callout:tip} is not closed. End it with a line of :::"
+      },
+      {
+        "line": 4,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
+    "name": "fence in a list ends with it",
+    "src": ":::{callout:note}\n- ```\n  x\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout:note}",
+        "message": "{callout:note} is not closed. End it with a line of :::"
+      },
+      {
+        "line": 4,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
+    "name": "fence in a quote ends with it",
+    "src": ":::{callout:note}\n> ```\n> x\n\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "lazy line in a container quote",
+    "src": ":::{callout:note}\n> :::{callout:tip}\n> x\nlazy\n> :::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "tip",
+        "line": 2
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "indented opener is code",
+    "src": ":::{callout:note}\n    :::{callout:tip}\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "obsidian callout after a quote line",
+    "src": "> \n> [!note] T\n> body\n\n- > [!tip] U\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 2,
+        "text": "[!note] T",
+        "message": "Obsidian callout. Write :::{callout:note} T and end it with :::"
+      },
+      {
+        "line": 5,
+        "text": "- > [!tip] U",
+        "message": "Obsidian callout. Write :::{callout:tip} U and end it with :::"
+      }
+    ]
+  },
+  {
+    "name": "lazy lines in nested quotes",
+    "src": "> > a [[x]]\nb [[y]]\n> c $z$\n",
+    "nodes": [],
+    "problems": [
+      {
+        "line": 1,
+        "text": "[[x]]",
+        "message": "Obsidian link. Write {link}`x`"
+      },
+      {
+        "line": 2,
+        "text": "[[y]]",
+        "message": "Obsidian link. Write {link}`y`"
+      },
+      {
+        "line": 3,
+        "text": "$z$",
+        "message": "Obsidian math. Write {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      }
+    ]
+  },
+  {
+    "name": "reference definitions are text",
+    "src": "[ref]: http://x.com\n\n[ref] {math}`a`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "a",
+        "line": 3
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "call in image alt",
+    "src": "![alt {math}`z`](i.png) ![[[x]]](j.png)\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "z",
+        "line": 1
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "[[x]]",
+        "message": "Obsidian link. Write {link}`x`"
+      }
+    ]
+  },
+  {
+    "name": "bare links need a scheme",
+    "src": "http://x.com/[[q]] www.x.com/$a$ a@b.com ]http://m/{x}`q` (http://x.com/[[r]])\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "x",
+        "body": "q",
+        "line": 1,
+        "err": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "$a$",
+        "message": "Obsidian math. Write {math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block"
+      },
+      {
+        "line": 1,
+        "text": "{x}`q`",
+        "message": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time"
+      }
+    ]
+  },
+  {
+    "name": "table header with fewer cells",
+    "src": "a | b\n- | - | -\n{math}`x`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x",
+        "line": 3
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "table ends at a lazy line",
+    "src": "* a|b\n  -|-\n{}`x`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "",
+        "body": "x",
+        "line": 3,
+        "err": "bad plugin call {}: it names no plugin"
+      }
+    ],
+    "problems": [
+      {
+        "line": 3,
+        "text": "{}`x`",
+        "message": "bad plugin call {}: it names no plugin"
+      }
+    ]
+  },
+  {
+    "name": "table ends at indented code",
+    "src": "a|b\n-|-\n    {}`x`\ny {}`z`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "",
+        "body": "z",
+        "line": 4,
+        "err": "bad plugin call {}: it names no plugin"
+      }
+    ],
+    "problems": [
+      {
+        "line": 4,
+        "text": "{}`z`",
+        "message": "bad plugin call {}: it names no plugin"
+      }
+    ]
+  },
+  {
+    "name": "fence blank lines in a list item",
+    "src": "- ```{math}\n  a\n\n  b\n  ```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "math",
+        "body": "a\n\nb",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "containers nest 20 deep",
+    "src": ":::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\n:::{callout:note}\nx\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 2
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 3
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 4
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 5
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 6
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 7
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 8
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 9
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 10
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 11
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 12
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 13
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 14
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 15
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 16
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 17
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 18
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 19
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 20
+      }
+    ],
+    "problems": [
+      {
+        "line": 21,
+        "text": ":::{callout:note}",
+        "message": "containers nest at most 20 deep"
+      },
+      {
+        "line": 43,
+        "text": ":::",
+        "message": "this ::: closes nothing"
+      }
+    ]
+  },
+  {
+    "name": "schedule list: limit out of range",
+    "src": "```{schedule:list}\nlimit: 500\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "limit: 500",
+        "line": 1,
+        "err": "limit is a number from 1 to 100"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:list}",
+        "message": "limit is a number from 1 to 100"
+      }
+    ]
+  },
+  {
+    "name": "schedule list: unknown field",
+    "src": "```{schedule:list}\nweek: 3\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "week: 3",
+        "line": 1,
+        "err": "unknown field week. The fields are term, course, status, from, to and limit"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:list}",
+        "message": "unknown field week. The fields are term, course, status, from, to and limit"
+      }
+    ]
+  },
+  {
+    "name": "schedule list: from is a date",
+    "src": "```{schedule:list}\nfrom: tomorrow\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "from: tomorrow",
+        "line": 1,
+        "err": "from is a date, YYYY-MM-DD"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:list}",
+        "message": "from is a date, YYYY-MM-DD"
+      }
+    ]
+  },
+  {
+    "name": "schedule list: a line that is not a field",
+    "src": "```{schedule:list}\nterm: Fall 2026\njust words\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "term: Fall 2026\njust words",
+        "line": 1,
+        "err": "line 2 is not field: value"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:list}",
+        "message": "line 2 is not field: value"
+      }
+    ]
+  },
+  {
+    "name": "schedule list: a field set twice",
+    "src": "```{schedule:list}\nterm: Fall 2026\nterm: Winter 2027\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "schedule",
+        "command": "list",
+        "body": "term: Fall 2026\nterm: Winter 2027",
+        "line": 1,
+        "err": "term is set twice"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{schedule:list}",
+        "message": "term is set twice"
+      }
+    ]
+  },
+  {
+    "name": "container braces not closed",
+    "src": ":::{callout:note\nx\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "",
+        "line": 1,
+        "err": "bad plugin call {callout:note: the braces are not closed"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{callout:note",
+        "message": "bad plugin call {callout:note: the braces are not closed"
+      }
+    ]
+  },
+  {
+    "name": "fence braces not closed",
+    "src": "```{math\nx\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "",
+        "body": "x",
+        "line": 1,
+        "err": "bad plugin call {math: the braces are not closed"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{math",
+        "message": "bad plugin call {math: the braces are not closed"
+      }
+    ]
+  },
+  {
+    "name": "whitespace: a no-break space splits a header",
+    "src": "{embed width=4}`p.png`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "embed",
+        "attrs": [
+          {
+            "key": "width",
+            "value": "4"
+          }
+        ],
+        "body": "p.png",
+        "line": 1
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "whitespace: a byte order mark is trimmed",
+    "src": "```{math}﻿\nx\n```\n\n{due}`﻿2026-10-26`\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "math",
+        "body": "x",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "﻿2026-10-26",
+        "line": 5,
+        "err": "\"﻿2026-10-26\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 5,
+        "text": "{due}`﻿2026-10-26`",
+        "message": "\"﻿2026-10-26\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ]
+  },
+  {
+    "name": "whitespace: U+0085 is not trimmed",
+    "src": "{due}`2026-10-26`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 1,
+        "err": "\"2026-10-26\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{due}`2026-10-26`",
+        "message": "\"2026-10-26\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ]
+  },
+  {
+    "name": "whitespace: a line separator before a callout title",
+    "src": ":::{callout:note}\u2028Title\nx\n:::\n\n> [!tip]\u2028T\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "arg": "Title",
+        "line": 1
+      }
+    ],
+    "problems": [
+      {
+        "line": 5,
+        "text": "[!tip]\u2028T",
+        "message": "Obsidian callout. Write :::{callout:tip} T and end it with :::"
+      }
+    ]
+  }
+]

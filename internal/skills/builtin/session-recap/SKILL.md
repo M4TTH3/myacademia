@@ -27,25 +27,26 @@ A session holds one learning thread: the files it used and a recap of what the u
 
 No. The values of all the nodes add up to 1, so each holds a share, such as 0.25 on four nodes.
 
-![[pagerank-four-nodes.svg|380]]
+{embed width=380}`pagerank-four-nodes.svg`
 
-> [!insight] What made it click
-> "The v's sum to 1" is about the total, not one node.
+:::{callout:insight} What made it click
+"The v's sum to 1" is about the total, not one node.
+:::
 
-Source: [[05 - Graphs.pdf#page=47|05 - Graphs, slide 47]]
+Source: {link}`05 - Graphs, slide 47 <05 - Graphs.pdf#page=47>`
 ```
 
 - `##` groups entries by topic. Each entry is a `###` heading: the question or topic in the user's words.
 - Then the answer that landed, in a line or two.
 - The diagram or worked example that helped, when there was one: an embed, a short worked example with real numbers, or a small table.
-- `> [!insight] What made it click`, only when a misreading blocked them and one idea cleared it.
-- `Source:` a link to the slide or page, such as `[[05 - Graphs.pdf#page=47|05 - Graphs, slide 47]]` or `[[Lectures#PageRank]]`.
+- `:::{callout:insight} What made it click` … `:::`, only when a misreading blocked them and one idea cleared it.
+- `Source:` a link to the slide or page, such as `` {link}`05 - Graphs, slide 47 <05 - Graphs.pdf#page=47>` `` or `` {link}`Lectures#PageRank` ``.
 
 Leave out repeated attempts at the same explanation, definitions they now use freely, and anything they did not ask about.
 
 ## Diagrams and working files
 
-- Save a diagram in the session's folder and embed it. Write an SVG with `write_file`, such as `Sessions/CS451 questions/pagerank.svg`, then `![[pagerank.svg]]`. Upload a PNG over HTTP (skill vault-over-http). Or embed the slide itself: `![[05 - Graphs.pdf#page=47]]`.
+- Save a diagram in the session's folder and embed it. Write an SVG with `write_file`, such as `Sessions/CS451 questions/pagerank.svg`, then `` {embed}`pagerank.svg` ``. Upload a PNG over HTTP (skill vault-over-http). Or embed the slide itself: `` {embed}`05 - Graphs.pdf#page=47` ``.
 - An SVG needs a `viewBox`, plain shapes and text, no scripts. The app shows it on a white card, so draw in dark ink.
 - Park unfinished material in the session's folder too, such as a worked example or a draft note. When it becomes a real note, `move` it to its course folder. The session follows the move.
 

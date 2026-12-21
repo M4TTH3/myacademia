@@ -28,6 +28,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
 )
 
@@ -861,10 +862,15 @@ func plainText(s string) bool {
 	return utf8.ValidString(s)
 }
 
+// cleanTitle checks a session's title. It heads the recap note, so a call
+// or Obsidian syntax in it would read as one or be a problem there.
 func cleanTitle(t string) (string, error) {
 	t = strings.Join(strings.Fields(t), " ")
 	if t == "" || utf8.RuneCountInString(t) > maxTitle || !plainText(t) {
 		return "", &InputError{"the title must be 1 to 120 characters of text"}
+	}
+	if doc := syntax.Parse("# " + t); len(doc.Nodes) > 0 || len(doc.Problems) > 0 {
+		return "", &InputError{"the title must be plain text, without plugin calls or Obsidian syntax"}
 	}
 	return t, nil
 }

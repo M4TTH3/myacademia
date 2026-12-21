@@ -31,6 +31,7 @@ const paths = {
   external: <path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />,
   pin: <path d="M5.5 2.5h5M6.5 2.5v3.75L4.5 9.5h7l-2-3.25V2.5M8 9.5v4" />,
   split: <><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M8 3v10" /></>,
+  alert: <><path d="M8 2.25 14 13H2z" /><path d="M8 6.5v3M8 11.25h.01" /></>,
 };
 
 export type IconName = keyof typeof paths;

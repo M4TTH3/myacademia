@@ -15,9 +15,10 @@ import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
 import { editorLocator, noteLocator, usePlace } from "../lib/tabs.ts";
 import { baseName, fileUrl, joinPath, kindOf, parentOf, slugify } from "../lib/paths.ts";
-import type { TaskInfo } from "../markdown/obsidian.ts";
 import { parse } from "../markdown/parse.ts";
+import { roleCall } from "../markdown/plugins.ts";
 import { Markdown, type RenderOptions } from "../markdown/render.tsx";
+import type { Problem, TaskInfo } from "../markdown/syntax.ts";
 import { setTask, today } from "../markdown/tasks.ts";
 
 const LEASE_RENEW_MS = 45_000;
@@ -122,6 +123,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
 
   const outline = (parsed.env.headings ?? []).filter((h) => h.level >= 2 && h.level <= 3);
   const holder = file.lease && file.lease.holder !== "web" ? actorName(file.lease.holder) : "";
+  const problems = parsed.env.problems ?? [];
 
   return (
     <>
@@ -132,10 +134,11 @@ function ReadNote({ file, hash, reload, edit, refused }: {
       </Bar>
       <div className="page">
         <div className="read">
-          {(holder || refused) && (
+          {(holder || refused || problems.length > 0) && (
             <div className="read-top">
               {holder && <p className="lease">{holder} is editing this note. It updates here as they save.</p>}
               {refused && <div className="notice is-strong" role="alert"><span>{refused}</span></div>}
+              <Problems problems={problems} />
             </div>
           )}
           <article className="prose" ref={setContent}>
@@ -163,6 +166,21 @@ function ReadNote({ file, hash, reload, edit, refused }: {
         </div>
       </div>
     </>
+  );
+}
+
+/** What the syntax check found, by line, so it can be fixed in the editor. */
+function Problems({ problems }: { problems: Problem[] }) {
+  if (problems.length === 0) return null;
+  const shown = problems.slice(0, 12);
+  return (
+    <div className="notice syntax-notice" role="note">
+      <b>{problems.length === 1 ? "One spot is not written in the note syntax." : `${problems.length} spots are not written in the note syntax.`}</b>
+      <ul>
+        {shown.map((p, i) => <li key={i}><span className="num">Line {p.line}</span>{p.message}</li>)}
+        {problems.length > shown.length && <li>And {problems.length - shown.length} more.</li>}
+      </ul>
+    </div>
   );
 }
 
@@ -240,10 +258,19 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     }
   }, [path]);
 
+  // The check runs on a pause in typing, not on every key.
+  const [problems, setProblems] = useState<Problem[]>(() => parse(file.text ?? "").env.problems ?? []);
+  const checkTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(checkTimer.current), []);
+
   const changed = () => {
     setStatus("unsaved");
     clearTimeout(timer.current);
     timer.current = setTimeout(save, AUTOSAVE_MS);
+    clearTimeout(checkTimer.current);
+    checkTimer.current = setTimeout(() => {
+      if (editor.current) setProblems(parse(editor.current.value()).env.problems ?? []);
+    }, 600);
   };
 
   // Hold the lease while editing, and let it go on leaving.
@@ -285,6 +312,7 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     try {
       const f = (await api.get(path)) as FileData;
       editor.current?.reset(f.text ?? "");
+      setProblems(parse(f.text ?? "").env.problems ?? []);
       known.current.add(f.hash);
       base.current = f.hash;
       saved.current = f.text ?? "";
@@ -349,7 +377,7 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
       // A bare name would resolve to another file of the same name, so use the full path then.
       return res.files.map((w) => {
         const clash = app.tree.some((e) => e.type === "file" && e.path !== w.path && baseName(e.path).toLowerCase() === w.name.toLowerCase());
-        return `![[${clash ? w.path : w.name}]]`;
+        return roleCall("embed", clash ? w.path : w.name);
       }).join("\n");
     } catch (e) {
       toast(diskFull(e) ? "The server's disk is full, so the image was not uploaded." : `Not uploaded: ${why(e)}`);
@@ -389,6 +417,7 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
               {!conflict && problem && <span className="notice-actions"><button className="btn" type="button" onClick={() => save()}>Try again</button></span>}
             </div>
           ) : !conflict && <p className="lease">You have this note open for editing. Claude will wait until you are done.</p>}
+          {!conflict && <Problems problems={problems} />}
           {cm ? (
             <cm.Editor handle={editor} initial={file.text ?? ""} atEnd={fresh} onChange={changed} onSave={save} onFiles={onFiles}
               label="Markdown source" onReady={() => setReady(true)} />

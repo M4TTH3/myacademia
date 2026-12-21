@@ -7,7 +7,7 @@ A self-hosted, single-user study vault, with a door for Claude.
 | Plain files | your vault is ordinary folders of markdown and course files |
 | History | every change committed to jj, with who made it |
 | Reader | notes, PDFs and slides, made for a phone |
-| Obsidian syntax | links, embeds, callouts and math |
+| Note syntax | CommonMark plus plugin calls for links, embeds, math, callouts and dates |
 | Search | full text, links and backlinks |
 | Claude | MCP tools and skills at `/mcp`, full or read-only keys |
 | Schedule | each term's `Schedule.md` becomes deadlines and a dashboard |
@@ -16,8 +16,8 @@ A self-hosted, single-user study vault, with a door for Claude.
 | Tabs | pinned files that keep your place, a split view, and tabs per session |
 | Backups | one zip from Settings |
 
-How each works: [docs/guide.md](docs/guide.md). The API:
-[docs/api.md](docs/api.md).
+How each works: [docs/guide.md](docs/guide.md). The note syntax:
+[docs/syntax.md](docs/syntax.md). The API: [docs/api.md](docs/api.md).
 
 ## Run locally
 

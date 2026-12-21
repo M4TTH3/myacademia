@@ -1,5 +1,5 @@
 // Package index keeps a searchable index of the vault in SQLite: each file's
-// size, mtime and hash, the full text of text files, and the [[wikilinks]].
+// size, mtime and hash, the full text of text files, and the links between notes.
 //
 // The index is a cache that can be rebuilt from the files at any time.
 // Hidden paths, the trash among them, are never indexed.
@@ -44,15 +44,20 @@ type Stats struct {
 	Removed int `json:"removed"` // gone from the vault
 }
 
+// parserVersion is stored with each indexed file. Bump it when what is
+// taken from a file changes, such as its links, so every file is read again.
+const parserVersion = 1
+
 type row struct {
-	size  int64
-	mtime int64
-	hash  string
+	size   int64
+	mtime  int64
+	hash   string
+	parser int
 }
 
 // Reconcile brings the index in line with the files on disk. A file whose
 // size and mtime match its row is skipped. Otherwise it is re-indexed if
-// its hash differs.
+// its hash differs. A file read by an older parserVersion is re-indexed.
 func (x *Index) Reconcile(ctx context.Context) (Stats, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -81,14 +86,14 @@ func (x *Index) Rebuild(ctx context.Context) (Stats, error) {
 
 func (x *Index) reconcile(ctx context.Context) (Stats, error) {
 	known := map[string]row{}
-	rows, err := x.db.QueryContext(ctx, `SELECT path, size, mtime, hash FROM files`)
+	rows, err := x.db.QueryContext(ctx, `SELECT path, size, mtime, hash, parser FROM files`)
 	if err != nil {
 		return Stats{}, err
 	}
 	for rows.Next() {
 		var p string
 		var r row
-		if err := rows.Scan(&p, &r.size, &r.mtime, &r.hash); err != nil {
+		if err := rows.Scan(&p, &r.size, &r.mtime, &r.hash, &r.parser); err != nil {
 			rows.Close()
 			return Stats{}, err
 		}
@@ -107,7 +112,9 @@ func (x *Index) reconcile(ctx context.Context) (Stats, error) {
 		}
 		seen[e.Path] = true
 		r, ok := known[e.Path]
-		if ok && r.size == e.Size && r.mtime == e.Modified.UnixNano() {
+		if r.parser != parserVersion {
+			r.hash = "" // read it again
+		} else if ok && r.size == e.Size && r.mtime == e.Modified.UnixNano() {
 			return nil
 		}
 		changed, err := x.indexFile(ctx, e.Path, r.hash)
@@ -197,11 +204,11 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 	defer tx.Rollback()
 	var id int64
 	err = tx.QueryRowContext(ctx,
-		`INSERT INTO files (path, name_key, size, mtime, hash, title) VALUES (?, ?, ?, ?, ?, ?)
+		`INSERT INTO files (path, name_key, size, mtime, hash, title, parser) VALUES (?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (path) DO UPDATE SET name_key = excluded.name_key, size = excluded.size,
-		   mtime = excluded.mtime, hash = excluded.hash, title = excluded.title
+		   mtime = excluded.mtime, hash = excluded.hash, title = excluded.title, parser = excluded.parser
 		 RETURNING id`,
-		p, nameKey(p), f.Size, f.Modified.UnixNano(), f.Hash, title).Scan(&id)
+		p, nameKey(p), f.Size, f.Modified.UnixNano(), f.Hash, title, parserVersion).Scan(&id)
 	if err != nil {
 		return false, err
 	}

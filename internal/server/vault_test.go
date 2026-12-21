@@ -447,7 +447,7 @@ func TestZips(t *testing.T) {
 func TestSearchAndLinksRoutes(t *testing.T) {
 	ts := newTestServer(t)
 	s := ts.signIn()
-	ts.put(s, "", "notes/Graphs.md", "# Graphs\nbreadth first [[Other]]", "", http.StatusCreated)
+	ts.put(s, "", "notes/Graphs.md", "# Graphs\nbreadth first {link}`Other`", "", http.StatusCreated)
 	ts.put(s, "", "Other.md", "other", "", http.StatusCreated)
 
 	res := decode[struct {

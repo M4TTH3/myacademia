@@ -14,8 +14,11 @@ and session tokens never show up in logs, data, responses or history.
 React and TypeScript, built with Vite. Everything is bundled, and the
 Content-Security-Policy allows nothing else.
 
-- `src/markdown/obsidian.ts` parses Obsidian syntax. Notes render as React
-  elements, so raw HTML shows as text.
+- `src/markdown/syntax.ts` is the markdown-it plugin for the note syntax
+  and `plugins.ts` its plugins. It follows `internal/syntax`, and both are
+  tested against `internal/syntax/testdata/cases.json`: change a rule in
+  both, then run `go test ./internal/syntax -args -update` and read the diff.
+  Notes render as React elements, so raw HTML shows as text.
 - `src/lib/links.ts` resolves links like `internal/index/links.go`. Keep
   the two in step.
 - The CSRF token is kept in memory, never in storage.

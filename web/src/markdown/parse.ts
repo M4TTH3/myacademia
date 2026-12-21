@@ -1,12 +1,12 @@
 import MarkdownIt from "markdown-it";
 import type { Token } from "markdown-it";
 import { slugify } from "../lib/paths.ts";
-import { attr, obsidian, type ParseEnv } from "./obsidian.ts";
+import { attr, syntax, type ParseEnv } from "./syntax.ts";
 
-// Obsidian's defaults: a single line break is a break and bare URLs are links.
+// A single line break is a break and bare URLs are links.
 // html: false shows raw HTML as text, so nothing in a note can run.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true, typographer: false });
-md.use(obsidian);
+md.use(syntax);
 // Links may point at the web, mail, or the vault.
 md.validateLink = (url: string) => !/^\s*(javascript|vbscript|file|data):/i.test(url);
 

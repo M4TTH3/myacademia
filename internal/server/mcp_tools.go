@@ -65,7 +65,7 @@ func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_links",
 		Title:       "Links and backlinks",
-		Description: "Links and backlinks of a note: its [[wikilinks]] and ![[embeds]] resolved to vault paths, and the notes that link to it.",
+		Description: "Links and backlinks of a note: its {link} and {embed} calls resolved to vault paths, and the notes that link to it.",
 		Annotations: readHints,
 	}, s.toolLinks)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -493,6 +493,12 @@ func (s *Server) toolWrite(ctx context.Context, req *mcp.CallToolRequest, in wri
 	if err != nil || p == "" {
 		return nil, nil, s.toolError("write_file", vault.ErrBadPath)
 	}
+	// The write lands only over the version checked.
+	if vault.KindOf(p) == vault.KindMarkdown {
+		if err := s.checkNote(p, in.BaseHash, in.Content); err != nil {
+			return nil, nil, s.toolNoteError("write_file", err)
+		}
+	}
 	w, err := s.vault.Write(ctx, actor, p, strings.NewReader(in.Content), in.BaseHash)
 	if err != nil {
 		return nil, nil, s.toolError("write_file", err)
@@ -548,14 +554,26 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 	if in.ReplaceAll {
 		times = int64(n)
 	}
-	if int64(len(text))+times*(int64(len(newText))-int64(len(oldText))) > s.vault.MaxFileSize() {
+	size := int64(len(text)) + times*(int64(len(newText))-int64(len(oldText)))
+	if size > s.vault.MaxFileSize() {
 		return nil, nil, s.toolError("edit_file", vault.ErrTooLarge)
 	}
+	note := vault.KindOf(p) == vault.KindMarkdown
+	if note && size > maxKeyNote {
+		return nil, nil, errNoteTooLarge
+	}
+	before := text
 	if in.ReplaceAll {
 		text = strings.ReplaceAll(text, oldText, newText)
 	} else {
 		text = strings.Replace(text, oldText, newText, 1)
 	}
+	if note {
+		if err := checkSyntax(before, text); err != nil {
+			return nil, nil, err
+		}
+	}
+	// hash is the version before was read at, so nothing written since is lost.
 	w, err := s.vault.Write(ctx, actor, p, strings.NewReader(text), hash)
 	if err != nil {
 		return nil, nil, s.toolError("edit_file", err)
@@ -569,7 +587,13 @@ func (s *Server) toolMove(ctx context.Context, req *mcp.CallToolRequest, in move
 	if err != nil {
 		return nil, nil, err
 	}
-	e, err := s.vault.Move(ctx, actor, in.From, in.To, in.BaseHash)
+	// A file that becomes a note is checked as if written new. The move
+	// lands only over the version checked.
+	base, err := s.checkMove(in.From, in.To, in.BaseHash)
+	if err != nil {
+		return nil, nil, s.toolNoteError("move", err)
+	}
+	e, err := s.vault.Move(ctx, actor, in.From, in.To, base)
 	if err != nil {
 		return nil, nil, s.toolError("move", err)
 	}

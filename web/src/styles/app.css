@@ -195,6 +195,21 @@ li.task.is-done>.task-body{color:var(--ink-3)}
 li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
 .task-date{display:inline-flex;align-items:baseline;gap:.25rem;font-size:.8125rem;color:var(--ink-3);white-space:nowrap;margin-left:.35rem}
 
+/* syntax problems: where they are in the note, and a list above it */
+.syntax-problem{border-left:2px solid var(--del-ink);background:var(--del);border-radius:0 10px 10px 0;padding:.6rem .9rem;margin:0 0 1.3em}
+.syntax-problem>*:last-child{margin-bottom:0}
+.syntax-problem pre{margin:.5rem 0 0;background:transparent}
+.syntax-problem-msg{display:flex;gap:.45rem;align-items:baseline;margin:0;font-size:.8125rem;line-height:1.5;color:var(--del-ink)}
+.syntax-problem-msg .i{flex:none;width:.85rem;height:.85rem;translate:0 .12rem}
+.prose code.syntax-bad{text-decoration:underline wavy var(--del-ink);text-underline-offset:3px;text-decoration-thickness:1px;cursor:help}
+.notice.syntax-notice{display:block}
+.syntax-notice ul{margin:.4rem 0 0;padding:0;list-style:none;display:grid;gap:.25rem}
+.syntax-notice li{display:grid;grid-template-columns:4.25rem minmax(0,1fr);gap:.5rem;overflow-wrap:anywhere}
+.syntax-notice li:not(:has(.num)){display:block}
+.syntax-notice .num{color:var(--ink-3)}
+.prose .schedule-list{padding-left:0;margin:0 0 1.3em;font-size:.9375rem}
+.prose .schedule-list li+li{margin-top:0}
+
 /* prototype: the rail beside a note */
 .rail{position:sticky;top:5rem;align-self:start;min-width:0;font-size:.8125rem;display:grid;gap:1.75rem}
 .rail h2{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:0 0 .45rem}
@@ -428,6 +443,7 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .tasks .d{color:var(--ink-3);min-width:5.25rem;text-align:right}
 .tasks .none{display:block;color:var(--ink-2)}
 .tasks li:has(.none){display:block}
+.schedule-list .is-done .t{color:var(--ink-3)}
 
 .courses{display:grid;grid-template-columns:repeat(auto-fit,minmax(15.5rem,1fr));gap:.875rem}
 .course{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px;padding:1rem 1rem .85rem}

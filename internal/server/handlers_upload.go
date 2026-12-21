@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,7 +22,7 @@ const maxUploadFiles = 100
 // Each file streams to a temporary file, never to memory. An optional
 // "baseHashes" field maps file names to the hashes they replace. An upload
 // key may only create files, in its folder or below it, outside Skills and
-// hidden folders.
+// hidden folders. A note from a key is checked as over MCP.
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	folder, ok := s.pathParam(w, r, true)
 	if !ok {
@@ -44,7 +45,8 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			st.Discard()
 		}
 	}()
-	var names []string
+	var names, targets []string
+	var notes []keyNote
 	seen := map[string]bool{}
 	bases := map[string]string{}
 	for {
@@ -89,10 +91,22 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[target] = true
 		names = append(names, name)
+		targets = append(targets, target)
+		var note *capped
+		if p.Via == auth.ViaKey && vault.KindOf(target) == vault.KindMarkdown {
+			note = &capped{max: maxKeyNote}
+		}
 		st, err := s.vault.Stage(target, func(w io.Writer) error {
+			if note != nil {
+				w = io.MultiWriter(w, note)
+			}
 			_, err := io.Copy(w, part)
 			return err
 		})
+		if errors.Is(err, errNoteTooLarge) {
+			writeJSON(w, errNoteTooLarge.status, problem{Error: name + ": " + errNoteTooLarge.msg, Code: errNoteTooLarge.code})
+			return
+		}
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			writeError(w, http.StatusBadRequest, "invalid multipart body")
 			return
@@ -102,10 +116,30 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		staged = append(staged, st)
+		if note != nil {
+			notes = append(notes, keyNote{len(staged) - 1, note.String()})
+		}
 	}
 	if len(staged) == 0 {
 		writeError(w, http.StatusBadRequest, "no files in the upload")
 		return
+	}
+	// Checked once the base hashes are known, which may come last.
+	for _, n := range notes {
+		err := s.checkNote(targets[n.at], bases[names[n.at]], n.text)
+		if _, stale := errors.AsType[*vault.ConflictError](err); stale {
+			// The commit refuses it with the others. Checked as new until
+			// then, which no base can loosen.
+			err = checkSyntax("", n.text)
+		}
+		if err != nil {
+			if e, ok := errors.AsType[*refusal](err); ok {
+				writeJSON(w, e.status, problem{Error: names[n.at] + ": " + e.msg, Code: e.code})
+				return
+			}
+			s.vaultError(w, r, "check upload", err)
+			return
+		}
 	}
 
 	if p.Upload {
@@ -193,4 +227,23 @@ func uploadKeyMay(p string) bool {
 // within reports whether folder is scope or below it. "" is the vault root.
 func within(folder, scope string) bool {
 	return scope == "" || folder == scope || strings.HasPrefix(folder, scope+"/")
+}
+
+// keyNote is a note a key uploads, at its place in the upload.
+type keyNote struct {
+	at   int
+	text string
+}
+
+// capped keeps what is written to it, and fails past max bytes.
+type capped struct {
+	bytes.Buffer
+	max int
+}
+
+func (c *capped) Write(b []byte) (int, error) {
+	if c.Len()+len(b) > c.max {
+		return 0, errNoteTooLarge
+	}
+	return c.Buffer.Write(b)
 }

@@ -104,6 +104,12 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "content is required")
 		return
 	}
+	if byKey(r) && vault.KindOf(p) == vault.KindMarkdown {
+		if err := s.checkNote(p, req.BaseHash, *req.Content); err != nil {
+			s.noteError(w, r, "write file", err)
+			return
+		}
+	}
 	out, err := s.vault.Write(r.Context(), actor(r), p, strings.NewReader(*req.Content), req.BaseHash)
 	if err != nil {
 		s.vaultError(w, r, "write file", err)
@@ -156,7 +162,15 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, 64<<10, &req) {
 		return
 	}
-	e, err := s.vault.Move(r.Context(), actor(r), req.From, req.To, req.BaseHash)
+	base := req.BaseHash
+	if byKey(r) {
+		var err error
+		if base, err = s.checkMove(req.From, req.To, base); err != nil {
+			s.noteError(w, r, "move", err)
+			return
+		}
+	}
+	e, err := s.vault.Move(r.Context(), actor(r), req.From, req.To, base)
 	if err != nil {
 		s.vaultError(w, r, "move", err)
 		return

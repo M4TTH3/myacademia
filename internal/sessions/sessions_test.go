@@ -441,3 +441,17 @@ func TestFormatRoundTrips(t *testing.T) {
 		t.Fatalf("%q %q %q", got.Title, got.Course, got.Parent)
 	}
 }
+
+// A title heads the recap note, so it cannot hold calls or Obsidian syntax.
+func TestTitleIsPlainText(t *testing.T) {
+	for _, bad := range []string{"Graphs [[Lectures]]", "Euler $e$", "Due {due}`2026-10-26`", "{math}`x`"} {
+		if _, err := cleanTitle(bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+	for _, good := range []string{"CS451 questions", "Graphs: `BFS` and DFS", "Price $5"} {
+		if _, err := cleanTitle(good); err != nil {
+			t.Errorf("%q: %v", good, err)
+		}
+	}
+}

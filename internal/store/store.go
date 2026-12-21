@@ -238,6 +238,9 @@ var migrations = []string{
 		current INTEGER NOT NULL DEFAULT 0 CHECK (current IN (0, 1))
 	) STRICT;
 	CREATE UNIQUE INDEX workspaces_current ON workspaces (current) WHERE current = 1;`,
+	// 8: the version of the index code that read each file, so a newer one
+	// reads it again.
+	`ALTER TABLE files ADD COLUMN parser INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

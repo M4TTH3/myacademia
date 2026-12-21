@@ -39,7 +39,7 @@ type testServer struct {
 	hist *history.History
 }
 
-const testMaxUpload = 1 << 20
+const testMaxUpload = 2 << 20 // above maxKeyNote
 
 func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 	t.Helper()

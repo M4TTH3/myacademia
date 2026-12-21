@@ -164,21 +164,19 @@ func TestLinksAndBacklinks(t *testing.T) {
 	}
 }
 
-func TestParseLink(t *testing.T) {
-	cases := map[string]rawLink{
-		"05 - Graphs.pdf#page=3": {target: "05 - Graphs.pdf", fragment: "page=3"},
-		"frontier.png|400":       {target: "frontier.png"},
-		"Note#Heading|alias":     {target: "Note", fragment: "Heading"},
-		`Note\|alias`:            {target: "Note"},
-		" spaced ":               {target: "spaced"},
+func TestExtractLinks(t *testing.T) {
+	src := "{embed}`05 - Graphs.pdf#page=3` {embed width=400}`frontier.png`\n" +
+		"{link}`alias <Note#Heading>` {link}`#heading` {link}`  spaced  `\n" +
+		"`` {link}`in code` `` [[Old]]\n" +
+		"```\n{link}`fenced`\n```\n"
+	want := []rawLink{
+		{target: "05 - Graphs.pdf", fragment: "page=3", embed: true},
+		{target: "frontier.png", embed: true},
+		{target: "Note", fragment: "Heading"},
+		{target: "spaced"},
 	}
-	for in, want := range cases {
-		if got, ok := parseLink(in); !ok || got != want {
-			t.Errorf("parseLink(%q) = %+v", in, got)
-		}
-	}
-	if _, ok := parseLink("#heading"); ok {
-		t.Error("same-note link parsed as a target")
+	if got := extractLinks(src); !slices.Equal(got, want) {
+		t.Errorf("extractLinks = %+v", got)
 	}
 }
 
@@ -262,6 +260,28 @@ func TestReconcileOutsideChanges(t *testing.T) {
 	}
 }
 
+// A file read by an older parser is read again, even when it is unchanged.
+func TestReconcileNewParser(t *testing.T) {
+	x, _, _ := newIndex(t, true)
+	// As an old index would have it: a link the parser no longer finds.
+	x.db.Exec(`INSERT INTO links (src, target, target_key, fragment, embed, seq) VALUES (?, 'Old', 'old', '', 0, 99)`, graphs)
+	x.db.Exec(`UPDATE files SET parser = 0`)
+	st, err := x.Reconcile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files, stale, old int
+	x.db.QueryRow(`SELECT count(*) FROM files`).Scan(&files)
+	x.db.QueryRow(`SELECT count(*) FROM links WHERE target = 'Old'`).Scan(&stale)
+	x.db.QueryRow(`SELECT count(*) FROM files WHERE parser != ?`, parserVersion).Scan(&old)
+	if stale != 0 || old != 0 || st.Files != files {
+		t.Fatalf("after reconcile: %d stale links, %d files on an old parser, %+v", stale, old, st)
+	}
+	if st, _ := x.Reconcile(ctx); st.Added+st.Updated+st.Removed != 0 {
+		t.Fatalf("second reconcile changed things: %+v", st)
+	}
+}
+
 // Rebuild produces the same index as indexing from scratch, without
 // touching the rest of the database.
 func TestRebuild(t *testing.T) {
@@ -304,7 +324,7 @@ func TestRebuild(t *testing.T) {
 // Changes through the vault update the index at once.
 func TestApplyVaultChanges(t *testing.T) {
 	x, v, _ := newIndex(t, false)
-	w, err := v.Write(ctx, "web", "a/Note.md", strings.NewReader("# Title\nquasar [[Other]]"), "")
+	w, err := v.Write(ctx, "web", "a/Note.md", strings.NewReader("# Title\nquasar {link}`Other`"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

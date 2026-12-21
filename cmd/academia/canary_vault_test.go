@@ -58,7 +58,7 @@ func (h *harness) put(p, content, base string, key string, status int) fileInfo 
 const (
 	notePath = "Fall 2026/CS451/Notes on graphs.md"
 	noteV1   = "# Graphs\n\nBreadth-first search expands the frontier one hop per round.\n"
-	noteV2   = noteV1 + "\nPageRank uses a damping factor of 0.85. See [[Q&A]].\n"
+	noteV2   = noteV1 + "\nPageRank uses a damping factor of 0.85. See {link}`Q&A`.\n"
 )
 
 func exerciseVaultFiles(h *harness) {
