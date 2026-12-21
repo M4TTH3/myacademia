@@ -7,7 +7,7 @@ import { Bar } from "../components/Bar.tsx";
 import { confirmDialog, promptDialog } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { toast } from "../components/Toasts.tsx";
-import { api, why, type Key } from "../lib/api.ts";
+import { api, why, type Key, type RepoState } from "../lib/api.ts";
 import { relative } from "../lib/time.ts";
 
 export function SettingsView() {
@@ -18,10 +18,12 @@ export function SettingsView() {
   const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState("");
+  const [repo, setRepo] = useState<RepoState | null>(null);
 
   const load = () => api.keys().then((r) => setKeys(r.keys ?? []), (e) => setProblem(why(e)));
   useEffect(() => {
     load();
+    api.repo().then(setRepo, () => {});
   }, []);
 
   const create = async (e: SubmitEvent<HTMLFormElement>) => {
@@ -134,6 +136,13 @@ export function SettingsView() {
         <section>
           <h2>History</h2>
           <p>Changes are saved to the history automatically, a few minutes after they are made. Save a checkpoint to mark a moment you may want to go back to.</p>
+          {repo?.url && (
+            <p className={repo.problem ? "repo-problem" : undefined}>
+              {repo.problem
+                ? <>The history is not being pushed to <code>{repo.url}</code>: {repo.problem}</>
+                : <>The history is pushed to <code>{repo.url}</code> after each save.{repo.pushedAt && <> Last push: {relative(repo.pushedAt)}.</>}</>}
+            </p>
+          )}
           <button className="btn" type="button" onClick={checkpoint}>Save a checkpoint now</button>
         </section>
 

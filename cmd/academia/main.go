@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -89,6 +90,13 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	idx := index.New(data.DB, v, log)
 	hist := history.New(repo, data.DB, v, log)
+	if cfg.Repo.URL != "" {
+		mirror, err := newMirror(cfg, data, repo, maxUpload, log)
+		if err != nil {
+			return err
+		}
+		hist.Push(mirror)
+	}
 	sched := schedule.NewStore(data.DB, v, idx, log)
 	learning := sessions.NewStore(data.DB, v, log)
 	hist.NameSessions(learning.OpenFor)
@@ -197,10 +205,19 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		"sync_interval", cfg.SyncInterval.String(),
 		"max_upload_mb", cfg.MaxUploadMB,
 		"plain_http", cfg.PlainHTTP,
+		"push_to", cfg.Repo.URL,
 	)
 
 	syncCtx, stopSync := context.WithCancel(context.Background())
 	syncDone := make(chan struct{})
+	pushDone := make(chan struct{})
+	if m := hist.Mirror(); m != nil {
+		// The first push checks the whole history.
+		m.Kick()
+		go func() { m.Run(syncCtx); close(pushDone) }()
+	} else {
+		close(pushDone)
+	}
 	go func() {
 		defer close(syncDone)
 		t := time.NewTicker(cfg.SyncInterval)
@@ -229,6 +246,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	stopSync()
 	<-syncDone
+	<-pushDone
 	// Commit what changed since the last tick. The signal context is done,
 	// so this gets its own.
 	finalCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -252,6 +270,10 @@ func syncVault(ctx context.Context, log *slog.Logger, idx *index.Index, sched *s
 		log.Error("schedule reconcile failed", "err", err.Error())
 	}
 	id, err := hist.Commit(ctx, "")
+	// A push that failed is tried again on each tick.
+	if m := hist.Mirror(); m != nil {
+		m.Kick()
+	}
 	if err != nil {
 		log.Error("commit failed", "reason", why, "err", err.Error())
 		return
@@ -259,4 +281,27 @@ func syncVault(ctx context.Context, log *slog.Logger, idx *index.Index, sched *s
 	if id != "" {
 		log.Info("committed", "reason", why, "commit", id)
 	}
+}
+
+// newMirror sets up pushing the history to the configured repository.
+func newMirror(cfg config.Config, data *store.DataDir, repo *history.Repo, limit int64, log *slog.Logger) (*history.Mirror, error) {
+	known := cfg.Repo.KnownHosts
+	if known == "" {
+		known = filepath.Join(data.State, "known_hosts")
+		if err := os.WriteFile(known, []byte(history.GitHubHostKeys), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	var public func(context.Context) (bool, error)
+	if cfg.Repo.GitHub != "" {
+		public = history.GitHubPublic(cfg.Repo.GitHub)
+	}
+	return history.NewMirror(repo, history.MirrorOptions{
+		URL:        cfg.Repo.URL,
+		Key:        cfg.Repo.Key,
+		KnownHosts: known,
+		Limit:      limit,
+		Public:     public,
+		Logger:     log,
+	})
 }

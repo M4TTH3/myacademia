@@ -280,6 +280,16 @@ func startServer(t *testing.T, extra ...string) *harness {
 	}
 	h.addSecret("password", h.password)
 
+	// A repository to push to that refuses the connection, with a canary
+	// deploy key that must never be read or repeated.
+	repoDir := t.TempDir()
+	deployKey := "-----BEGIN OPENSSH PRIVATE KEY-----\ncanary-deploy-key-" + rand.Text() + "\n-----END OPENSSH PRIVATE KEY-----\n"
+	h.addSecret("deploy key", strings.TrimSpace(strings.Split(deployKey, "\n")[1]))
+	keyFile, hostsFile := filepath.Join(repoDir, "repo-key"), filepath.Join(repoDir, "known_hosts")
+	if os.WriteFile(keyFile, []byte(deployKey), 0o600) != nil || os.WriteFile(hostsFile, []byte("[127.0.0.1]:1 ssh-ed25519 AAAA\n"), 0o600) != nil {
+		t.Fatal("write the repository key")
+	}
+
 	// A short sync interval, so timed commits happen while the test runs.
 	args := append([]string{"-listen", "127.0.0.1:0", "-data", h.dataDir, "-frontend", frontend,
 		"-sync-interval", "1s", "-max-upload-mb", "2"}, extra...)
@@ -291,6 +301,9 @@ func startServer(t *testing.T, extra ...string) *harness {
 		"HOME=" + t.TempDir(),
 		"ACADEMIA_USERNAME=" + h.username,
 		"ACADEMIA_PASSWORD=" + h.password,
+		"ACADEMIA_REPO_URL=ssh://git@127.0.0.1:1/canary/vault.git",
+		"ACADEMIA_REPO_KEY=" + keyFile,
+		"ACADEMIA_REPO_KNOWN_HOSTS=" + hostsFile,
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {

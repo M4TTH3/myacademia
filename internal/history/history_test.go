@@ -114,7 +114,7 @@ func TestNeverActsOnAParentRepository(t *testing.T) {
 	if !errors.Is(err, ErrNoRepo) {
 		t.Fatalf("mutate without .jj: %v", err)
 	}
-	if _, err := r.commit(ctx, func([]string) string { return "x" }); !errors.Is(err, ErrNoRepo) {
+	if _, _, err := r.commit(ctx, func(_, _ []string) string { return "x" }); !errors.Is(err, ErrNoRepo) {
 		t.Fatalf("commit without .jj: %v", err)
 	}
 	// .jj as a file or symlink does not count either.

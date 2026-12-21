@@ -14,7 +14,7 @@ A self-hosted, single-user study vault, with a door for Claude.
 | Calendar | synced by Claude, no credentials on the server |
 | Sessions | a recap of each learning thread with Claude |
 | Tabs | pinned files that keep your place, a split view, and tabs per session |
-| Backups | one zip from Settings |
+| Backups | one zip from Settings, and pushes to a private git repository |
 
 How each works: [docs/guide.md](docs/guide.md). The note syntax:
 [docs/syntax.md](docs/syntax.md). The API: [docs/api.md](docs/api.md).

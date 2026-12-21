@@ -34,6 +34,14 @@ export interface Version {
   message: string;
 }
 
+/** Where the history is pushed. url is empty when it is not. */
+export interface RepoState {
+  url: string;
+  commit?: string;
+  pushedAt?: string;
+  problem?: string;
+}
+
 export interface Key {
   id: number;
   name: string;
@@ -246,6 +254,7 @@ export const api = {
   tickItem: (id: string, done: boolean, baseHash: string) =>
     request<{ item: ScheduleItem; file: Written }>("POST", `/api/schedule/items/${id}`, { done, baseHash }),
   checkpoint: (message: string) => request<{ committed: boolean; id: string }>("POST", "/api/checkpoint", { message }),
+  repo: () => request<RepoState>("GET", "/api/repo"),
 };
 
 /** Uploads files into a folder. XMLHttpRequest, because fetch cannot report upload progress. */

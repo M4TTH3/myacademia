@@ -267,6 +267,24 @@ func exerciseHistory(h *harness) {
 	h.expect(request{method: "POST", path: "/api/checkpoint", session: true, body: map[string]string{"message": "Canary checkpoint before history"}}, 200)
 	h.expect(request{method: "POST", path: "/api/checkpoint", key: h.agent, body: map[string]string{"message": ""}}, 400)
 
+	// The push after the checkpoint fails, and says why.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var repo struct{ URL, Problem string }
+		_, body := h.expect(request{method: "GET", path: "/api/repo", key: h.reader}, 200)
+		json.Unmarshal(body, &repo)
+		if repo.URL != "ssh://git@127.0.0.1:1/canary/vault.git" {
+			h.t.Fatalf("repo %+v", repo)
+		}
+		if strings.Contains(repo.Problem, "refused") {
+			break
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("no push was tried: %+v", repo)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
 	// A change committed by the timer.
 	timed := "Fall 2026/CS451/Timed.md"
 	h.put(timed, "first\n", "", h.agent, 201)

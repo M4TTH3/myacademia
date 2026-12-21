@@ -161,6 +161,7 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `GET /api/diff/{path}` | signed in | diff of a text file between versions |
 | `POST /api/restore/{path}` | signed in | write an old version back |
 | `POST /api/checkpoint` | signed in | commit now with a message |
+| `GET /api/repo` | signed in | where the history is pushed and how the last push went |
 | `GET /api/events` | signed in | every vault change, live (server-sent events) |
 | `GET /api/skills` | signed in | the skills in `Skills/` and whether Claude loads each |
 | `POST /api/skills/{name}/reset` | signed in | put a built-in skill back to its default text |
@@ -508,6 +509,20 @@ other than newline and tab) as the first line and the list of changes
 below. If nothing changed since the last commit, nothing is committed.
 Response: `{"committed": true, "id": "<commit id>"}` or
 `{"committed": false, "id": ""}`.
+
+#### `GET /api/repo`
+
+Where the history is pushed (see
+[configuration.md](configuration.md#pushing-the-history)):
+
+```json
+{"url": "git@github.com:you/vault.git", "commit": "<commit id>",
+ "pushedAt": "2026-12-21T15:04:05Z", "problem": "…"}
+```
+
+`commit` and `pushedAt` are the last push this run. `problem`, if set, is
+why the last try did not push. `{"url": ""}` means the history is not
+pushed.
 
 ### Live changes
 

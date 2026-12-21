@@ -58,6 +58,7 @@ summary::-webkit-details-marker{display:none}
 .num{font-variant-numeric:tabular-nums}
 .muted{color:var(--ink-2)}
 .faint{color:var(--ink-3)}
+.repo-problem{color:var(--del-ink)}
 .small{font-size:.8125rem}
 .dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--c,var(--ink-3));flex:none}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

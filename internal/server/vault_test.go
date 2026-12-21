@@ -3,6 +3,7 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,12 +13,15 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"myacademia/internal/history"
 	"myacademia/internal/vault"
 )
 
@@ -597,5 +601,46 @@ func TestDiskFullIsReported(t *testing.T) {
 	ts.s.vaultError(w, httptest.NewRequest("PUT", "/api/files/a.md", nil), "write file", &os.PathError{Op: "write", Path: "a", Err: syscall.EIO})
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("EIO: status %d, want 500", w.Code)
+	}
+}
+
+func TestRepoState(t *testing.T) {
+	ts := newTestServer(t)
+	s := ts.signIn()
+	expect(t, ts.do(req{method: "GET", path: "/api/repo"}), http.StatusUnauthorized)
+	w := ts.do(req{method: "GET", path: "/api/repo", session: s})
+	expect(t, w, http.StatusOK)
+	if got := strings.TrimSpace(w.Body.String()); got != `{"url":""}` {
+		t.Fatalf("no repo: %s", got)
+	}
+
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", "-q", remote).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	m, err := history.NewMirror(ts.hist.Repo(), history.MirrorOptions{URL: remote, Limit: testMaxUpload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.hist.Push(m)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	defer func() { stop(); <-done }()
+	ts.put(s, "", "a.md", "one", "", http.StatusCreated)
+	expect(t, ts.do(req{method: "POST", path: "/api/checkpoint", session: s, body: map[string]string{"message": "first"}}), http.StatusOK)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		st := decode[history.MirrorState](t, ts.do(req{method: "GET", path: "/api/repo", session: s}))
+		if st.Commit != "" {
+			if st.URL != remote || st.Problem != "" || st.PushedAt.IsZero() {
+				t.Fatalf("state %+v", st)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not pushed: %+v", st)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

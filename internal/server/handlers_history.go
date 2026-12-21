@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"myacademia/internal/history"
 	"myacademia/internal/sessions"
 	"myacademia/internal/vault"
 )
@@ -145,4 +146,14 @@ func validMessage(m string) bool {
 		}
 	}
 	return true
+}
+
+// repoState says where the history is pushed and how the last push went.
+// The URL is empty when it is not pushed.
+func (s *Server) repoState(w http.ResponseWriter, r *http.Request) {
+	state := history.MirrorState{}
+	if m := s.history.Mirror(); m != nil {
+		state = m.State()
+	}
+	writeJSON(w, http.StatusOK, state)
 }

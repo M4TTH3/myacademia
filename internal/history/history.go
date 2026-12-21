@@ -23,6 +23,8 @@ type History struct {
 	log  *slog.Logger
 
 	sessionOf func(ctx context.Context, actor string) string
+	mirror    *Mirror
+	big       string // the files over the size limit last left out, to log a change once
 }
 
 // NameSessions makes commit messages name the session each change was made
@@ -38,6 +40,26 @@ func New(repo *Repo, db *sql.DB, v *vault.Vault, log *slog.Logger) *History {
 
 // Repo is the underlying jj repository.
 func (h *History) Repo() *Repo { return h.repo }
+
+// Push makes each new commit start a push to m. Call it before any commit.
+func (h *History) Push(m *Mirror) { h.mirror = m }
+
+// Mirror is where commits are pushed, or nil.
+func (h *History) Mirror() *Mirror { return h.mirror }
+
+// logBig warns when the files left out of commits for their size change.
+// It runs under the vault lock.
+func (h *History) logBig(big []string) {
+	key := strings.Join(big, "\n")
+	if key == h.big {
+		return
+	}
+	h.big = key
+	if len(big) > 0 {
+		h.log.Warn("files over the size limit are left out of the history until they shrink",
+			"files", len(big), "paths", strings.Join(big[:min(len(big), 20)], ", "))
+	}
+}
 
 // Record notes a change for the next commit message. It is a vault observer.
 func (h *History) Record(ctx context.Context, c vault.Change) {
@@ -69,16 +91,25 @@ func (h *History) Commit(ctx context.Context, title string) (string, error) {
 		if err != nil {
 			return err
 		}
-		var outside []string
-		id, err = h.repo.commit(ctx, func(changed []string) string {
-			outside = uncovered(changed, recs)
-			return message(title, recs, outside)
+		var outside, big []string
+		id, big, err = h.repo.commit(ctx, func(changed, big []string) string {
+			// A file left out for its size is not named, though a write made it.
+			// jj leaves out a new one itself, so it is not in big.
+			kept := slices.DeleteFunc(slices.Clone(recs), func(r record) bool {
+				return slices.Contains(big, r.path) || h.repo.tooBig(r.path)
+			})
+			outside = uncovered(changed, kept)
+			return message(title, kept, outside)
 		})
+		h.logBig(big)
 		if err != nil {
 			return err
 		}
 		if id != "" {
 			h.logOutside(ctx, outside)
+			if h.mirror != nil {
+				h.mirror.Kick()
+			}
 		}
 		if maxID == 0 {
 			return nil

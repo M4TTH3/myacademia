@@ -60,11 +60,12 @@ type Repo struct {
 	jj   string   // the jj binary, absolute
 	args []string // --config flags for every command
 	env  []string
+	max  int64      // the largest file a commit may hold
 	mu   sync.Mutex // held around every command that changes the repository
 }
 
 // Open returns the Repo for the vault at dir, creating a non-colocated jj
-// repository there if it has none. jj tracks new files up to maxFileSize.
+// repository there if it has none. No commit holds a file over maxFileSize.
 func Open(ctx context.Context, jjPath, dir string, maxFileSize int64) (*Repo, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -82,14 +83,15 @@ func Open(ctx context.Context, jjPath, dir string, maxFileSize int64) (*Repo, er
 		"ui.color=never",
 		"ui.paginate=never",
 		"signing.behavior=drop",
-		// The 1 MiB default would silently leave bigger new files unversioned.
-		fmt.Sprintf("snapshot.max-new-file-size=%d", maxFileSize+1<<20),
+		// jj tracks new files up to this size, rather than its 1 MiB default.
+		fmt.Sprintf("snapshot.max-new-file-size=%d", maxFileSize),
 		// A snapshot must never pick up a write's temporary file.
 		`snapshot.auto-track='all() ~ root-glob:"**/.academia-tmp-*"'`,
 	}
 	r := &Repo{
 		dir: abs,
 		jj:  jjPath,
+		max: maxFileSize,
 		env: []string{
 			"PATH=/usr/local/bin:/usr/bin:/bin",
 			// Set but empty, so no user or system jj config is read.
@@ -363,37 +365,66 @@ func notFound(err error) error {
 }
 
 // commit snapshots the working copy and, if anything changed, commits it
-// with message(changed paths). It returns the new commit's id, or "" if
-// nothing changed.
-func (r *Repo) commit(ctx context.Context, message func(changed []string) string) (string, error) {
+// with message(changed, big). It returns the new commit's id, or "" if
+// nothing changed. A changed file over the size limit stays out of the
+// commit and is returned in big. jj only stops new files that size, and a
+// tracked file can grow on disk.
+func (r *Repo) commit(ctx context.Context, message func(changed, big []string) string) (id string, big []string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// This diff takes the snapshot that gets committed. The vault lock keeps
-	// API writes out until then.
-	out, err := r.mutate(ctx, "diff", "-r", "@", "--name-only")
+	// This takes the snapshot that gets committed, and the commit takes no
+	// other. The vault lock keeps API writes out until then.
+	out, err := r.mutate(ctx, changedFiles...)
 	if err != nil {
 		if r.recover(ctx) != nil {
-			return "", err
+			return "", nil, err
 		}
-		if out, err = r.mutate(ctx, "diff", "-r", "@", "--name-only"); err != nil {
-			return "", err
+		if out, err = r.mutate(ctx, changedFiles...); err != nil {
+			return "", nil, err
 		}
 	}
 	var changed []string
-	for line := range strings.Lines(string(out)) {
-		if line = strings.TrimSuffix(line, "\n"); line != "" {
-			changed = append(changed, line)
+	for line := range bytes.Lines(out) {
+		var p string
+		if err := json.Unmarshal(line, &p); err != nil {
+			return "", nil, fmt.Errorf("parse jj's changed files: %w", err)
 		}
+		if r.tooBig(p) {
+			big = append(big, p)
+			continue
+		}
+		changed = append(changed, p)
 	}
 	if len(changed) == 0 {
-		return "", nil
+		return "", big, nil
 	}
-	if _, err := r.mutate(ctx, "commit", "--message="+message(changed)); err != nil {
-		return "", err
+	args := []string{"--ignore-working-copy", "commit", "--message=" + message(changed, big)}
+	if len(big) > 0 {
+		sets := make([]string, len(big))
+		for i, p := range big {
+			sets[i] = fileset(p)
+		}
+		args = append(args, "--", "all() ~ ("+strings.Join(sets, " | ")+")")
 	}
-	out, err = r.read(ctx, nil, "log", "--no-graph", "-r", "@-", "-T", "commit_id")
-	if err != nil {
-		return "", err
+	if _, err := r.mutate(ctx, args...); err != nil {
+		return "", big, err
 	}
-	return strings.TrimSpace(string(out)), nil
+	id, err = r.tip(ctx)
+	return id, big, err
+}
+
+// changedFiles lists the paths changed in the working copy, one JSON string
+// a line, so any name survives.
+var changedFiles = []string{"log", "--no-graph", "-r", "@", "-T", `self.diff().files().map(|e| json(e.path().display()) ++ "\n").join("")`}
+
+// tooBig reports whether the file at vault path p is over the size limit.
+func (r *Repo) tooBig(p string) bool {
+	st, err := os.Lstat(filepath.Join(r.dir, p))
+	return err == nil && st.Size() > r.max
+}
+
+// tip returns the id of the latest commit.
+func (r *Repo) tip(ctx context.Context) (string, error) {
+	out, err := r.read(ctx, nil, "log", "--no-graph", "-r", "@-", "-T", "commit_id")
+	return strings.TrimSpace(string(out)), err
 }

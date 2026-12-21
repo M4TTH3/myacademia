@@ -27,10 +27,13 @@
       poppler =
         pkgs: (pkgs.poppler-utils.override { minimal = true; }).overrideAttrs { doCheck = false; };
 
-      # What the server runs besides itself: jj keeps the vault's history and
-      # poppler renders slides for Claude.
+      # What the server runs besides itself: jj keeps the vault's history,
+      # git and ssh push it to a repository, and poppler renders slides for
+      # Claude.
       tools = pkgs: [
         pkgs.jujutsu
+        pkgs.gitMinimal
+        pkgs.openssh
         (poppler pkgs)
       ];
     in
@@ -49,9 +52,10 @@
       });
 
       # The container's root filesystem, without the server: the tools and
-      # busybox (for the health check) in /usr/bin, time zones, a user, and a
-      # font that stands in for the standard PDF fonts (Helvetica, Times,
-      # Courier) when a PDF does not embed them.
+      # busybox (for the health check) in /usr/bin, time zones, CA
+      # certificates (to ask GitHub whether a repository is private), a user,
+      # and a font that stands in for the standard PDF fonts (Helvetica,
+      # Times, Courier) when a PDF does not embed them.
       packages = each (pkgs: {
         runtime =
           let
@@ -63,10 +67,11 @@
             fonts = pkgs.makeFontsConf { fontDirectories = [ pkgs.liberation_ttf ]; };
           in
           pkgs.runCommand "myacademia-runtime" { } ''
-            mkdir -p $out/usr/share $out/etc/fonts
+            mkdir -p $out/usr/share $out/etc/fonts $out/etc/ssl/certs
             ln -s ${bin}/bin $out/usr/bin
             ln -s usr/bin $out/bin
             ln -s ${pkgs.tzdata}/share/zoneinfo $out/usr/share/zoneinfo
+            ln -s ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt $out/etc/ssl/certs/ca-certificates.crt
             ln -s ${fonts} $out/etc/fonts/fonts.conf
             # The standard aliases, so Helvetica maps to a font with its metrics.
             ln -s ${pkgs.fontconfig.out}/etc/fonts/conf.d $out/etc/fonts/conf.d

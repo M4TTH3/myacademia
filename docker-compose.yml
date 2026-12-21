@@ -24,6 +24,9 @@ services:
       # A bind mount such as ./data:/data also works if that directory is
       # owned by uid 10001, the user the container runs as.
       - academia-data:/data
+      # To push the history to a repository, mount its deploy key (owned by
+      # uid 10001, mode 600) and set ACADEMIA_REPO_URL and ACADEMIA_REPO_KEY.
+      # - ./repo-key:/run/secrets/repo-key:ro
 
 volumes:
   academia-data:

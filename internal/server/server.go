@@ -216,6 +216,7 @@ var routes = []route{
 	{"GET /api/diff/{path...}", signedIn, (*Server).diff},
 	{"POST /api/restore/{path...}", signedIn, (*Server).restore},
 	{"POST /api/checkpoint", signedIn, (*Server).checkpoint},
+	{"GET /api/repo", signedIn, (*Server).repoState},
 
 	{"GET /api/events", signedIn, (*Server).events},
 
