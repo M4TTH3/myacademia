@@ -387,11 +387,14 @@ startup and on every sync tick.
 
 #### `GET /api/search?q={text}&kind={text|name}&limit={n}`
 
-- `kind=text` (default): full-text search over markdown and other text
-  files (HTML and SVG by their text), and over every file's path and title.
-  PDFs and other binary files are found by name only. Every word must match,
-  each as a word prefix (`graph` finds "graphs"). FTS operators in the query
-  are taken literally.
+- `kind=text` (default): full-text search over the parts of files, one
+  result per file with its best part. A note's parts are its sections, a
+  PDF's its pages, and a part is also found by the file's path and title.
+  Text is searched as a reader sees it: a link by its shown text, not where
+  it goes. Files with every word in one part come first, each as a word
+  prefix (`graph` finds "graphs"). With few of those, files with some of the
+  words follow. Common words (`the`, `what`) are ignored next to others, FTS
+  operators are taken literally, and `Skills/` is left out.
 - `kind=name`: the quick switcher. Files whose path contains every word
   (ignoring case). Matches in the file name come first, then shorter paths.
 
@@ -399,11 +402,12 @@ startup and on every sync tick.
 
 ```json
 {"results": [{"path": "Fall 2026/CS451/Rewritten notes/05 - Graphs.md", "title": "05 - Graphs",
-              "snippet": "…with damping factor d = 0.85…"}]}
+              "snippet": "…with damping factor d = 0.85…", "line": 31}]}
 ```
 
 `title` is a note's first `# heading`, or the file name without extension.
-`snippet` is plain text (absent for name search).
+`snippet` is plain text, and `line` or, in a PDF, `page` is where it is.
+Name search has none of the three.
 
 #### `GET /api/links/{path}`
 

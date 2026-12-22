@@ -88,7 +88,13 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	idx := index.New(data.DB, v, log)
+	// Slides are read with poppler. Without it the server runs, search finds
+	// PDFs by name only and the slides tool says why.
+	poppler, err := pdf.Look()
+	if err != nil {
+		log.Warn("the slides tool cannot read PDFs", "err", err.Error())
+	}
+	idx := index.New(data.DB, v, poppler, log)
 	hist := history.New(repo, data.DB, v, log)
 	if cfg.Repo.URL != "" {
 		mirror, err := newMirror(cfg, data, repo, maxUpload, log)
@@ -150,13 +156,6 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 			return fmt.Errorf("commit the skills: %w", err)
 		}
 		log.Info("skills updated", "files", strings.Join(updated, ","), "commit", id)
-	}
-
-	// Slides are read with poppler. Without it the server runs and the
-	// slides tool says so.
-	poppler, err := pdf.Look()
-	if err != nil {
-		log.Warn("the slides tool cannot read PDFs", "err", err.Error())
 	}
 
 	creds := auth.NewCredentials(cfg.Username, cfg.Password.Reveal())

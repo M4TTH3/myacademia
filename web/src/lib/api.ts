@@ -66,6 +66,9 @@ export interface SearchResult {
   path: string;
   title: string;
   snippet?: string;
+  /** Where in the file it matched: a line of text, or a page of a PDF. */
+  line?: number;
+  page?: number;
 }
 
 export interface Backlink {

@@ -83,6 +83,10 @@ type Doc struct {
 	Problems []Problem
 	Tasks    []Task
 	Title    string // the first level 1 heading, as written
+	Headings []Heading
+	// Shown is the note as a reader sees it, line for line: a link is its
+	// text, other calls are their bodies, embeds and block marks are gone.
+	Shown string
 }
 
 // Task is a task list item, from its first line to its last that is not
@@ -213,6 +217,7 @@ func Parse(src string) Doc {
 	w := walker{t: read(src), course: -1}
 	w.walk(w.t.root, false, false)
 	w.context()
+	w.text()
 	slices.SortStableFunc(w.d.Problems, func(a, b Problem) int { return cmp.Compare(a.Line, b.Line) })
 	return w.d
 }
@@ -230,6 +235,8 @@ type walker struct {
 	course int    // the node of the course being walked, -1 outside one
 	task   int    // the first line of the task whose text is walked
 	within bool   // inside a task's list item
+	cuts   []cut
+	heads  [][2]int // where each heading's text is
 }
 
 // site is where a node is, for the checks made after the walk.
@@ -265,6 +272,10 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 		n.call.Line = w.t.lineOf(n.Pos()) + 1
 		if n.closed {
 			n.call.End = w.t.lineOf(n.end) + 1
+		}
+		w.cutOpening(n.Pos(), n.call)
+		if n.closed {
+			w.cutLine(n.end, "")
 		}
 		top := n.Parent().Kind() == ast.KindDocument
 		w.add(n.call, site{off: n.Pos(), text: n.text, top: top})
@@ -310,8 +321,14 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 		if n.Level == 1 && w.d.Title == "" && n.Lines().Len() > 0 {
 			w.d.Title = trim(string(n.Lines().Value(w.t.src)))
 		}
+		if l := n.Lines(); l.Len() > 0 {
+			from, to := l.At(0).Start, l.At(l.Len()-1).Stop
+			w.d.Headings = append(w.d.Headings, Heading{Level: n.Level, Line: w.t.lineOf(from) + 1})
+			w.heads = append(w.heads, [2]int{from, to})
+		}
 	case *callNode:
 		n.call.Line = w.t.lineOf(n.start) + 1
+		w.cuts = append(w.cuts, cut{n.start, n.end, shownCall(n.call)})
 		first := task && n.call.Line == w.task
 		w.add(n.call, site{off: n.start, text: n.text, task: first && !image, below: w.within && !first && !image})
 	case *oldNode:
@@ -368,8 +385,10 @@ func (w *walker) fence(n *ast.FencedCodeBlock) {
 		nd := Node{Form: Fence, Line: w.t.lineOf(n.Pos()) + 1, Body: strings.TrimSuffix(string(n.Lines().Value(w.t.src)), "\n")}
 		nd.Arg = headerOf(&nd, info)
 		check(&nd)
+		w.cutOpening(n.Pos(), nd)
 		if end, ok := fenceEnd(n); ok {
 			nd.End = w.t.lineOf(end) + 1
+			w.cutLine(end, "")
 		} else if nd.Err == "" {
 			nd.Err = "the ```{" + callName(nd) + "} block is not closed"
 		}

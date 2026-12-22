@@ -10,6 +10,7 @@ import (
 	_ "image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,6 +67,29 @@ func TestPage(t *testing.T) {
 	// The same descriptor reads another page: each run starts from the top.
 	if pg, err = p.Page(context.Background(), f, 6); err != nil || pg.Pages != 6 || pg.Image == nil {
 		t.Fatalf("page 6: %v %+v", err, pg.Pages)
+	}
+}
+
+func TestText(t *testing.T) {
+	p := look(t)
+	pages, err := p.Text(context.Background(), open(t, sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 6 || !strings.HasPrefix(pages[2], "Breadth-first search") || strings.Contains(pages[2], "PageRank") {
+		t.Fatalf("%d pages: %q", len(pages), pages)
+	}
+
+	// A scan or a drawing has pages and no text.
+	pages, err = p.Text(context.Background(), file(t, pdftest.Build([]string{"0 0 m 700 700 l S"}, nil, 0, 0)))
+	if err != nil || len(pages) != 1 || pages[0] != "" {
+		t.Fatalf("scan: %q %v", pages, err)
+	}
+	if _, err := p.Text(context.Background(), file(t, []byte("not a PDF"))); !errors.Is(err, ErrNotPDF) {
+		t.Fatalf("not a PDF: %v", err)
+	}
+	if _, err := (&Poppler{}).Text(context.Background(), open(t, sample)); !errors.Is(err, ErrMissing) {
+		t.Fatalf("no poppler: %v", err)
 	}
 }
 

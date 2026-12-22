@@ -1,5 +1,6 @@
-// Package pdf renders one page of a PDF as an image, with poppler's
-// command-line tools (pdfinfo and pdftoppm).
+// Package pdf renders one page of a PDF as an image and reads the text of
+// its pages, with poppler's command-line tools (pdfinfo, pdftoppm and
+// pdftotext).
 //
 // The PDF is handed to each tool as an open file descriptor, never a path,
 // so a tool cannot reach anything the caller did not open. There is no
@@ -21,6 +22,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"myacademia/internal/limit"
@@ -38,6 +40,7 @@ const (
 	MaxImage = 1 << 20
 
 	maxInfo  = 64 << 10
+	maxText  = 4 << 20
 	parallel = 2
 )
 
@@ -67,16 +70,16 @@ type Page struct {
 
 // Poppler runs poppler's tools.
 type Poppler struct {
-	info, ppm string
-	slots     chan struct{}
-	timeout   time.Duration
+	info, ppm, text string
+	slots           chan struct{}
+	timeout         time.Duration
 }
 
 // Look finds poppler's tools on PATH. With them missing it returns a
-// Poppler whose Page fails with ErrMissing, and the error.
+// Poppler whose Page and Text fail with ErrMissing, and the error.
 func Look() (*Poppler, error) {
 	p := &Poppler{slots: make(chan struct{}, parallel), timeout: Timeout}
-	for name, dst := range map[string]*string{"pdfinfo": &p.info, "pdftoppm": &p.ppm} {
+	for name, dst := range map[string]*string{"pdfinfo": &p.info, "pdftoppm": &p.ppm, "pdftotext": &p.text} {
 		bin, err := exec.LookPath(name)
 		if err == nil {
 			bin, err = filepath.Abs(bin)
@@ -89,19 +92,49 @@ func Look() (*Poppler, error) {
 	return p, nil
 }
 
-// Page reads page n (from 1) of the PDF open in f. It seeks f.
-func (p *Poppler) Page(ctx context.Context, f *os.File, n int) (Page, error) {
+// start waits for a slot. done gives it back.
+func (p *Poppler) start(ctx context.Context) (_ context.Context, done func(), err error) {
 	if p.slots == nil {
-		return Page{}, ErrMissing
+		return nil, nil, ErrMissing
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
 	select {
 	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
+		return ctx, func() { <-p.slots; cancel() }, nil
 	case <-ctx.Done():
-		return Page{}, ErrTimeout
+		cancel()
+		return nil, nil, ErrTimeout
 	}
+}
+
+// Text reads the text of each page of the PDF open in f, "" for a page
+// without any, such as a scan. Pages after the first 4 MB of text are left
+// out. It seeks f.
+func (p *Poppler) Text(ctx context.Context, f *os.File) ([]string, error) {
+	ctx, done, err := p.start(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	out, _, err := p.run(ctx, f, maxText, p.text, "-enc", "UTF-8", input, "-")
+	if err != nil {
+		return nil, err
+	}
+	// Each page ends with a form feed.
+	pages := strings.Split(strings.TrimSuffix(strings.ToValidUTF8(string(out), ""), "\f"), "\f")
+	for i, t := range pages {
+		pages[i] = strings.TrimSpace(t)
+	}
+	return pages, nil
+}
+
+// Page reads page n (from 1) of the PDF open in f. It seeks f.
+func (p *Poppler) Page(ctx context.Context, f *os.File, n int) (Page, error) {
+	ctx, done, err := p.start(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	defer done()
 
 	info, _, err := p.run(ctx, f, maxInfo, p.info, input)
 	if err != nil {

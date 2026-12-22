@@ -264,7 +264,12 @@ export function showLine(scroller: HTMLElement, content: HTMLElement, loc: Locat
   }
   for (let d = block?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   block?.classList.add("is-found");
-  const stop = restore(scroller, loc, { line });
+  const above = 16; // a little space over it
+  const top = (at: Spot) => {
+    const y = loc.top(at);
+    return y === null ? null : y - above;
+  };
+  const stop = restore(scroller, { ...loc, top }, { line });
   return () => {
     block?.classList.remove("is-found");
     stop();

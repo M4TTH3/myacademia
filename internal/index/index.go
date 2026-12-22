@@ -1,5 +1,6 @@
 // Package index keeps a searchable index of the vault in SQLite: each file's
-// size, mtime and hash, the full text of text files, and the links between notes.
+// size, mtime and hash, the text of text files and PDFs in parts, and the
+// links between notes.
 //
 // The index is a cache that can be rebuilt from the files at any time.
 // Hidden paths, the trash among them, are never indexed.
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -25,17 +27,23 @@ import (
 // maxTextBytes is the largest text file whose content is indexed.
 const maxTextBytes = 4 << 20
 
+// PDFText reads the text of a PDF's pages, a page without text as "".
+type PDFText interface {
+	Text(ctx context.Context, f *os.File) ([]string, error)
+}
+
 // Index is the vault index.
 type Index struct {
 	db  *sql.DB
 	v   *vault.Vault
+	pdf PDFText
 	log *slog.Logger
 	mu  sync.Mutex // one writer at a time
 }
 
 // New returns the index over v, stored in db.
-func New(db *sql.DB, v *vault.Vault, log *slog.Logger) *Index {
-	return &Index{db: db, v: v, log: log}
+func New(db *sql.DB, v *vault.Vault, pdf PDFText, log *slog.Logger) *Index {
+	return &Index{db: db, v: v, pdf: pdf, log: log}
 }
 
 // Stats counts what a reconcile or rebuild did.
@@ -48,7 +56,7 @@ type Stats struct {
 
 // parserVersion is stored with each indexed file. Bump it when what is
 // taken from a file changes, such as its links, so every file is read again.
-const parserVersion = 2
+const parserVersion = 3
 
 type row struct {
 	size   int64
@@ -167,14 +175,28 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 		}
 	}
 	var links []rawLink
+	var parts []part
 	title := stem(p)
-	if kind == vault.KindMarkdown {
+	switch kind {
+	case vault.KindMarkdown:
 		doc := syntax.Parse(body)
 		links = extractLinks(doc)
 		title = cmp.Or(doc.Title, title)
+		parts = textParts(doc.Shown, doc.Headings)
+	case vault.KindHTML, vault.KindSVG:
+		parts = textParts(stripTags(body), nil)
+	case vault.KindPDF:
+		pages, err := x.pdf.Text(ctx, f.File)
+		if err != nil {
+			// Still found by its name. An error of poppler's says nothing of the file.
+			x.log.Warn("a PDF's text was not read", "err", err.Error())
+		}
+		parts = pageParts(pages)
+	default:
+		parts = textParts(body, nil)
 	}
-	if kind == vault.KindHTML || kind == vault.KindSVG {
-		body = stripTags(body)
+	if len(parts) == 0 {
+		parts = []part{{}}
 	}
 
 	tx, err := x.db.BeginTx(ctx, nil)
@@ -192,15 +214,25 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM files_fts WHERE rowid = ?`, id); err != nil {
-		return false, err
+	for _, q := range []string{
+		`DELETE FROM parts_fts WHERE rowid IN (SELECT id FROM parts WHERE file = ?1)`,
+		`DELETE FROM parts WHERE file = ?1`,
+		`DELETE FROM links WHERE src = ?2`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id, p); err != nil {
+			return false, err
+		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO files_fts (rowid, path, title, body) VALUES (?, ?, ?, ?)`,
-		id, p, title, body); err != nil {
-		return false, err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE src = ?`, p); err != nil {
-		return false, err
+	for _, pt := range parts {
+		var rowid int64
+		if err := tx.QueryRowContext(ctx, `INSERT INTO parts (file, line, last, page) VALUES (?, ?, ?, ?) RETURNING id`,
+			id, pt.line, pt.last, pt.page).Scan(&rowid); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO parts_fts (rowid, path, title, head, body) VALUES (?, ?, ?, ?, ?)`,
+			rowid, p, title, pt.head, pt.text); err != nil {
+			return false, err
+		}
 	}
 	for i, l := range links {
 		if _, err := tx.ExecContext(ctx,
@@ -223,7 +255,8 @@ func (x *Index) remove(ctx context.Context, p string) error {
 	const under = `(path = ?1 OR (path >= ?2 AND path < ?3))`
 	args := []any{p, p + "/", p + "0"}
 	stmts := []string{
-		`DELETE FROM files_fts WHERE rowid IN (SELECT id FROM files WHERE ` + under + `)`,
+		`DELETE FROM parts_fts WHERE rowid IN (SELECT parts.id FROM parts JOIN files ON files.id = file WHERE ` + under + `)`,
+		`DELETE FROM parts WHERE file IN (SELECT id FROM files WHERE ` + under + `)`,
 		`DELETE FROM links WHERE src = ?1 OR (src >= ?2 AND src < ?3)`,
 		`DELETE FROM files WHERE ` + under,
 	}
@@ -289,10 +322,11 @@ var (
 	tagRE         = regexp.MustCompile(`(?s)<[^>]*>`)
 )
 
-// stripTags keeps the text of an HTML or SVG file for searching.
+// stripTags keeps the text of an HTML or SVG file for searching, each line
+// still a line.
 func stripTags(s string) string {
-	s = scriptStyleRE.ReplaceAllString(s, " ")
-	return tagRE.ReplaceAllString(s, " ")
+	breaks := func(tag string) string { return " " + strings.Repeat("\n", strings.Count(tag, "\n")) }
+	return tagRE.ReplaceAllStringFunc(scriptStyleRE.ReplaceAllStringFunc(s, breaks), breaks)
 }
 
 func boolInt(b bool) int {

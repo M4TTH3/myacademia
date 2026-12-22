@@ -241,6 +241,24 @@ var migrations = []string{
 	// 8: the version of the index code that read each file, so a newer one
 	// reads it again.
 	`ALTER TABLE files ADD COLUMN parser INTEGER NOT NULL DEFAULT 0;`,
+	// 9: search finds parts of files: a note's sections and a PDF's pages.
+	// A file without text has one part, found by its name.
+	`DROP TABLE files_fts;
+	CREATE TABLE parts (
+		id   INTEGER PRIMARY KEY,
+		file INTEGER NOT NULL, -- files.id
+		line INTEGER NOT NULL, -- first line, 0 if the part is not lines
+		last INTEGER NOT NULL, -- last line
+		page INTEGER NOT NULL  -- page of a PDF, 0 if the part is not one
+	) STRICT;
+	CREATE INDEX parts_file ON parts (file);
+
+	-- rowid = parts.id. No stemmer: queries match word prefixes instead,
+	-- which also works while typing.
+	CREATE VIRTUAL TABLE parts_fts USING fts5 (
+		path, title, head, body,
+		tokenize = 'unicode61 remove_diacritics 2'
+	);`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

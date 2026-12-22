@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"myacademia/internal/pdf"
 	"myacademia/internal/store"
 	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
@@ -36,7 +37,8 @@ func newIndex(t *testing.T, sample bool) (*Index, *vault.Vault, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { v.Close() })
-	x := New(data.DB, v, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	poppler, _ := pdf.Look()
+	x := New(data.DB, v, poppler, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	v.Observe(x.Apply)
 	if _, err := x.Reconcile(ctx); err != nil {
 		t.Fatal(err)
@@ -62,7 +64,7 @@ func search(t *testing.T, x *Index, q string) []Hit {
 }
 
 const graphs = "Fall 2026/CS451/Rewritten notes/05 - Graphs.md"
-const pdf = "Fall 2026/CS451/Slides/05 - Graphs.pdf"
+const deck = "Fall 2026/CS451/Slides/05 - Graphs.pdf"
 
 func TestSearchSampleVault(t *testing.T) {
 	x, _, _ := newIndex(t, true)
@@ -76,12 +78,15 @@ func TestSearchSampleVault(t *testing.T) {
 			t.Errorf("hit: %+v", h)
 		}
 	}
-	// PDFs are found by name only.
-	if !slices.Contains(paths(search(t, x, "graphs pdf")), pdf) {
+	// PDFs are found by name, and by the text of a page.
+	if !slices.Contains(paths(search(t, x, "graphs pdf")), deck) {
 		t.Fatal("PDF not found by name")
 	}
-	if slices.Contains(paths(search(t, x, "frontier discovered")), pdf) {
-		t.Fatal("PDF text was indexed")
+	if _, err := pdf.Look(); err == nil {
+		hs := search(t, x, "nodes discovered in the last round")
+		if len(hs) == 0 || hs[0].Path != deck || hs[0].Page != 3 || hs[0].Line != 0 {
+			t.Fatalf("PDF text: %+v", hs)
+		}
 	}
 	// Prefix matching on the last word, stemming, and HTML stripped of tags.
 	if !slices.Contains(paths(search(t, x, "adjacen")), graphs) {
@@ -105,7 +110,7 @@ func TestFindNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := paths(hs); len(got) != 2 || !slices.Contains(got, graphs) || !slices.Contains(got, pdf) {
+	if got := paths(hs); len(got) != 2 || !slices.Contains(got, graphs) || !slices.Contains(got, deck) {
 		t.Fatalf("graphs: %v", got)
 	}
 	hs, _ = x.FindNames(ctx, "cs451 q&a", 10)
@@ -125,8 +130,8 @@ func TestLinksAndBacklinks(t *testing.T) {
 		resolved[l.Target+"#"+l.Fragment] = l.Resolved
 	}
 	want := map[string]string{
-		"05 - Graphs.pdf#":       pdf,
-		"05 - Graphs.pdf#page=3": pdf,
+		"05 - Graphs.pdf#":       deck,
+		"05 - Graphs.pdf#page=3": deck,
 		"frontier.png#":          "Fall 2026/CS451/Attachments/frontier.png",
 		"Q&A#":                   "Fall 2026/CS451/Q&A.md",
 		"Lectures#":              "Fall 2026/CS451/Lectures.md",
@@ -158,7 +163,7 @@ func TestLinksAndBacklinks(t *testing.T) {
 		t.Fatalf("backlinks of the note: %v", srcs)
 	}
 	// The PDF's backlinks are the notes that embed or link it.
-	_, back, _ = x.Links(ctx, pdf)
+	_, back, _ = x.Links(ctx, deck)
 	if len(back) != 2 {
 		t.Fatalf("backlinks of the PDF: %+v", back)
 	}

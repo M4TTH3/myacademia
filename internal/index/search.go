@@ -2,18 +2,47 @@ package index
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 )
 
-// Hit is one search result.
+// Hit is a file found, with its best place.
 type Hit struct {
 	Path    string `json:"path"`
 	Title   string `json:"title"`
 	Snippet string `json:"snippet,omitempty"`
+	Line    int    `json:"line,omitempty"` // the line that matched, of a text file
+	Page    int    `json:"page,omitempty"` // the page that matched, of a PDF
 }
+
+// Place is a part of a file that matched.
+type Place struct {
+	Line, Last int    // its lines, 0 if it is not lines
+	Page       int    // its page, 0 if it is not one
+	Match      int    // the line the snippet starts to match on, 0 if it is not lines
+	Head       string // the headings it is under
+	Snippet    string // the text around the match
+	id         int64
+	expr       string // the query it matched
+}
+
+// Found is a file that matched, with its best places first.
+type Found struct {
+	Path, Title string
+	Places      []Place
+}
+
+const (
+	topFiles   = 3 // the files given up to filePlaces places. The rest get one
+	filePlaces = 3
+	fewFiles   = 5    // with fewer than this, places with only some of the words are added
+	maxParts   = 2000 // the most parts looked at, best first
+)
 
 const (
 	maxQueryTerms = 12
@@ -35,43 +64,161 @@ func terms(q string) []string {
 	return out
 }
 
-// ftsQuery quotes every word, so FTS5 operators are taken literally, and
-// matches each as a prefix, so a half-typed word already matches.
-func ftsQuery(q string) string {
-	ts := terms(q)
-	for i, t := range ts {
-		ts[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"*`
+// common holds words too common to tell one place from another.
+var common = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`a an and are as at be but by can did do does for from has have how i if in into is it its
+		me my not of on or our should so some that the their them then there these they this to too was we were what when
+		where which who why will with without would you your`) {
+		m[w] = true
 	}
-	return strings.Join(ts, " ")
+	return m
+}()
+
+// match is an FTS5 expression for words, joined by op. Each word is quoted,
+// so operators in it are taken literally, and matches as a prefix, so a
+// half-typed word already matches.
+func match(words []string, op string) string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = `"` + strings.ReplaceAll(w, `"`, `""`) + `"*`
+	}
+	return strings.Join(out, op)
 }
 
-// Search finds files whose text, title or path match q, best first. Binary
-// files match on their path only.
-func (x *Index) Search(ctx context.Context, q string, limit int) ([]Hit, error) {
-	expr := ftsQuery(q)
-	if expr == "" {
-		return []Hit{}, nil
+var endingRE = regexp.MustCompile(`^([A-Za-z]{4,}?)(?:ies|ing|ed|es|s|e|y)$`)
+
+// trimEnding cuts a word's ending, so "clusters" also finds "cluster" and
+// "overfitting" finds "overfit".
+func trimEnding(w string) string {
+	w = strings.TrimRight(w, "?.,!;:")
+	m := endingRE.FindStringSubmatch(w)
+	if m == nil {
+		return w
 	}
+	s := m[1]
+	if n := len(s); n > 4 && s[n-1] == s[n-2] && strings.HasSuffix(w, "ing") {
+		s = s[:n-1]
+	}
+	return s
+}
+
+// Find finds the places that match q, best first, in at most limit files:
+// under the folder or file at under, or anywhere but in Skills/. Places with
+// every word come first. If they are in few files, places with some of the
+// words follow. some is set if no place had every word.
+func (x *Index) Find(ctx context.Context, q, under string, limit int) (found []Found, some bool, err error) {
+	words := terms(q)
+	for i, w := range words {
+		words[i] = trimEnding(w)
+	}
+	return x.find(ctx, words, under, limit)
+}
+
+// Search is Find for the web app: one place per file, and words as they are
+// typed.
+func (x *Index) Search(ctx context.Context, q string, limit int) ([]Hit, error) {
+	found, _, err := x.find(ctx, terms(q), "", limit)
+	hits := []Hit{}
+	for _, f := range found {
+		p := f.Places[0]
+		hits = append(hits, Hit{Path: f.Path, Title: f.Title, Snippet: p.Snippet, Line: p.Match, Page: p.Page})
+	}
+	return hits, err
+}
+
+func (x *Index) find(ctx context.Context, words []string, under string, limit int) (found []Found, some bool, err error) {
+	rare := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return common[strings.ToLower(w)] })
+	if len(rare) > 0 {
+		words = rare
+	}
+	if len(words) == 0 {
+		return nil, false, nil
+	}
+	if found, err = x.collect(ctx, nil, match(words, " "), under, limit); err != nil {
+		return nil, false, err
+	}
+	if len(found) < fewFiles && len(words) > 1 {
+		some = len(found) == 0
+		if found, err = x.collect(ctx, found, match(words, " OR "), under, limit); err != nil {
+			return nil, false, err
+		}
+	}
+	for _, f := range found {
+		for i := range f.Places {
+			if err := x.snippet(ctx, &f.Places[i]); err != nil {
+				return nil, false, err
+			}
+		}
+	}
+	return found, some && len(found) > 0, nil
+}
+
+// collect adds the places that match expr to found.
+func (x *Index) collect(ctx context.Context, found []Found, expr, under string, limit int) ([]Found, error) {
 	rows, err := x.db.QueryContext(ctx,
-		`SELECT f.path, f.title, snippet(files_fts, 2, '', '', '…', 16)
-		 FROM files_fts JOIN files f ON f.id = files_fts.rowid
-		 WHERE files_fts MATCH ?
-		 ORDER BY bm25(files_fts, 4.0, 3.0, 1.0)
-		 LIMIT ?`, expr, limit)
+		`SELECT p.id, f.path, f.title, p.line, p.last, p.page, parts_fts.head
+		 FROM parts_fts JOIN parts p ON p.id = parts_fts.rowid JOIN files f ON f.id = p.file
+		 WHERE parts_fts MATCH ?1 AND CASE ?2
+		   WHEN '' THEN f.path NOT GLOB 'Skills/*'
+		   ELSE f.path = ?2 OR (f.path >= ?2 || '/' AND f.path < ?2 || '0') END
+		 ORDER BY bm25(parts_fts, 1.0, 3.0, 2.0, 1.0)
+		 LIMIT ?3`, expr, under, maxParts)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Hit{}
 	for rows.Next() {
-		var h Hit
-		if err := rows.Scan(&h.Path, &h.Title, &h.Snippet); err != nil {
+		var f Found
+		p := Place{expr: expr}
+		if err := rows.Scan(&p.id, &f.Path, &f.Title, &p.Line, &p.Last, &p.Page, &p.Head); err != nil {
 			return nil, err
 		}
-		h.Snippet = strings.Join(strings.Fields(h.Snippet), " ")
-		out = append(out, h)
+		i := slices.IndexFunc(found, func(g Found) bool { return g.Path == f.Path })
+		if i < 0 {
+			if len(found) < limit {
+				f.Places = []Place{p}
+				found = append(found, f)
+			}
+			continue
+		}
+		most := 1
+		switch {
+		case f.Path == under:
+			most = limit // the only file searched
+		case i < topFiles:
+			most = filePlaces
+		}
+		if len(found[i].Places) < most && !slices.ContainsFunc(found[i].Places, func(g Place) bool { return g.id == p.id }) {
+			found[i].Places = append(found[i].Places, p)
+		}
 	}
-	return out, rows.Err()
+	return found, rows.Err()
+}
+
+// snippet fills in the text around p's match, and its line.
+func (x *Index) snippet(ctx context.Context, p *Place) error {
+	const mark = "\x01"
+	var around, body string
+	err := x.db.QueryRowContext(ctx,
+		`SELECT snippet(parts_fts, 3, ?1, '', '…', 32), body FROM parts_fts WHERE parts_fts MATCH ?2 AND rowid = ?3`,
+		mark, p.expr, p.id).Scan(&around, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // written over since
+	}
+	if err != nil {
+		return err
+	}
+	if p.Line > 0 {
+		p.Match = p.Line
+		if before, _, ok := strings.Cut(around, mark); ok {
+			text := strings.TrimSuffix(strings.TrimPrefix(strings.ReplaceAll(around, mark, ""), "…"), "…")
+			at := max(strings.Index(body, text), 0) + len(strings.TrimPrefix(before, "…"))
+			p.Match += strings.Count(body[:min(at, len(body))], "\n")
+		}
+	}
+	p.Snippet = strings.Join(strings.Fields(strings.ReplaceAll(around, mark, "")), " ")
+	return nil
 }
 
 // FindNames is the quick switcher: files whose path contains every word of

@@ -66,6 +66,7 @@ func TestUpgradeKeepsData(t *testing.T) {
 		5: `INSERT INTO vault_log VALUES (1, 1, 'web', 'write', 'a.md', ''); UPDATE api_keys SET connected_at = 5`,
 		6: `INSERT INTO upload_keys VALUES ('u', 7, 'f', 1)`,
 		7: `INSERT INTO workspaces VALUES ('', '{}', 3, 1)`,
+		9: `INSERT INTO parts VALUES (3, 1, 5, 9, 0); INSERT INTO parts_fts (rowid, path, title, head, body) VALUES (3, 'a.md', 'A', 'H', 'text')`,
 	}
 	for v := 1; v <= len(all); v++ {
 		migrations = all[:v]
@@ -93,6 +94,7 @@ func TestUpgradeKeepsData(t *testing.T) {
 		`SELECT op FROM vault_log`:                                        "write",
 		`SELECT folder FROM upload_keys`:                                  "f",
 		`SELECT version FROM workspaces WHERE current = 1`:                "3",
+		`SELECT rowid FROM parts_fts WHERE parts_fts MATCH 'tex*'`:        "3",
 		`SELECT count(*) FROM schedules JOIN schedule_items USING (path)`: "1",
 	} {
 		var got string
@@ -185,11 +187,11 @@ func TestFTS5(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO files_fts (rowid, path, title, body) VALUES (1, 'a.md', 'A', 'breadth first search')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO parts_fts (rowid, path, title, head, body) VALUES (1, 'a.md', 'A', '', 'breadth first search')`); err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM files_fts WHERE files_fts MATCH '"search"'`).Scan(&n); err != nil || n != 1 {
+	if err := db.QueryRow(`SELECT count(*) FROM parts_fts WHERE parts_fts MATCH '"search"'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
 }

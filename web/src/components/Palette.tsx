@@ -6,11 +6,14 @@ import { displayName, fileUrl, parentOf } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
 import { sessionUrl, useSessions } from "../lib/sessions.ts";
 
-interface Item { path: string; url: string; title: string; snippet?: string; group: "name" | "session" | "text" }
+interface Item { path: string; url: string; title: string; at?: string; snippet?: string; group: "name" | "session" | "text" }
 
 function where(p: string): string {
   return parentOf(p).split("/").filter(Boolean).slice(-2).join(" / ");
 }
+
+/** The fragment that opens a file where it matched. */
+const hashOf = (r: SearchResult) => (r.page ? "page=" + r.page : r.line && r.line > 1 ? "L" + r.line : "");
 
 export function Palette({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState("");
@@ -48,7 +51,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
       const next = [
         ...found.map((s): Item => ({ path: s.folder, url: sessionUrl(s.id), title: s.title, group: "session" })),
         ...names.results.map((r): Item => ({ path: r.path, url: fileUrl(r.path), title: displayName(r.path), group: "name" })),
-        ...texts.results.filter((r) => !seen.has(r.path)).map((r): Item => ({ path: r.path, url: fileUrl(r.path), title: r.title || displayName(r.path), snippet: r.snippet, group: "text" })),
+        ...texts.results.filter((r) => !seen.has(r.path)).map((r): Item => ({
+          path: r.path, url: fileUrl(r.path, hashOf(r)), title: r.title || displayName(r.path),
+          at: r.page ? `, page ${r.page}` : "", snippet: r.snippet, group: "text",
+        })),
       ];
       waiting.current = false;
       if (enter.current && next.length) return open(next[0]);
@@ -90,7 +96,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
           <ul id="palette-list" ref={list} role="listbox">
             {items.length === 0 && <li className="none">No matches. Try a file name or a phrase from a note.</li>}
             {items.map((it, i) => {
-              const heading = it.group === "text" && firstText < 0 && i > 0 ? (firstText = i, <li key="g" className="group" role="presentation">In notes</li>) : null;
+              const heading = it.group === "text" && firstText < 0 && i > 0 ? (firstText = i, <li key="g" className="group" role="presentation">In notes and slides</li>) : null;
               return [heading,
                 <li key={it.group + it.path} role="option" id={`pal-${i}`} aria-selected={i === sel}>
                   <a href={it.url} className={(it.group === "text" ? "hit" : "") + (i === sel ? " is-selected" : "")}
@@ -99,7 +105,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
                     {it.group === "text" ? (
                       <>
                         <span className="t">{it.title}</span>
-                        <span className="loc">{where(it.path)}</span>
+                        <span className="loc">{where(it.path)}{it.at}</span>
                         {it.snippet && <span className="snip">{it.snippet}</span>}
                       </>
                     ) : (

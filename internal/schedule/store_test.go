@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"myacademia/internal/index"
+	"myacademia/internal/pdf"
 	"myacademia/internal/store"
 	"myacademia/internal/vault"
 )
@@ -36,7 +37,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { v.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	idx := index.New(data.DB, v, log)
+	idx := index.New(data.DB, v, &pdf.Poppler{}, log)
 	s := NewStore(data.DB, v, idx, log)
 	v.Observe(idx.Apply)
 	v.Observe(s.Apply)

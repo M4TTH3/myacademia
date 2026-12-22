@@ -19,6 +19,7 @@ import (
 	"myacademia/internal/history"
 	"myacademia/internal/index"
 	"myacademia/internal/lease"
+	"myacademia/internal/pdf"
 	"myacademia/internal/schedule"
 	"myacademia/internal/sessions"
 	"myacademia/internal/skills"
@@ -80,7 +81,8 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx := index.New(data.DB, v, log)
+	poppler, _ := pdf.Look()
+	idx := index.New(data.DB, v, poppler, log)
 	hist := history.New(repo, data.DB, v, log)
 	sched := schedule.NewStore(data.DB, v, idx, log)
 	v.Observe(idx.Apply)
