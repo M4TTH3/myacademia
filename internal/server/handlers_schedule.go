@@ -134,7 +134,7 @@ func (s *Server) editSchedule(ctx context.Context, actor, p, baseHash string, ed
 	if err != nil {
 		return vault.Written{}, "", err
 	}
-	if baseHash != hash {
+	if !vault.SameHash(baseHash, hash) {
 		reason := "changed"
 		if baseHash == "" {
 			reason = "base_required"

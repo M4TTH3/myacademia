@@ -96,7 +96,7 @@ func (s *Server) checkNote(p, base, text string) error {
 			// Every problem counts as new. The write lands only over base.
 		case err != nil:
 			return err
-		case hash != base:
+		case !vault.SameHash(base, hash):
 			return &vault.ConflictError{Current: hash, Reason: "changed"}
 		default:
 			old = string(data)
@@ -120,7 +120,7 @@ func (s *Server) checkMove(from, to, base string) (string, error) {
 		return "", errNoteTooLarge
 	case err != nil:
 		return "", err
-	case base != "" && base != hash:
+	case base != "" && !vault.SameHash(base, hash):
 		return "", &vault.ConflictError{Current: hash, Reason: "changed"}
 	}
 	return hash, checkSyntax("", string(data))

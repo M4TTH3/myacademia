@@ -416,6 +416,18 @@ func HashBytes(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// shortHash is enough of a hash to tell the versions of a file apart.
+const shortHash = 16
+
+// ShortHash is the start of a hash, for Claude, who copies it by hand.
+func ShortHash(h string) string { return h[:min(len(h), shortHash)] }
+
+// SameHash reports whether base, a hash or its start as ShortHash gives it,
+// names the content whose hash is h.
+func SameHash(base, h string) bool {
+	return len(base) >= shortHash && strings.HasPrefix(h, base)
+}
+
 // removeStaleTemps deletes temporary files left by interrupted writes. It
 // runs before any write can be in flight.
 func (v *Vault) removeStaleTemps() error {

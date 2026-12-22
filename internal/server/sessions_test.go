@@ -53,7 +53,7 @@ func TestMCPSessionTools(t *testing.T) {
 	// Nothing is recorded before a session is open.
 	ok(t, cs, "read_file", map[string]any{"path": qa}, nil)
 	var list struct {
-		Sessions []sessions.Session
+		Sessions []struct{ Title, Recap string }
 		Current  string
 		Note     string
 	}
@@ -65,13 +65,11 @@ func TestMCPSessionTools(t *testing.T) {
 	fails(t, cs, "set_aliases", map[string]any{"aliases": []map[string]string{{"path": qa, "alias": "Q"}}}, "no_session:")
 
 	// Open: the folder, the recap and the next steps.
-	var opened struct {
-		Session   sessions.Session
-		RecapHash string
-	}
-	texts := ok(t, cs, "open_session", map[string]any{"title": "CS451 questions", "course": "CS451"}, &opened)
-	if opened.Session.ID != "CS451 questions" || opened.RecapHash == "" || !strings.Contains(texts[1], opened.Session.Recap) {
-		t.Fatalf("open: %+v %v", opened, texts)
+	const id = "CS451 questions"
+	var opened struct{ Folder, Recap, RecapHash string }
+	ok(t, cs, "open_session", map[string]any{"title": id, "course": "CS451"}, &opened)
+	if opened.Folder != "Sessions/"+id || opened.Recap != "Sessions/"+id+"/Recap.md" || opened.RecapHash == "" {
+		t.Fatalf("open: %+v", opened)
 	}
 	fails(t, cs, "open_session", map[string]any{"title": "cs451 Questions"}, "exists:")
 	fails(t, cs, "open_session", map[string]any{"title": ""}, "bad_request:")
@@ -80,17 +78,17 @@ func TestMCPSessionTools(t *testing.T) {
 	// Every read and write through the tools is recorded. The recap is not one of its files.
 	ok(t, cs, "read_file", map[string]any{"path": deck}, nil)
 	var w struct{ Hash string }
-	ok(t, cs, "edit_file", map[string]any{"path": qa, "oldText": "# Q&A", "newText": "# Q&A\n\nQ. Why?", "baseHash": qaHash}, &w)
-	ok(t, cs, "write_file", map[string]any{"path": opened.Session.Folder + "/draft.md", "content": "# Draft\n"}, nil)
-	ok(t, cs, "edit_file", map[string]any{"path": opened.Session.Recap, "oldText": "# CS451 questions", "newText": "# CS451 questions\n\n### Why?\nBecause.", "baseHash": opened.RecapHash}, nil)
+	ok(t, cs, "edit_file", map[string]any{"path": qa, "edits": []oneEdit{{"# Q&A", "# Q&A\n\nQ. Why?", false}}, "baseHash": qaHash}, &w)
+	ok(t, cs, "write_file", map[string]any{"path": opened.Folder + "/draft.md", "content": "# Draft\n"}, nil)
+	ok(t, cs, "edit_file", map[string]any{"path": opened.Recap, "edits": []oneEdit{{"# CS451 questions", "# CS451 questions\n\n### Why?\nBecause.", false}}, "baseHash": opened.RecapHash}, nil)
 	var q struct{ Schedules []struct{ Hash string } }
 	ok(t, cs, "query_schedule", nil, &q)
 	ok(t, cs, "add_schedule_item", map[string]any{"course": "CS451", "title": "A9 Review", "due": "2026-12-01", "baseHash": q.Schedules[0].Hash}, nil)
 	ok(t, cs, "search", map[string]any{"query": "why"}, nil) // searches are not recorded
-	d := ts.sessionDetail(s, opened.Session.ID)
-	want := map[string]sessions.Touch{deck: sessions.Read, qa: sessions.Edited, opened.Session.Folder + "/draft.md": sessions.Created, schedPath: sessions.Edited}
+	d := ts.sessionDetail(s, id)
+	want := map[string]sessions.Touch{deck: sessions.Read, qa: sessions.Edited, opened.Folder + "/draft.md": sessions.Created, schedPath: sessions.Edited}
 	if got := touches(d); len(got) != len(want) || got[deck] != want[deck] || got[qa] != want[qa] ||
-		got[opened.Session.Folder+"/draft.md"] != sessions.Created || got[schedPath] != sessions.Edited {
+		got[opened.Folder+"/draft.md"] != sessions.Created || got[schedPath] != sessions.Edited {
 		t.Fatalf("touches %v", got)
 	}
 	if d.Points != 1 || d.Course != "CS451" {
@@ -98,7 +96,7 @@ func TestMCPSessionTools(t *testing.T) {
 	}
 
 	// A moved draft is followed, and aliases name files without moving them.
-	ok(t, cs, "move", map[string]any{"from": opened.Session.Folder + "/draft.md", "to": "Fall 2026/CS451/Graphs.md", "baseHash": ts.fileHash(opened.Session.Folder + "/draft.md")}, nil)
+	ok(t, cs, "move", map[string]any{"from": opened.Folder + "/draft.md", "to": "Fall 2026/CS451/Graphs.md", "baseHash": ts.fileHash(opened.Folder + "/draft.md")}, nil)
 	var al struct {
 		Session string
 		Files   []sessions.FileInfo
@@ -120,10 +118,9 @@ func TestMCPSessionTools(t *testing.T) {
 	}
 
 	// A child session, then resume and close by name.
-	var child struct{ Session sessions.Session }
-	ok(t, cs, "open_session", map[string]any{"title": "Graphs deck", "parent": "CS451 questions"}, &child)
-	if child.Session.Parent != "CS451 questions" {
-		t.Fatalf("child %+v", child.Session)
+	ok(t, cs, "open_session", map[string]any{"title": "Graphs deck", "parent": id}, nil)
+	if child := ts.sessionDetail(s, "Graphs deck"); child.Parent != id {
+		t.Fatalf("child %+v", child)
 	}
 	ok(t, cs, "list_sessions", map[string]any{"course": "cs451"}, &list)
 	if len(list.Sessions) != 1 || list.Current != "Graphs deck" {
@@ -133,17 +130,19 @@ func TestMCPSessionTools(t *testing.T) {
 	if !strings.Contains(msg, `"CS451 questions"`) || !strings.Contains(msg, `"Graphs deck"`) {
 		t.Fatalf("no near names: %s", msg)
 	}
+	// Resuming gives the recap itself, with the hash to edit it.
 	var resumed struct {
-		Session sessions.Session
-		Files   []sessions.FileInfo
+		Recap, RecapHash string
+		Files            []string
 	}
-	texts = ok(t, cs, "resume_session", map[string]any{"name": "cs451 QUESTIONS"}, &resumed)
-	if resumed.Session.ID != "CS451 questions" || len(resumed.Files) != 4 || !strings.Contains(texts[1], "Recap.md") {
-		t.Fatalf("resume %+v", resumed)
+	texts := ok(t, cs, "resume_session", map[string]any{"name": "cs451 QUESTIONS"}, &resumed)
+	if resumed.Recap != opened.Recap || len(resumed.Files) != 4 || !slices.Contains(resumed.Files, deck) || !strings.Contains(texts[1], "### Why?\nBecause.") {
+		t.Fatalf("resume %+v %v", resumed, texts)
 	}
-	var closed struct{ Session sessions.Session }
+	ok(t, cs, "edit_file", map[string]any{"path": opened.Recap, "edits": []oneEdit{{"Because.", "Because so.", false}}, "baseHash": resumed.RecapHash}, nil)
+	var closed struct{ Closed string }
 	ok(t, cs, "close_session", nil, &closed)
-	if closed.Session.Status != sessions.StatusClosed {
+	if closed.Closed != id || ts.sessionDetail(s, id).Status != sessions.StatusClosed {
 		t.Fatalf("close %+v", closed)
 	}
 	ok(t, cs, "read_file", map[string]any{"path": "Fall 2026/CS451/Graphs.md"}, nil)

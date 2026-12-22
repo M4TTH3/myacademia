@@ -10,7 +10,7 @@ A session holds one learning thread: the files it used and a recap of what the u
 ## Open, resume, close
 
 - Open one when the conversation becomes a learning thread (a run of questions about a course, a deck or a topic), or when the user asks. Ordinary file work needs no session.
-- Call `list_sessions` first. If one fits, `resume_session` with its name and read its recap before you go on. Otherwise `open_session` with a short title in the user's words (such as "CS451 questions"), the course code, and a `parent` when it belongs under a bigger session (a deck under the course's questions).
+- Call `list_sessions` first. If one fits, `resume_session` with its name, which gives its recap to read before you go on. Otherwise `open_session` with a short title in the user's words (such as "CS451 questions"), the course code, and a `parent` when it belongs under a bigger session (a deck under the course's questions).
 - While a session is open for your key, every file you read or change through the tools is recorded in it. You do nothing for that.
 - `close_session` when the user is done with the thread. A closed session can be resumed.
 

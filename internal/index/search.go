@@ -1,6 +1,7 @@
 package index
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -295,4 +296,40 @@ func (x *Index) FilesNamed(ctx context.Context, nameKey string) (map[string]stri
 		out[p] = h
 	}
 	return out, rows.Err()
+}
+
+// Near finds the files and folders named like the last part of p: those
+// whose name has all its words, the same name first.
+func (x *Index) Near(ctx context.Context, p string, limit int) ([]string, error) {
+	want := nameKey(p)
+	words := strings.FieldsFunc(want, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	if len(words) == 0 {
+		return nil, nil
+	}
+	rows, err := x.db.QueryContext(ctx, `SELECT path FROM files`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	seen := map[string]bool{".": true}
+	for rows.Next() {
+		var item string
+		if err := rows.Scan(&item); err != nil {
+			return nil, err
+		}
+		for ; !seen[item]; item = path.Dir(item) {
+			seen[item] = true
+			name := nameKey(item)
+			if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(name, w) }) {
+				out = append(out, item)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		return cmp.Or(
+			cmp.Compare(len(nameKey(a)), len(nameKey(b))), // the least besides the words
+			cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
+	})
+	return out[:min(len(out), limit)], rows.Err()
 }

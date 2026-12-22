@@ -22,8 +22,8 @@
       ];
 
       # poppler-utils without cairo, glib, curl, nss, lcms and libtiff, which
-      # pdfinfo and pdftoppm do not need. It is built from source, once per
-      # nixpkgs update. Its own test suite is skipped.
+      # pdfinfo, pdftoppm and pdftotext do not need. It is built from source,
+      # once per nixpkgs update. Its own test suite is skipped.
       poppler =
         pkgs: (pkgs.poppler-utils.override { minimal = true; }).overrideAttrs { doCheck = false; };
 

@@ -23,9 +23,10 @@ type History struct {
 	v    *vault.Vault
 	log  *slog.Logger
 
-	sessionOf func(ctx context.Context, actor string) string
-	mirror    *Mirror
-	big       string // the files over the size limit last left out, to log a change once
+	sessionOf   func(ctx context.Context, actor string) string
+	keepsItself func(path string) bool
+	mirror      *Mirror
+	big         string // the files over the size limit last left out, to log a change once
 }
 
 // NameSessions makes commit messages name the session each change was made
@@ -62,6 +63,14 @@ func (h *History) logBig(big []string) {
 	}
 }
 
+// KeepsItself sets which files the server rewrites as others are used.
+// Edits to them are left out of commit messages and the change log.
+func (h *History) KeepsItself(is func(path string) bool) { h.keepsItself = is }
+
+func (h *History) bookkeeping(op, path string) bool {
+	return op == string(vault.OpWrite) && h.keepsItself != nil && h.keepsItself(path)
+}
+
 // Record notes a change for the next commit message. It is a vault observer.
 func (h *History) Record(ctx context.Context, c vault.Change) {
 	actor := c.Actor
@@ -74,7 +83,7 @@ func (h *History) Record(ctx context.Context, c vault.Change) {
 	_, err := h.db.ExecContext(ctx,
 		`INSERT INTO vault_changes (at, actor, op, path, dest, note) VALUES (?, ?, ?, ?, ?, ?)`,
 		now, actor, string(c.Op), c.Path, c.To, c.Note)
-	if err == nil {
+	if err == nil && !h.bookkeeping(string(c.Op), c.Path) {
 		err = h.logChange(ctx, now, c.Actor, string(c.Op), c.Path, c.To)
 	}
 	if err != nil {
@@ -100,7 +109,7 @@ func (h *History) Commit(ctx context.Context, title string) (string, error) {
 				return slices.Contains(big, r.path) || h.repo.tooBig(r.path)
 			})
 			outside = uncovered(changed, kept)
-			return message(title, kept, outside)
+			return message(title, kept, outside, h.bookkeeping)
 		})
 		h.logBig(big)
 		if err != nil {
@@ -159,13 +168,14 @@ const outsideActor = "outside the app"
 //	outside the app: changed Fall 2026/Schedule.md
 //
 // title, if set, replaces the first line. Repeated changes are listed once.
-// outside are the paths jj saw change that no record covers.
-func message(title string, recs []record, outside []string) string {
+// outside are the paths jj saw change that no record covers. Bookkeeping is
+// not listed, though its actor is.
+func message(title string, recs []record, outside []string, bookkeeping func(op, path string) bool) string {
 	var lines, actors []string
 	seen := map[string]bool{}
 	for _, r := range recs {
 		l := r.actor + ": " + describe(r)
-		if !seen[l] {
+		if !seen[l] && !bookkeeping(r.op, r.path) {
 			seen[l] = true
 			lines = append(lines, l)
 		}

@@ -46,25 +46,12 @@ func (s *Server) toolSlide(ctx context.Context, req *mcp.CallToolRequest, in sli
 	}
 	f, _, err := s.vault.Open(p)
 	if err != nil {
-		return nil, nil, s.toolError("read_slide", err)
+		return nil, nil, s.pathError(ctx, "read_slide", p, err)
 	}
 	defer f.Close()
 	pg, err := s.pdf.Page(ctx, f, in.Page)
-	var bp *pdf.BadPageError
-	switch {
-	case errors.As(err, &bp):
-		return nil, nil, fmt.Errorf("bad_page: the PDF has %d pages, numbered from 1", bp.Pages)
-	case errors.Is(err, pdf.ErrNotPDF):
-		return nil, nil, errors.New("bad_pdf: the file could not be read as a PDF. It may be damaged or need a password")
-	case errors.Is(err, pdf.ErrTooLarge):
-		return nil, nil, errors.New("too_large: the page is too detailed to send as an image. Download the PDF over HTTP (skill vault-over-http)")
-	case errors.Is(err, pdf.ErrTimeout):
-		return nil, nil, errors.New("timeout: the PDF took too long to read. Try again later, or download it over HTTP (skill vault-over-http)")
-	case errors.Is(err, pdf.ErrMissing):
-		return nil, nil, errors.New("unavailable: this server cannot read PDFs because poppler-utils is not installed. Download the PDF over HTTP (skill vault-over-http)")
-	case err != nil:
-		s.log.Error("mcp tool failed", "route", "/mcp", "tool", "read_slide", "err", err.Error())
-		return nil, nil, errInternal
+	if err != nil {
+		return nil, nil, s.pdfError("read_slide", err)
 	}
 
 	if actor, err := writer(req); err == nil {
@@ -74,4 +61,22 @@ func (s *Server) toolSlide(ctx context.Context, req *mcp.CallToolRequest, in sli
 		jsonContent(slideMeta{Path: p, Page: in.Page, Pages: pg.Pages}),
 		&mcp.ImageContent{Data: pg.Image, MIMEType: pg.MIME},
 	}}, nil, nil
+}
+
+// pdfError is toolError with what poppler can say.
+func (s *Server) pdfError(tool string, err error) error {
+	var bp *pdf.BadPageError
+	switch {
+	case errors.As(err, &bp):
+		return fmt.Errorf("bad_page: the PDF has %d pages, numbered from 1", bp.Pages)
+	case errors.Is(err, pdf.ErrNotPDF):
+		return errors.New("bad_pdf: the file could not be read as a PDF. It may be damaged or need a password")
+	case errors.Is(err, pdf.ErrTooLarge):
+		return errors.New("too_large: the page is too detailed to send as an image. Download the PDF over HTTP (skill vault-over-http)")
+	case errors.Is(err, pdf.ErrTimeout):
+		return errors.New("timeout: the PDF took too long to read. Try again later, or download it over HTTP (skill vault-over-http)")
+	case errors.Is(err, pdf.ErrMissing):
+		return errors.New("unavailable: this server cannot read PDFs because poppler-utils is not installed. Download the PDF over HTTP (skill vault-over-http)")
+	}
+	return s.toolError(tool, err)
 }

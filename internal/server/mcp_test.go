@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -163,16 +162,20 @@ func TestMCPToolPanics(t *testing.T) {
 }
 
 func TestMCPInstructionsFit(t *testing.T) {
-	// Clients cut instructions at 4,096 characters, notes added at connect time included.
-	if n := len(mcpInstructions + mcpReadOnlyNote); n > 3000 {
-		t.Fatalf("instructions are %d bytes", n)
+	// Clients have cut instructions at 2,048 characters, notes added at connect time included.
+	if n := len(mcpInstructions + mcpReadOnlyNote); n > 2000 {
+		t.Errorf("instructions are %d bytes", n)
 	}
-	stale := "\n\nCalendar: the schedule has changes these sync targets have not seen: google-calendar (12), another-target (3). Load the schedule-and-calendar skill and offer the user a sync."
-	session := fmt.Sprintf("\n\nSession: %q is open for this key (last active 23 hours ago), so the files you read and change are recorded in it. "+
-		"If this conversation continues it, read its recap (%s) first. If not, call close_session, or open_session for a new one.",
-		strings.Repeat("x", 120), "Sessions/"+strings.Repeat("x", 80)+"/Recap.md")
-	if n := len(mcpInstructions + stale + session); n > 4000 {
-		t.Fatalf("instructions with notes are %d bytes", n)
+	ts := newTestServer(t)
+	s := ts.signIn()
+	ts.put(s, "", schedPath, sampleSchedule(t), "", http.StatusCreated)
+	key, _ := ts.createKey(s, "claude", false)
+	cs := connectMCP(t, ts, key)
+	ok(t, cs, "record_schedule_sync", map[string]any{"target": "google-calendar", "cursor": 0}, nil)
+	ok(t, cs, "open_session", map[string]any{"title": "A session with quite a long title, as they are"}, nil)
+	ins := connectMCP(t, ts, key).InitializeResult().Instructions
+	if n := len(ins); n > 2048 || !strings.Contains(ins, "Calendar:") || !strings.Contains(ins, "Session:") {
+		t.Errorf("instructions with notes are %d bytes: %s", n, ins)
 	}
 }
 
@@ -202,27 +205,27 @@ func TestMCPFileTools(t *testing.T) {
 
 	var meta readMeta
 	texts := ok(t, cs, "read_file", map[string]any{"path": note}, &meta)
-	if meta.Hash != w.Hash || meta.TotalLines != 3 || meta.Lines != "1-3" || texts[1] != "# Q&A\n\nQ. What is PageRank?\n" {
+	if meta.Hash != w.Hash || len(w.Hash) != 16 || meta.Lines != "1-3 of 3" || texts[1] != "# Q&A\n\nQ. What is PageRank?\n" {
 		t.Fatalf("read: %+v %q", meta, texts)
 	}
 
 	// An edit needs the current hash, and a stale one says what it is now.
-	msg := fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "PageRank?", "newText": "x", "baseHash": "stale"}, "conflict:")
+	msg := fails(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"PageRank?", "x", false}}, "baseHash": "stale"}, "conflict:")
 	if !strings.Contains(msg, w.Hash) {
 		t.Fatalf("conflict message: %s", msg)
 	}
 	var e struct{ Hash string }
-	ok(t, cs, "edit_file", map[string]any{"path": note, "oldText": "PageRank?", "newText": "PageRank?\nA. A random surfer's stationary distribution.", "baseHash": w.Hash}, &e)
-	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "missing", "newText": "x", "baseHash": e.Hash}, "not_found:")
+	ok(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"PageRank?", "PageRank?\nA. A random surfer's stationary distribution.", false}}, "baseHash": w.Hash}, &e)
+	fails(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"missing", "x", false}}, "baseHash": e.Hash}, "not_found:")
 	// Text found twice says so, and changes nothing without replaceAll.
-	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "Q", "newText": "x", "baseHash": e.Hash}, "ambiguous:")
+	fails(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"Q", "x", false}}, "baseHash": e.Hash}, "ambiguous:")
 	ok(t, cs, "read_file", map[string]any{"path": note}, &meta)
 	if meta.Hash != e.Hash {
 		t.Fatal("a refused edit changed the file")
 	}
 	// The size is checked before the replacement is built.
 	big := strings.Repeat("b", testMaxUpload/4)
-	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": " ", "newText": big, "baseHash": e.Hash, "replaceAll": true}, "too_large:")
+	fails(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{" ", big, true}}, "baseHash": e.Hash}, "too_large:")
 
 	// The web editor's lease makes the file busy for the key.
 	expect(t, ts.do(req{method: "PUT", path: api("leases", note), session: s}), http.StatusOK)
@@ -234,13 +237,11 @@ func TestMCPFileTools(t *testing.T) {
 	expect(t, ts.do(req{method: "DELETE", path: api("leases", note), session: s}), http.StatusNoContent)
 
 	listing := ok(t, cs, "list_folder", map[string]any{"path": "", "recursive": true}, nil)[0]
-	if !strings.Contains(listing, "Fall 2026/CS451/\n") || !strings.Contains(listing, note+"  ") {
+	if !strings.Contains(listing, "Fall 2026/CS451/\n  Q&A.md  ") {
 		t.Fatalf("list: %s", listing)
 	}
-	var found struct{ Results []struct{ Path string } }
-	ok(t, cs, "search", map[string]any{"query": "surfer"}, &found)
-	if len(found.Results) != 1 || found.Results[0].Path != note {
-		t.Fatalf("search: %+v", found)
+	if got := ok(t, cs, "search", map[string]any{"query": "surfer"}, nil)[0]; !strings.HasPrefix(got, note+"\n  1-4\n    # Q&A Q. What is PageRank? A. A random surfer's") {
+		t.Fatalf("search: %s", got)
 	}
 	ok(t, cs, "get_links", map[string]any{"path": note}, nil)
 

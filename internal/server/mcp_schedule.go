@@ -1,14 +1,18 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"myacademia/internal/schedule"
+	"myacademia/internal/vault"
 )
 
 // maxToolItems keeps a query_schedule result well under a page.
@@ -18,7 +22,7 @@ func (s *Server) addScheduleTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "query_schedule",
 		Title:       "Query schedule",
-		Description: "Schedule and deadlines from each term's Schedule.md: items with course, title, due date and time, start date, done and grade weight, filtered by due dates, course or status. Also gives each schedule's hash for edits, and with courses each course's links, grade weight rows and notes.",
+		Description: "Schedule and deadlines from every Schedule.md: items with course, title, due date and time, start date, the day done and grade weight, filtered by due dates, course or status. Also gives each schedule's hash for edits, and with courses each course's links, grade weight rows and notes.",
 		Annotations: readHints,
 	}, s.toolQuerySchedule)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -93,9 +97,32 @@ type recordSyncIn struct {
 
 type fileRef struct {
 	Path    string            `json:"path"`
-	Term    string            `json:"term"`
 	Hash    string            `json:"hash"`
 	Courses []schedule.Course `json:"courses,omitempty"`
+}
+
+// itemOut is an item less what is empty or said elsewhere in the result.
+type itemOut struct {
+	ID     string `json:"id"`
+	Path   string `json:"path,omitempty"` // with several schedules
+	Course string `json:"course,omitempty"`
+	Title  string `json:"title"`
+	Due    string `json:"due,omitempty"`
+	Time   string `json:"time,omitempty"`
+	Start  string `json:"start,omitempty"`
+	Done   string `json:"done,omitempty"`   // the day, or yes
+	Weight string `json:"weight,omitempty"` // the row and its share
+}
+
+func outItem(it schedule.Item) itemOut {
+	out := itemOut{ID: it.ID, Course: it.Course, Title: it.Title, Due: it.Due, Time: it.Time, Start: it.Start, Weight: cmp.Or(it.WeightRow, it.Weight)}
+	if it.WeightRow != "" && it.Weight != "" {
+		out.Weight += ", " + it.Weight
+	}
+	if it.Done {
+		out.Done = cmp.Or(it.DoneDate, "yes")
+	}
+	return out
 }
 
 func (s *Server) toolQuerySchedule(ctx context.Context, _ *mcp.CallToolRequest, in queryScheduleIn) (*mcp.CallToolResult, any, error) {
@@ -104,19 +131,35 @@ func (s *Server) toolQuerySchedule(ctx context.Context, _ *mcp.CallToolRequest, 
 		return nil, nil, s.toolError("query_schedule", err)
 	}
 	files := make([]fileRef, len(snap.Schedules))
+	var codes []string
 	for i, f := range snap.Schedules {
-		files[i] = fileRef{Path: f.Path, Term: f.Term, Hash: f.Hash}
+		files[i] = fileRef{Path: f.Path, Hash: vault.ShortHash(f.Hash)}
 		if in.Courses {
 			files[i].Courses = f.Courses
 		}
+		for _, c := range f.Courses {
+			if !slices.Contains(codes, c.Code) {
+				codes = append(codes, c.Code)
+			}
+		}
 	}
-	out := map[string]any{"today": time.Now().Format("2006-01-02"), "schedules": files, "items": snap.Items}
-	if len(snap.Items) > maxToolItems {
-		out["items"] = snap.Items[:maxToolItems]
-		out["note"] = fmt.Sprintf("%d more items not shown. Narrow the query with from, to, course or status", len(snap.Items)-maxToolItems)
+	items := []itemOut{}
+	for _, it := range snap.Items[:min(len(snap.Items), maxToolItems)] {
+		o := outItem(it)
+		if len(files) > 1 {
+			o.Path = it.Path
+		}
+		items = append(items, o)
 	}
-	if len(files) == 0 {
-		out["note"] = "there is no Schedule.md in the vault yet"
+	out := map[string]any{"today": time.Now().Format("2006-01-02"), "schedules": files, "items": items}
+	known := slices.ContainsFunc(codes, func(c string) bool { return strings.EqualFold(c, strings.TrimSpace(in.Course)) })
+	switch more := len(snap.Items) - len(items); {
+	case more > 0:
+		out["note"] = fmt.Sprintf("%d more items not shown. Narrow the query with from, to, course or status", more)
+	case len(files) == 0:
+		out["note"] = "there is no Schedule.md in the vault yet. The schedule-and-calendar skill says how to start one"
+	case len(items) == 0 && in.Course != "" && !known:
+		out["note"] = "no schedule has that course. The courses are " + strings.Join(codes, ", ")
 	}
 	return jsonResult(out), nil, nil
 }
@@ -139,10 +182,13 @@ func (s *Server) toolAddItem(ctx context.Context, req *mcp.CallToolRequest, in a
 		return nil, nil, err
 	}
 	it, file, err := s.addItem(ctx, actor, in.Path, in.Course, schedule.NewItem{Title: in.Title, Due: in.Due, Time: in.Time, Start: in.Start, Weight: in.Weight}, in.BaseHash)
+	if errors.Is(err, vault.ErrNotFound) {
+		return nil, nil, errors.New("not_found: there is no schedule at that path. The schedule-and-calendar skill says how to start one")
+	}
 	if err != nil {
 		return nil, nil, s.scheduleToolError("add_schedule_item", err)
 	}
-	return jsonResult(map[string]any{"item": it, "hash": file.Hash}), nil, nil
+	return jsonResult(map[string]any{"item": outItem(it), "hash": vault.ShortHash(file.Hash)}), nil, nil
 }
 
 func (s *Server) toolUpdateItem(ctx context.Context, req *mcp.CallToolRequest, in updateItemIn) (*mcp.CallToolResult, any, error) {
@@ -156,7 +202,7 @@ func (s *Server) toolUpdateItem(ctx context.Context, req *mcp.CallToolRequest, i
 	if err != nil {
 		return nil, nil, s.scheduleToolError("update_schedule_item", err)
 	}
-	return jsonResult(map[string]any{"item": it, "hash": file.Hash}), nil, nil
+	return jsonResult(map[string]any{"item": outItem(it), "hash": vault.ShortHash(file.Hash)}), nil, nil
 }
 
 func (s *Server) toolRecordSync(ctx context.Context, req *mcp.CallToolRequest, in recordSyncIn) (*mcp.CallToolResult, any, error) {
@@ -195,7 +241,7 @@ func (s *Server) staleNote(ctx context.Context) string {
 	if len(behind) == 0 {
 		return ""
 	}
-	return "\n\nCalendar: the schedule has changes these sync targets have not seen: " + strings.Join(behind, ", ") +
+	return "\n\nCalendar: schedule changes not synced yet: " + strings.Join(behind, ", ") +
 		". Load the schedule-and-calendar skill and offer the user a sync."
 }
 

@@ -20,13 +20,16 @@ import (
 // sessions.IdleTimeout unused. The tools that read or change files record
 // them in it.
 
-const maxToolSessions = 100
+const (
+	maxToolSessions = 100
+	maxToolFiles    = 100 // the most files of a session a result names
+)
 
 func (s *Server) addSessionTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "list_sessions",
 		Title:       "List sessions",
-		Description: "Learning sessions: list them, most recent first, with course, parent, status, recap path and how many points the recap keeps. Says which one is open for your key. Filter by course or status.",
+		Description: "Learning sessions: list them, most recent first, with course, parent, the last day used, recap path and how many points the recap keeps. Says which is open for your key. Filter by course or status.",
 		Annotations: readHints,
 	}, s.toolListSessions)
 	if readOnly {
@@ -41,7 +44,7 @@ func (s *Server) addSessionTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "resume_session",
 		Title:       "Resume session",
-		Description: "Learning session: resume an existing one by its name, so the files you read or change are recorded in it again. Gives its recap path and files. Read the recap before going on.",
+		Description: "Learning session: resume an existing one by its name, so the files you read or change are recorded in it again. Gives its recap, the recap's hash and the files it used.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
 	}, s.toolResumeSession)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -108,10 +111,25 @@ func (s *Server) toolListSessions(ctx context.Context, req *mcp.CallToolRequest,
 		limit = 30
 	}
 	limit = min(limit, maxToolSessions)
-	res := map[string]any{"sessions": out, "current": ""}
-	if len(out) > limit {
-		res["sessions"] = out[:limit]
-		res["note"] = fmt.Sprintf("%d older sessions not shown", len(out)-limit)
+	type row struct {
+		Title   string `json:"title"`
+		Course  string `json:"course,omitempty"`
+		Parent  string `json:"parent,omitempty"`
+		Closed  bool   `json:"closed,omitempty"`
+		Last    string `json:"last"`
+		Points  int    `json:"points"`
+		Recap   string `json:"recap"`
+		Problem string `json:"problem,omitempty"`
+	}
+	rows := make([]row, min(len(out), limit))
+	for i := range rows {
+		x := out[i]
+		rows[i] = row{Title: x.Title, Course: x.Course, Parent: x.Parent, Closed: x.Status == sessions.StatusClosed,
+			Last: x.LastActive.Format("2006-01-02"), Points: x.Points, Recap: x.Recap, Problem: x.Problem}
+	}
+	res := map[string]any{"sessions": rows, "current": ""}
+	if more := len(out) - len(rows); more > 0 {
+		res["note"] = fmt.Sprintf("%d older sessions not shown", more)
 	}
 	if len(all) == 0 {
 		res["note"] = "there are no sessions yet"
@@ -134,10 +152,11 @@ func (s *Server) toolOpenSession(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, nil, s.sessionToolError("open_session", err)
 	}
 	recapHash, _ := s.hashOnly(sess.Recap)
-	next := fmt.Sprintf("The session is open. Files you read or change are recorded in it from now on. "+
-		"Write the recap in %s as the conversation goes (its hash is %s), and save diagrams and working files in %s/. "+
-		"Follow the session-recap skill.", sess.Recap, recapHash, sess.Folder)
-	return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(map[string]any{"session": sess, "recapHash": recapHash}), &mcp.TextContent{Text: next}}}, nil, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{
+		jsonContent(map[string]any{"folder": sess.Folder, "recap": sess.Recap, "recapHash": vault.ShortHash(recapHash)}),
+		&mcp.TextContent{Text: "The session is open. Files you read or change are recorded in it from now on. " +
+			"Write the recap as the conversation goes, and save diagrams and working files in the folder. Follow the session-recap skill."},
+	}}, nil, nil
 }
 
 func (s *Server) toolResumeSession(ctx context.Context, req *mcp.CallToolRequest, in nameIn) (*mcp.CallToolResult, any, error) {
@@ -156,8 +175,24 @@ func (s *Server) toolResumeSession(ctx context.Context, req *mcp.CallToolRequest
 	if err != nil {
 		return nil, nil, s.sessionToolError("resume_session", err)
 	}
-	next := fmt.Sprintf("Resumed. Files you read or change are recorded in it again. Read the recap (%s) before going on.", sess.Recap)
-	return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(map[string]any{"session": d.Session, "files": d.Files}), &mcp.TextContent{Text: next}}}, nil, nil
+	meta := map[string]any{"recap": d.Recap}
+	files := []string{}
+	for _, f := range d.Files {
+		files = append(files, f.Path)
+	}
+	meta["files"] = files[:min(len(files), maxToolFiles)]
+	if more := len(files) - maxToolFiles; more > 0 {
+		meta["moreFiles"] = more
+	}
+	text := "The recap could not be read"
+	if data, hash, err := s.readAll(d.Recap, maxToolText); err == nil {
+		meta["recapHash"] = vault.ShortHash(hash)
+		var last, total int
+		if text, _, last, total, _ = page(string(data), 1, 0); last < total {
+			text += fmt.Sprintf("(The recap goes on. Read it from offset %d.)", last+1)
+		}
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(meta), &mcp.TextContent{Text: text}}}, nil, nil
 }
 
 func (s *Server) toolCloseSession(ctx context.Context, req *mcp.CallToolRequest, in closeSessionIn) (*mcp.CallToolResult, any, error) {
@@ -173,7 +208,7 @@ func (s *Server) toolCloseSession(ctx context.Context, req *mcp.CallToolRequest,
 		return nil, nil, s.sessionToolError("close_session", err)
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{
-		jsonContent(map[string]any{"session": sess}),
+		jsonContent(map[string]any{"closed": sess.Title, "recap": sess.Recap}),
 		&mcp.TextContent{Text: "Closed. Nothing more is recorded in it. Check that its recap keeps the main points."},
 	}}, nil, nil
 }
@@ -294,9 +329,9 @@ func (s *Server) sessionNote(ctx context.Context, actor string) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("\n\nSession: %q is open for this key (last active %s ago), so the files you read and change are recorded in it. "+
-		"If this conversation continues it, read its recap (%s) first. If not, call close_session, or open_session for a new one.",
-		d.Title, agoWords(time.Since(d.LastActive)), d.Recap)
+	return fmt.Sprintf("\n\nSession: %q is open for this key, last active %s ago. "+
+		"If this conversation goes on with it, call resume_session for its recap. If not, call close_session.",
+		d.Title, agoWords(time.Since(d.LastActive)))
 }
 
 func agoWords(d time.Duration) string {

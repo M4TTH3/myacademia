@@ -34,22 +34,22 @@ func TestMCPSyntaxCheck(t *testing.T) {
 	// A note written before the syntax, through the web app, keeps its old problems through edits.
 	h := ts.put(s, "", note, "# Graphs\n\nSee [[Lectures]].\n", "", http.StatusCreated).Hash
 	var w struct{ Hash string }
-	ok(t, cs, "edit_file", map[string]any{"path": note, "oldText": "# Graphs", "newText": "# Graphs and {math}`G`", "baseHash": h}, &w)
+	ok(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"# Graphs", "# Graphs and {math}`G`", false}}, "baseHash": h}, &w)
 	ok(t, cs, "write_file", map[string]any{"path": note, "content": "# Graphs\n\nStill [[Lectures]].\n", "baseHash": w.Hash}, &w)
 
 	// But it cannot gain new ones, not even a second copy of one it has.
-	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "Still", "newText": "[[Lectures]] still", "baseHash": w.Hash}, "bad_syntax:")
-	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "Still", "newText": "$$x$$ still", "baseHash": w.Hash}, "bad_syntax:")
+	fails(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"Still", "[[Lectures]] still", false}}, "baseHash": w.Hash}, "bad_syntax:")
+	fails(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"Still", "$$x$$ still", false}}, "baseHash": w.Hash}, "bad_syntax:")
 	var meta readMeta
 	if texts := ok(t, cs, "read_file", map[string]any{"path": note}, &meta); meta.Hash != w.Hash || texts[1] != "# Graphs\n\nStill [[Lectures]].\n" {
 		t.Fatalf("a refused edit changed the note: %+v %q", meta, texts)
 	}
 
 	// Lines may move around the problems it has.
-	ok(t, cs, "edit_file", map[string]any{"path": note, "oldText": "# Graphs\n\n", "newText": "# Graphs\n\nIntro {math}`G`.\n\n", "baseHash": w.Hash}, &w)
+	ok(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"# Graphs\n\n", "# Graphs\n\nIntro {math}`G`.\n\n", false}}, "baseHash": w.Hash}, &w)
 
 	// Fixing it is fine.
-	ok(t, cs, "edit_file", map[string]any{"path": note, "oldText": "[[Lectures]]", "newText": "{link}`Lectures`", "baseHash": w.Hash}, &w)
+	ok(t, cs, "edit_file", map[string]any{"path": note, "edits": []oneEdit{{"[[Lectures]]", "{link}`Lectures`", false}}, "baseHash": w.Hash}, &w)
 
 	// A file that becomes a note is checked as a new note, at the version
 	// baseHash names.
@@ -124,7 +124,7 @@ func TestMCPSyntaxCheckRace(t *testing.T) {
 				var meta readMeta
 				json.Unmarshal([]byte(texts[0]), &meta)
 				// The hash names the text read, so the write lands only over it.
-				if meta.Hash != vault.HashBytes([]byte(texts[1])) {
+				if !vault.SameHash(meta.Hash, vault.HashBytes([]byte(texts[1]))) {
 					t.Errorf("read %q with hash %s", texts[1], meta.Hash)
 				}
 				// Keeps the old link and adds a line: allowed only over a version that has it.

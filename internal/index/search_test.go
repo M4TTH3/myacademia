@@ -164,3 +164,23 @@ func TestTrimEnding(t *testing.T) {
 		}
 	}
 }
+
+func TestNear(t *testing.T) {
+	x := notes(t, map[string]string{
+		"Fall 2026/CS451/Q&A.md":                    "a",
+		"Fall 2026/CS486/Q&A.md":                    "b",
+		"Fall 2026/CS451/Notes/05 - Graphs.md":      "c",
+		"Fall 2026/CS451/Notes/05 - Graphs long.md": "d",
+	})
+	for p, want := range map[string][]string{
+		"CS451/graphs.md": {"Fall 2026/CS451/Notes/05 - Graphs.md", "Fall 2026/CS451/Notes/05 - Graphs long.md"},
+		"q&a.md":          {"Fall 2026/CS451/Q&A.md", "Fall 2026/CS486/Q&A.md"},
+		"Fall/cs451":      {"Fall 2026/CS451"},
+		"zebra.md":        {},
+		"---.md":          nil,
+	} {
+		if got, err := x.Near(ctx, p, 2); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %q %v", p, got, err)
+		}
+	}
+}

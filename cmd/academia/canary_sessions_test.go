@@ -43,15 +43,12 @@ func exerciseSessions(h *harness) {
 
 	const title = "Canary questions"
 	texts := call("open_session", map[string]any{"title": title, "course": "CS451"}, false)
-	var opened struct {
-		Session   struct{ ID, Recap, Folder string }
-		RecapHash string
-	}
+	var opened struct{ Folder, Recap, RecapHash string }
 	json.Unmarshal([]byte(texts[0]), &opened)
 	call("open_session", map[string]any{"title": "Canary child", "parent": pw}, true)
 	call("read_file", map[string]any{"path": notePath}, false)
-	call("edit_file", map[string]any{"path": opened.Session.Recap, "oldText": "# " + title, "newText": "# " + title + "\n\n### What is the frontier?\nThe nodes found last round.", "baseHash": opened.RecapHash}, false)
-	call("write_file", map[string]any{"path": opened.Session.Folder + "/frontier.svg", "content": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>`}, false)
+	call("edit_file", map[string]any{"path": opened.Recap, "edits": edit("# "+title, "# "+title+"\n\n### What is the frontier?\nThe nodes found last round."), "baseHash": opened.RecapHash}, false)
+	call("write_file", map[string]any{"path": opened.Folder + "/frontier.svg", "content": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>`}, false)
 	call("set_aliases", map[string]any{"aliases": []map[string]string{{"path": notePath, "alias": "Notes/" + pw + "//"}}}, true)
 	call("set_aliases", map[string]any{"aliases": []map[string]string{{"path": "Fall 2026/" + pw + ".md", "alias": "Notes/X"}}}, true)
 	call("set_aliases", map[string]any{"aliases": []map[string]string{{"path": notePath, "alias": "Notes/Graphs"}}}, false)
@@ -64,7 +61,7 @@ func exerciseSessions(h *harness) {
 	call("resume_session", map[string]any{"name": title}, false)
 
 	// The web app reads the sessions, and names a file.
-	id := url.PathEscape(opened.Session.ID)
+	id := url.PathEscape(title)
 	h.expect(request{method: "GET", path: "/api/sessions", session: true}, 200)
 	h.expect(request{method: "GET", path: "/api/sessions?file=" + url.QueryEscape(notePath), key: h.reader}, 200)
 	h.expect(request{method: "GET", path: "/api/sessions?file=" + url.QueryEscape("../"+pw), session: true}, 400)
@@ -95,8 +92,8 @@ func exerciseSessions(h *harness) {
 	h.expect(request{method: "PUT", path: "/api/workspace", session: true, raw: `{"session":"","baseVersion":1,"` + pw + `":1}`}, 400)
 	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": pw}}, 404)
 	h.expect(request{method: "POST", path: "/api/workspace/enter", key: h.agent, body: map[string]string{"session": ""}}, 403)
-	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": opened.Session.ID}}, 200)
-	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": opened.Session.ID, "baseVersion": 0, "workspace": tabs(notePath)}}, 200)
+	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": title}}, 200)
+	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": title, "baseVersion": 0, "workspace": tabs(notePath)}}, 200)
 	h.expect(request{method: "POST", path: "/api/workspace/enter", session: true, body: map[string]string{"session": ""}}, 200)
 	call("close_session", nil, false)
 

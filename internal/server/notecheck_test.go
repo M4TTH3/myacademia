@@ -94,5 +94,5 @@ func TestKeyNoteSizeCap(t *testing.T) {
 	// An edit that would grow a note past it is refused before it is made.
 	var meta struct{ Hash string }
 	ok(t, cs, "write_file", map[string]any{"path": "N/small.md", "content": "a\na\n"}, &meta)
-	fails(t, cs, "edit_file", map[string]any{"path": "N/small.md", "oldText": "a", "newText": strings.Repeat("b", maxKeyNote), "replaceAll": true, "baseHash": meta.Hash}, "too_large:")
+	fails(t, cs, "edit_file", map[string]any{"path": "N/small.md", "edits": []oneEdit{{"a", strings.Repeat("b", maxKeyNote), true}}, "baseHash": meta.Hash}, "too_large:")
 }

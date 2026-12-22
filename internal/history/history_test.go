@@ -245,6 +245,30 @@ func TestCommitMessageNamesSession(t *testing.T) {
 	}
 }
 
+// Edits to a file the server keeps are in the commit but not in its message
+// or the change log, nor blamed on something outside the app.
+func TestKeepsItself(t *testing.T) {
+	f := newFixture(t, "")
+	f.hist.KeepsItself(func(p string) bool { return p == "s.yaml" })
+	f.write(t, "web", "a.md", "one", "")
+	h := f.write(t, "web", "s.yaml", "one", "")
+	f.commit(t, "")
+	h = f.write(t, "web", "s.yaml", "two", h)
+	f.write(t, "web", "b.md", "bee", "")
+	f.commit(t, "")
+	f.write(t, "key:claude", "s.yaml", "three", h)
+	f.commit(t, "")
+	vs, _ := f.repo.Versions(ctx, "s.yaml", 10)
+	if len(vs) != 3 || vs[0].Message != "Sync: key:claude" ||
+		vs[1].Message != "Sync: web\n\nweb: created b.md" || vs[2].Message != "Sync: web\n\nweb: created a.md\nweb: created s.yaml" {
+		t.Fatalf("messages: %+v", vs)
+	}
+	var n int
+	if f.hist.db.QueryRow(`SELECT count(*) FROM vault_log WHERE path = 's.yaml'`).Scan(&n); n != 1 {
+		t.Fatalf("%d changes to s.yaml logged, want its creation", n)
+	}
+}
+
 // jj runs with a fixed author and none of the machine's identity or config.
 func TestFixedIdentity(t *testing.T) {
 	t.Setenv("JJ_USER", "Machine User")

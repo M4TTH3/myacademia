@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,36 +120,43 @@ func TestMCPScheduleTools(t *testing.T) {
 			Path, Hash string
 			Courses    []schedule.Course
 		}
-		Items []schedule.Item
+		Items []itemOut
+		Note  string
 	}
 	ok(t, cs, "query_schedule", map[string]any{"status": "open", "course": "CS451", "courses": true}, &q)
 	if len(q.Schedules) != 1 || len(q.Schedules[0].Courses) != 3 || len(q.Items) != 5 || q.Today == "" {
 		t.Fatalf("query: %+v", q)
 	}
 	hash := q.Schedules[0].Hash
-	a3 := itemNamed(t, q.Items, "A3 Inverted Index")
+	a3 := q.Items[slices.IndexFunc(q.Items, func(it itemOut) bool { return it.Title == "A3 Inverted Index" })]
 
 	msg := fails(t, cs, "update_schedule_item", map[string]any{"id": a3.ID, "done": true, "baseHash": "old"}, "conflict:")
 	if !strings.Contains(msg, hash) || !strings.Contains(msg, "query_schedule") {
 		t.Errorf("conflict: %s", msg)
 	}
 	var upd struct {
-		Item schedule.Item
+		Item itemOut
 		Hash string
 	}
 	ok(t, cs, "update_schedule_item", map[string]any{"id": a3.ID, "done": true, "due": "2026-10-27", "baseHash": hash}, &upd)
-	if !upd.Item.Done || upd.Item.DoneDate == "" || upd.Item.Due != "2026-10-27" {
+	if upd.Item.Done == "" || upd.Item.Due != "2026-10-27" {
 		t.Fatalf("update: %+v", upd)
 	}
 	fails(t, cs, "update_schedule_item", map[string]any{"id": a3.ID, "time": "late", "baseHash": upd.Hash}, "bad_request:")
 	var add struct {
-		Item schedule.Item
+		Item itemOut
 		Hash string
 	}
 	ok(t, cs, "add_schedule_item", map[string]any{"course": "CS480", "title": "A4 Kernels", "due": "2026-12-01", "time": "4:00 pm", "weight": "Assignments", "baseHash": upd.Hash}, &add)
-	if add.Item.Course != "CS480" || add.Item.Time != "16:00" || add.Item.Weight != "45%" {
+	if add.Item.Course != "CS480" || add.Item.Time != "16:00" || add.Item.Weight != "Assignments, 45%" {
 		t.Fatalf("add: %+v", add)
 	}
+	// A course no schedule has, and a schedule that is not there.
+	ok(t, cs, "query_schedule", map[string]any{"course": "CS999"}, &q)
+	if len(q.Items) != 0 || !strings.Contains(q.Note, "CS451, ") {
+		t.Errorf("unknown course: %+v", q)
+	}
+	fails(t, cs, "add_schedule_item", map[string]any{"path": "Spring 2027/Schedule.md", "course": "CS451", "title": "x", "baseHash": "x"}, "not_found: there is no schedule at that path. The schedule-and-calendar skill")
 	fails(t, cs, "add_schedule_item", map[string]any{"course": "NOPE1", "title": "x", "baseHash": add.Hash}, "not_found:")
 	fails(t, cs, "add_schedule_item", map[string]any{"course": "CS480", "title": "x", "weight": "Quizzes", "baseHash": add.Hash}, "bad_request:")
 	fails(t, cs, "add_schedule_item", map[string]any{"path": "Fall 2026/CS451/Q&A.md", "course": "CS451", "title": "x", "baseHash": add.Hash}, "bad_request: path must be")

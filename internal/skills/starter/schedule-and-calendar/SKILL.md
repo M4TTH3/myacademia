@@ -1,11 +1,11 @@
 ---
 name: schedule-and-calendar
-description: Read and update the term's Schedule.md (a block per course with its links, grade weights and deadlines) and keep the user's calendar in step with it. Use when asked what is due, to add, move or tick off a deadline, or to sync the calendar.
+description: Start, read and update a Schedule.md (a block per course with its links, grade weights and deadlines) and keep the user's calendar in step with it. Use when asked what is due, to set up a schedule, to add, move or tick off a deadline, or to sync the calendar.
 ---
 
 # Schedule and calendar
 
-Each term has one `Schedule.md` in its folder, such as `Fall 2026/Schedule.md`. The user writes it. The server reads it into items you can query and change without touching the rest of the file.
+A schedule is a file named `Schedule.md` in any folder, such as `Fall 2026/Schedule.md`. There can be several. The server reads each into items you can query and change without touching the rest of the file, and the dashboard shows every one that is not over.
 
 ## Format
 
@@ -41,6 +41,13 @@ weight: Final exam | 30%
 - A ` ```{schedule:list} ` block at the top shows the open deadlines as a list. Leave it alone.
 
 A mistake in a block, such as a weight that names no row or a course inside a list, is refused when you write it, with a message saying what to write instead.
+
+## Starting one
+
+1. Get the course outlines: ask the user for them, or `search` the vault. Ask which folder it is for if that is not clear.
+2. Create `Schedule.md` there with `write_file`: a `# Title`, then a block per course in the format above, with its links, weights, lecture times and policies.
+3. Add each deadline the outline gives a date for, with the weight row it counts toward. Never guess a date. List the ones with no date as plain text in the block.
+4. Check it with `query_schedule`, then tell the user what you left out or were unsure of, and offer to sync the calendar.
 
 ## Reading it
 

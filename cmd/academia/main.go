@@ -106,6 +106,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	sched := schedule.NewStore(data.DB, v, idx, log)
 	learning := sessions.NewStore(data.DB, v, log)
 	hist.NameSessions(learning.OpenFor)
+	hist.KeepsItself(sessions.IsMeta)
 	workspaces := workspace.NewStore(data.DB, log)
 	// Changes update the index and are journalled for the next commit message.
 	// The schedule reads the index, so it comes after it.

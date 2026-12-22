@@ -57,7 +57,7 @@ not deleted.
 
 ## Schedule
 
-Each term folder can hold a `Schedule.md`: a
+Any folder can hold a `Schedule.md`: a
 `:::{schedule:course code=CS451} Name` block per course, with an info block
 of links and grade weights, and deadlines as task lines
 (``- [ ] A3 Inverted Index {due}`2026-10-26` {weight}`Assignments` ``). See

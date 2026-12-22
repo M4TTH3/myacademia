@@ -2,11 +2,13 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,11 +26,11 @@ import (
 const maxPageBytes = 40_000
 
 const (
-	maxPageLines  = 2000
-	maxToolText   = 16 << 20 // largest text file read_file and edit_file take
-	maxToolImage  = 4 << 20  // largest image read_file returns
-	maxToolSearch = 50
-	maxToolHist   = 100
+	maxPageLines = 2000
+	maxEdits     = 100
+	maxToolText  = 16 << 20 // largest text file read_file and edit_file take
+	maxToolImage = 4 << 20  // largest image read_file returns
+	maxToolHist  = 100
 )
 
 var (
@@ -43,30 +45,13 @@ var readHints = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, O
 // addTools registers the vault tools. Descriptions lead with the words a
 // tool search matches on.
 func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "list_folder",
-		Title:       "List folder",
-		Description: "List a vault folder: its files and subfolders, with sizes and dates. Folders end in /. Leave path empty for the vault root. Set recursive to list everything under the folder.",
-		Annotations: readHints,
-	}, s.toolList)
+	s.addFindTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "read_file",
 		Title:       "Read file",
-		Description: "Read a vault file: its hash and text, a page at a time (2,000 lines or 40 KB). Pass nextOffset as offset to read on. Images come back as images. For PDFs and other binary files you get the hash and size. Set version (from file_history) to read an old version.",
+		Description: "Read a vault file: its hash and text. Give the offset and limit of a place search found to read just that. Without them you get the start, up to 2,000 lines or 40 KB, and nextOffset to read on. A PDF gives the text of its pages, which offset and limit count: see a page with read_slide. Images come back as images. Set version (from file_history) to read an old version.",
 		Annotations: readHints,
 	}, s.toolRead)
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "search",
-		Title:       "Search",
-		Description: "Search the vault: the full text of notes and text files (kind text, the default, each word matching as a word prefix), or file paths (kind name).",
-		Annotations: readHints,
-	}, s.toolSearch)
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "get_links",
-		Title:       "Links and backlinks",
-		Description: "Links and backlinks of a note: its {link} and {embed} calls resolved to vault paths, and the notes that link to it.",
-		Annotations: readHints,
-	}, s.toolLinks)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "file_history",
 		Title:       "File history",
@@ -91,7 +76,7 @@ func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "edit_file",
 		Title:       "Edit file",
-		Description: "Edit a vault file by replacing exact text: oldText must appear once, or set replaceAll. Needs baseHash from your last read.",
+		Description: "Edit a vault file by replacing exact text, in one or more places at once. Each oldText must appear once, or set replaceAll. The edits are made in order, and all of them or none. Needs baseHash from your last read.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
 	}, s.toolEdit)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -122,26 +107,11 @@ func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
 
 // ---- inputs ----
 
-type listIn struct {
-	Path      string `json:"path,omitempty" jsonschema:"folder to list, such as Fall 2026/CS451. Empty for the vault root"`
-	Recursive bool   `json:"recursive,omitempty" jsonschema:"list everything under the folder, not only what is directly in it"`
-}
-
 type readIn struct {
 	Path    string `json:"path" jsonschema:"vault path of the file, such as Fall 2026/CS451/Q&A.md"`
-	Offset  int    `json:"offset,omitempty" jsonschema:"first line to return, counting from 1"`
-	Limit   int    `json:"limit,omitempty" jsonschema:"most lines to return, up to 2000"`
+	Offset  int    `json:"offset,omitempty" jsonschema:"first line, or page of a PDF, from 1"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"how many lines, up to 2000, or pages"`
 	Version string `json:"version,omitempty" jsonschema:"a version id from file_history, to read the file as it was then"`
-}
-
-type searchIn struct {
-	Query string `json:"query" jsonschema:"words to find"`
-	Kind  string `json:"kind,omitempty" jsonschema:"text (the default) searches contents, name searches file paths"`
-	Limit int    `json:"limit,omitempty" jsonschema:"most results, up to 50. Default 20"`
-}
-
-type pathIn struct {
-	Path string `json:"path" jsonschema:"vault path, such as Fall 2026/CS451/Q&A.md"`
 }
 
 type historyIn struct {
@@ -160,10 +130,14 @@ type writeIn struct {
 }
 
 type editIn struct {
-	Path       string `json:"path" jsonschema:"vault path of the file"`
+	Path     string    `json:"path" jsonschema:"vault path of the file"`
+	Edits    []oneEdit `json:"edits" jsonschema:"the replacements, in order"`
+	BaseHash string    `json:"baseHash" jsonschema:"hash of the file from your last read"`
+}
+
+type oneEdit struct {
 	OldText    string `json:"oldText" jsonschema:"exact text to replace, with enough around it to be unique"`
 	NewText    string `json:"newText" jsonschema:"text to put in its place"`
-	BaseHash   string `json:"baseHash" jsonschema:"hash of the file from your last read"`
 	ReplaceAll bool   `json:"replaceAll,omitempty" jsonschema:"replace every occurrence of oldText"`
 }
 
@@ -184,67 +158,10 @@ type checkpointIn struct {
 
 // ---- read tools ----
 
-func (s *Server) toolList(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
-	p, err := vault.Clean(in.Path)
-	if err != nil {
-		return nil, nil, s.toolError("list_folder", err)
-	}
-	e, err := s.vault.Stat(p)
-	if err != nil {
-		return nil, nil, s.toolError("list_folder", err)
-	}
-	if !e.IsFolder() {
-		return nil, nil, errors.New("not_folder: that path is a file. Use read_file")
-	}
-	var b strings.Builder
-	shown, more := 0, 0
-	add := func(c vault.Entry) {
-		if b.Len() >= maxPageBytes {
-			more++
-			return
-		}
-		shown++
-		if c.IsFolder() {
-			fmt.Fprintf(&b, "%s/\n", c.Path)
-		} else {
-			fmt.Fprintf(&b, "%s  %s  %s\n", c.Path, humanSize(c.Size), c.Modified.Format("2006-01-02"))
-		}
-	}
-	if in.Recursive {
-		err = s.vault.Walk(p, func(c vault.Entry) error {
-			if c.Path == vault.TrashDir {
-				return vault.SkipFolder
-			}
-			add(c)
-			return nil
-		})
-	} else {
-		var entries []vault.Entry
-		entries, err = s.vault.List(p)
-		for _, c := range entries {
-			add(c)
-		}
-	}
-	if err != nil {
-		return nil, nil, s.toolError("list_folder", err)
-	}
-	if shown == 0 {
-		b.WriteString("(empty folder)\n")
-	}
-	if more > 0 {
-		fmt.Fprintf(&b, "(%d more not shown. List a subfolder.)\n", more)
-	}
-	return textResult(b.String()), nil, nil
-}
-
 type readMeta struct {
-	Path       string     `json:"path"`
-	Version    string     `json:"version,omitempty"`
 	Hash       string     `json:"hash"`
-	Size       int64      `json:"size"`
-	Kind       vault.Kind `json:"kind"`
-	Lines      string     `json:"lines,omitempty"`
-	TotalLines int        `json:"totalLines"`
+	Lines      string     `json:"lines,omitempty"` // such as 71-86 of 358
+	Pages      string     `json:"pages,omitempty"` // the same, of a PDF
 	NextOffset int        `json:"nextOffset,omitempty"`
 	Note       string     `json:"note,omitempty"`
 	Lease      *leaseJSON `json:"lease,omitempty"`
@@ -258,20 +175,20 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 		return nil, nil, s.toolError("read_file", vault.ErrBadPath)
 	}
 	kind := vault.KindOf(p)
-	meta := readMeta{Path: p, Kind: kind, Version: in.Version}
 	img := imageTypes[mimeOf(p)]
+	var meta readMeta
 	var data []byte
-	switch {
-	case in.Version != "":
+	var pages []string
+	if in.Version != "" {
 		data, err = s.readVersion(ctx, in.Version, p)
 		if err != nil {
 			return nil, nil, s.toolError("read_file", err)
 		}
-		meta.Hash, meta.Size = vault.HashBytes(data), int64(len(data))
-	default:
+		meta.Hash = vault.HashBytes(data)
+	} else {
 		e, err := s.vault.Stat(p)
 		if err != nil {
-			return nil, nil, s.toolError("read_file", err)
+			return nil, nil, s.pathError(ctx, "read_file", p, err)
 		}
 		if e.IsFolder() {
 			return nil, nil, errors.New("is_folder: that path is a folder. Use list_folder")
@@ -284,17 +201,26 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 			data, meta.Hash, err = s.readAll(p, maxToolText)
 		case img && e.Size <= maxToolImage:
 			data, meta.Hash, err = s.readAll(p, maxToolImage)
+		case kind == vault.KindPDF:
+			pages, meta.Hash, err = s.readPDF(ctx, p)
+			if err != nil && meta.Hash != "" {
+				// Its hash is still wanted, to move or replace it.
+				meta.Note, err = s.pdfError("read_file", err).Error(), nil
+			}
 		default:
 			meta.Hash, err = s.hashOnly(p)
 		}
 		if err != nil {
 			return nil, nil, s.toolError("read_file", err)
 		}
-		meta.Size = e.Size
 	}
+	meta.Hash = vault.ShortHash(meta.Hash)
 
 	if actor, err := writer(req); err == nil {
 		s.touched(ctx, actor, p, sessions.Read)
+	}
+	out := func(more ...mcp.Content) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: append([]mcp.Content{jsonContent(meta)}, more...)}, nil, nil
 	}
 	switch {
 	case data != nil && kind.IsText() && utf8.Valid(data):
@@ -302,21 +228,68 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 		if err != nil {
 			return nil, nil, err
 		}
-		meta.TotalLines = total
 		if total == 0 {
 			meta.Note = "the file is empty"
-			return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(meta)}}, nil, nil
+			return out()
 		}
-		meta.Lines = fmt.Sprintf("%d-%d", first, last)
+		meta.Lines = fmt.Sprintf("%d-%d of %d", first, last, total)
 		if last < total {
 			meta.NextOffset = last + 1
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(meta), &mcp.TextContent{Text: text}}}, nil, nil
+		return out(&mcp.TextContent{Text: text})
 	case data != nil && img && int64(len(data)) <= maxToolImage:
-		return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(meta), &mcp.ImageContent{Data: data, MIMEType: mimeOf(p)}}}, nil, nil
+		return out(&mcp.ImageContent{Data: data, MIMEType: mimeOf(p)})
+	case pages != nil:
+		if !slices.ContainsFunc(pages, func(t string) bool { return t != "" }) {
+			meta.Note = fmt.Sprintf("none of its %d pages has text, as in a scan. See them with read_slide", len(pages))
+			return out()
+		}
+		text, first, last, err := pageText(pages, in.Offset, in.Limit)
+		if err != nil {
+			return nil, nil, err
+		}
+		meta.Pages = fmt.Sprintf("%d-%d of %d", first, last, len(pages))
+		if last < len(pages) {
+			meta.NextOffset = last + 1
+		}
+		return out(&mcp.TextContent{Text: text})
 	}
-	meta.Note = "not shown here: too large or not text. Download it over HTTP (skill vault-over-http)"
-	return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(meta)}}, nil, nil
+	meta.Note = cmp.Or(meta.Note, "not shown here: too large or not text. Download it over HTTP (skill vault-over-http)")
+	return out()
+}
+
+// readPDF reads the text of a PDF's pages, with its hash.
+func (s *Server) readPDF(ctx context.Context, p string) ([]string, string, error) {
+	f, err := s.vault.Read(p)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	pages, err := s.pdf.Text(ctx, f.File)
+	return pages, f.Hash, err
+}
+
+// pageText is the text of a PDF's pages from offset on, at most limit of
+// them (all if under 1) and about maxPageBytes.
+func pageText(pages []string, offset, limit int) (text string, first, last int, err error) {
+	first = max(offset, 1)
+	if first > len(pages) {
+		return "", 0, 0, fmt.Errorf("bad_offset: the PDF has %d pages", len(pages))
+	}
+	end := len(pages)
+	if limit > 0 {
+		end = min(end, first-1+min(limit, end))
+	}
+	var b strings.Builder
+	for last = first - 1; last < end; last++ {
+		t := cmp.Or(pages[last], "(no text. See it with read_slide)")
+		t = fmt.Sprintf("--- page %d ---\n%s\n", last+1, cutUTF8(t, min(len(t), maxPageBytes)))
+		if b.Len() > 0 && b.Len()+len(t) > maxPageBytes {
+			break
+		}
+		b.WriteString(t)
+	}
+	return b.String(), first, last, nil
 }
 
 // page returns lines offset.. of text, at most limit lines and maxPageBytes
@@ -356,49 +329,10 @@ func page(text string, offset, limit int) (out string, first, last, total int, e
 }
 
 func cutUTF8(s string, n int) string {
-	for n > 0 && !utf8.RuneStart(s[n]) {
+	for n > 0 && n < len(s) && !utf8.RuneStart(s[n]) {
 		n--
 	}
 	return s[:n]
-}
-
-func (s *Server) toolSearch(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
-	limit := in.Limit
-	if limit < 1 {
-		limit = 20
-	}
-	limit = min(limit, maxToolSearch)
-	var hits any
-	var err error
-	switch in.Kind {
-	case "", "text":
-		hits, err = s.index.Search(ctx, in.Query, limit)
-	case "name":
-		hits, err = s.index.FindNames(ctx, in.Query, limit)
-	default:
-		return nil, nil, errors.New("bad_kind: kind must be text or name")
-	}
-	if err != nil {
-		// SQLite's message could quote the query, so none of it is logged.
-		s.log.Error("search failed", "route", "/mcp", "tool", "search")
-		return nil, nil, errInternal
-	}
-	return jsonResult(map[string]any{"results": hits}), nil, nil
-}
-
-func (s *Server) toolLinks(ctx context.Context, _ *mcp.CallToolRequest, in pathIn) (*mcp.CallToolResult, any, error) {
-	p, err := vault.Clean(in.Path)
-	if err != nil || p == "" {
-		return nil, nil, s.toolError("get_links", vault.ErrBadPath)
-	}
-	if _, err := s.vault.Stat(p); err != nil {
-		return nil, nil, s.toolError("get_links", err)
-	}
-	out, back, err := s.index.Links(ctx, p)
-	if err != nil {
-		return nil, nil, s.toolError("get_links", err)
-	}
-	return jsonResult(map[string]any{"path": p, "links": out, "backlinks": back}), nil, nil
 }
 
 type versionOut struct {
@@ -499,7 +433,7 @@ func (s *Server) toolWrite(ctx context.Context, req *mcp.CallToolRequest, in wri
 		return nil, nil, s.toolError("write_file", err)
 	}
 	s.touchedWrite(ctx, actor, w)
-	return jsonResult(map[string]any{"path": w.Path, "hash": w.Hash, "size": w.Size, "created": w.Created}), nil, nil
+	return jsonResult(map[string]any{"hash": vault.ShortHash(w.Hash), "created": w.Created}), nil, nil
 }
 
 func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in editIn) (*mcp.CallToolResult, any, error) {
@@ -511,60 +445,45 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 	if err != nil || p == "" {
 		return nil, nil, s.toolError("edit_file", vault.ErrBadPath)
 	}
-	if in.OldText == "" {
-		return nil, nil, errors.New("bad_request: oldText is empty. Use write_file to replace the whole file")
+	if len(in.Edits) == 0 || len(in.Edits) > maxEdits {
+		return nil, nil, fmt.Errorf("bad_request: give 1 to %d edits", maxEdits)
 	}
 	if !vault.KindOf(p).IsText() {
 		return nil, nil, errors.New("not_text: only text files can be edited")
 	}
 	data, hash, err := s.readAll(p, maxToolText)
 	if err != nil {
-		return nil, nil, s.toolError("edit_file", err)
+		return nil, nil, s.pathError(ctx, "edit_file", p, err)
 	}
-	if in.BaseHash != hash {
+	if !vault.SameHash(in.BaseHash, hash) {
 		reason := "changed"
 		if in.BaseHash == "" {
 			reason = "base_required"
 		}
 		return nil, nil, s.toolError("edit_file", &vault.ConflictError{Current: hash, Reason: reason})
 	}
-	text := string(data)
-	oldText, newText := in.OldText, in.NewText
-	n := strings.Count(text, oldText)
-	// Models write \n. A file with CRLF endings still matches.
-	if n == 0 && strings.Contains(text, "\r\n") && !strings.Contains(oldText, "\r\n") {
-		oldText = strings.ReplaceAll(oldText, "\n", "\r\n")
-		newText = strings.ReplaceAll(newText, "\n", "\r\n")
-		n = strings.Count(text, oldText)
-	}
-	switch {
-	case n == 0:
-		return nil, nil, errors.New("not_found: oldText is not in the file. Read it again and copy the text exactly")
-	case n > 1 && !in.ReplaceAll:
-		return nil, nil, fmt.Errorf("ambiguous: oldText appears %d times. Add surrounding text to make it unique, or set replaceAll", n)
-	}
-	// The new size is checked before the text is built: a short oldText
-	// replaced often by a long newText could ask for terabytes.
-	times := int64(1)
-	if in.ReplaceAll {
-		times = int64(n)
-	}
-	size := int64(len(text)) + times*(int64(len(newText))-int64(len(oldText)))
-	if size > s.vault.MaxFileSize() {
-		return nil, nil, s.toolError("edit_file", vault.ErrTooLarge)
-	}
 	note := vault.KindOf(p) == vault.KindMarkdown
-	if note && size > maxKeyNote {
-		return nil, nil, errNoteTooLarge
-	}
-	before := text
-	if in.ReplaceAll {
-		text = strings.ReplaceAll(text, oldText, newText)
-	} else {
-		text = strings.Replace(text, oldText, newText, 1)
+	most := s.vault.MaxFileSize()
+	text, replaced := string(data), 0
+	for i, e := range in.Edits {
+		var n int
+		text, n, err = replace(text, e, most)
+		if errors.Is(err, vault.ErrTooLarge) {
+			return nil, nil, s.toolError("edit_file", err)
+		}
+		if err != nil {
+			if len(in.Edits) > 1 {
+				err = fmt.Errorf("%w. That was edit %d of %d, and none was made", err, i+1, len(in.Edits))
+			}
+			return nil, nil, err
+		}
+		replaced += n
+		if note && len(text) > maxKeyNote {
+			return nil, nil, errNoteTooLarge
+		}
 	}
 	if note {
-		if err := checkSyntax(before, text); err != nil {
+		if err := checkSyntax(string(data), text); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -574,7 +493,34 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 		return nil, nil, s.toolError("edit_file", err)
 	}
 	s.touchedWrite(ctx, actor, w)
-	return jsonResult(map[string]any{"path": w.Path, "hash": w.Hash, "size": w.Size, "replaced": n}), nil, nil
+	return jsonResult(map[string]any{"hash": vault.ShortHash(w.Hash), "replaced": replaced}), nil, nil
+}
+
+// replace makes one edit in text, which may grow to most bytes, and counts
+// the replacements.
+func replace(text string, e oneEdit, most int64) (string, int, error) {
+	if e.OldText == "" {
+		return "", 0, errors.New("bad_request: oldText is empty. Use write_file to replace the whole file")
+	}
+	n := strings.Count(text, e.OldText)
+	// Models write \n. A file with CRLF endings still matches.
+	if n == 0 && strings.Contains(text, "\r\n") && !strings.Contains(e.OldText, "\r\n") {
+		e.OldText = strings.ReplaceAll(e.OldText, "\n", "\r\n")
+		e.NewText = strings.ReplaceAll(e.NewText, "\n", "\r\n")
+		n = strings.Count(text, e.OldText)
+	}
+	switch {
+	case n == 0:
+		return "", 0, errors.New("not_found: oldText is not in the file. Read it again and copy the text exactly")
+	case n > 1 && !e.ReplaceAll:
+		return "", 0, fmt.Errorf("ambiguous: oldText appears %d times. Add surrounding text to make it unique, or set replaceAll", n)
+	}
+	// The new size is checked before the text is built: a short oldText
+	// replaced often by a long newText could ask for terabytes.
+	if size := int64(len(text)) + int64(n)*(int64(len(e.NewText))-int64(len(e.OldText))); size > most {
+		return "", 0, vault.ErrTooLarge
+	}
+	return strings.ReplaceAll(text, e.OldText, e.NewText), n, nil
 }
 
 func (s *Server) toolMove(ctx context.Context, req *mcp.CallToolRequest, in moveIn) (*mcp.CallToolResult, any, error) {
@@ -586,11 +532,11 @@ func (s *Server) toolMove(ctx context.Context, req *mcp.CallToolRequest, in move
 	// lands only over the version checked.
 	base, err := s.checkMove(in.From, in.To, in.BaseHash)
 	if err != nil {
-		return nil, nil, s.toolNoteError("move", err)
+		return nil, nil, s.pathError(ctx, "move", in.From, err)
 	}
 	e, err := s.vault.Move(ctx, actor, in.From, in.To, base)
 	if err != nil {
-		return nil, nil, s.toolError("move", err)
+		return nil, nil, s.pathError(ctx, "move", in.From, err)
 	}
 	s.moved(ctx, actor, in.From, e)
 	return jsonResult(map[string]any{"from": in.From, "to": e.Path, "type": e.Type}), nil, nil
@@ -611,7 +557,7 @@ func (s *Server) toolDelete(ctx context.Context, req *mcp.CallToolRequest, in de
 	}
 	trashPath, err := s.vault.Delete(ctx, actor, p, in.BaseHash)
 	if err != nil {
-		return nil, nil, s.toolError("delete", err)
+		return nil, nil, s.pathError(ctx, "delete", p, err)
 	}
 	return jsonResult(map[string]any{"path": p, "trashPath": trashPath}), nil, nil
 }
@@ -648,12 +594,12 @@ func (s *Server) toolError(tool string, err error) error {
 	switch p.Code {
 	case "conflict":
 		if p.CurrentHash != "" {
-			msg += ". Its hash now is " + p.CurrentHash
+			msg += ". Its hash now is " + vault.ShortHash(p.CurrentHash)
 		}
 		msg += ". Read the file again and redo your change on its current text"
 	case "exists":
 		if p.CurrentHash != "" {
-			msg += ". Its hash is " + p.CurrentHash
+			msg += ". Its hash is " + vault.ShortHash(p.CurrentHash)
 		}
 	case "busy":
 		who := p.Holder
@@ -719,11 +665,13 @@ func textResult(t string) *mcp.CallToolResult {
 }
 
 func jsonContent(v any) *mcp.TextContent {
-	b, err := json.Marshal(v)
-	if err != nil {
-		b = []byte(`{"error":"internal error"}`)
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // paths hold &
+	if err := enc.Encode(v); err != nil {
+		return &mcp.TextContent{Text: `{"error":"internal error"}`}
 	}
-	return &mcp.TextContent{Text: string(b)}
+	return &mcp.TextContent{Text: strings.TrimSpace(b.String())}
 }
 
 func jsonResult(v any) *mcp.CallToolResult {

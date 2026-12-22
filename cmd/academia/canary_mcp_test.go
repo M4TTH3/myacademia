@@ -23,6 +23,11 @@ import (
 
 const mcpNote = "Fall 2026/CS451/From Claude.md"
 
+// edit is one replacement, as edit_file takes them.
+func edit(old, new string) []map[string]string {
+	return []map[string]string{{"oldText": old, "newText": new}}
+}
+
 // exerciseMCP connects as Claude would with the read-write and the
 // read-only key, calls every tool and reads every served skill. The canary
 // goes in a header on every MCP request, a wrong bearer token, a stale base
@@ -68,12 +73,14 @@ func exerciseMCP(h *harness) {
 
 	created := hashIn(call("write_file", map[string]any{"path": mcpNote, "content": "# From Claude\n\nQ. Why damping?\n"}, false))
 	call("read_file", map[string]any{"path": mcpNote}, false)
-	call("edit_file", map[string]any{"path": mcpNote, "oldText": "damping?", "newText": "x", "baseHash": pw}, true)
-	edited := hashIn(call("edit_file", map[string]any{"path": mcpNote, "oldText": "damping?", "newText": "damping?\nA. So the walk never gets stuck.", "baseHash": created}, false))
+	call("edit_file", map[string]any{"path": mcpNote, "edits": edit("damping?", "x"), "baseHash": pw}, true)
+	call("edit_file", map[string]any{"path": mcpNote, "edits": edit(pw, "x"), "baseHash": created}, true)
+	edited := hashIn(call("edit_file", map[string]any{"path": mcpNote, "edits": edit("damping?", "damping?\nA. So the walk never gets stuck."), "baseHash": created}, false))
 	call("write_file", map[string]any{"path": mcpNote, "content": "x", "baseHash": pw}, true)
 	call("search", map[string]any{"query": pw}, false)
-	call("search", map[string]any{"query": "stuck", "kind": "text"}, false)
-	call("search", map[string]any{"query": "claude", "kind": "name"}, false)
+	call("search", map[string]any{"query": "stuck", "path": "Fall 2026"}, false)
+	call("search", map[string]any{"query": "stuck", "path": pw}, true)
+	call("read_file", map[string]any{"path": "Fall 2026/" + pw + ".md"}, true)
 	call("get_links", map[string]any{"path": notePath}, false)
 	call("file_history", map[string]any{"path": notePath}, false)
 	call("read_file", map[string]any{"path": notePath, "version": pw}, true)
@@ -138,6 +145,7 @@ func exerciseMCP(h *harness) {
 	h.upload("Fall 2026/CS451/Slides", nil, map[string][]byte{"06 - Real.pdf": deck}, 200)
 	_, noPoppler := exec.LookPath("pdftoppm")
 	call("read_slide", map[string]any{"path": "Fall 2026/CS451/Slides/06 - Real.pdf", "page": 2}, noPoppler != nil)
+	call("read_file", map[string]any{"path": "Fall 2026/CS451/Slides/06 - Real.pdf", "limit": 2}, false)
 	call("read_slide", map[string]any{"path": "Fall 2026/CS451/Slides/06 - Real.pdf", "page": 99}, true)
 	call("read_slide", map[string]any{"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "page": 1}, true)
 	call("read_slide", map[string]any{"path": pw + ".pdf", "page": 1}, true)

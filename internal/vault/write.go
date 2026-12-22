@@ -261,7 +261,7 @@ func (v *Vault) checkPut(ctx context.Context, actor string, p Put) (string, erro
 		return h, &ConflictError{Current: h, Reason: "base_required"}
 	case p.BaseHash == "":
 		return h, &ConflictError{Current: h, Reason: "exists"}
-	case p.BaseHash != h:
+	case !SameHash(p.BaseHash, h):
 		return h, &ConflictError{Current: h, Reason: "changed"}
 	}
 	return h, nil
@@ -468,7 +468,7 @@ func (v *Vault) checkBase(p, baseHash string) error {
 	if baseHash == "" {
 		return &ConflictError{Current: h, Reason: "base_required"}
 	}
-	if baseHash != h {
+	if !SameHash(baseHash, h) {
 		return &ConflictError{Current: h, Reason: "changed"}
 	}
 	return nil

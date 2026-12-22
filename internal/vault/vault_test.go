@@ -560,3 +560,15 @@ func TestProtectedFile(t *testing.T) {
 		t.Fatal("half a batch was written")
 	}
 }
+
+func TestSameHash(t *testing.T) {
+	h := HashBytes([]byte("a"))
+	for base, want := range map[string]bool{h: true, ShortHash(h): true, h[:40]: true, h[:15]: false, "": false, h + "0": false, HashBytes([]byte("b")): false} {
+		if SameHash(base, h) != want {
+			t.Errorf("SameHash(%q) is %v", base, !want)
+		}
+	}
+	if SameHash(ShortHash(h), "") {
+		t.Error("a base matched no hash")
+	}
+}

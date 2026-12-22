@@ -66,6 +66,8 @@ Every read returns it (`hash` in JSON, the `ETag` header on raw content).
 Every change to an existing file must send the hash it was based on as
 `baseHash`. If the file has changed since, the change is refused with 409
 `conflict` and the current hash, so nothing is ever silently overwritten.
+The first 16 characters or more of a hash work as well as all of it: that is
+what the MCP tools show.
 Creating a file sends no `baseHash` and fails with 409 `exists` if the file
 is already there. Folders have no hash, so moving or deleting a folder needs
 none.
@@ -744,8 +746,9 @@ course codes at most 32.
 (another session's id, for nesting), `status` (`open` or `closed`),
 `started`, `updated`, and `files`: each touched file's `path`, `alias`,
 `touch` and `at` (first touched). `touch` is the strongest thing done to
-it: `read`, `moved`, `edited` or `created`, in that order. Do not edit it
-by hand. A title, course or parent typed into it gets the same limits as
+it: `read`, `moved`, `edited` or `created`, in that order. These rewrites
+are in the history, but not in its messages or in what `status` lists. Do
+not edit the file by hand. A title, course or parent typed into it gets the same limits as
 one set in the app. A copy the server cannot read shows with a `problem`,
 and the session cannot be changed (409 `broken`) until it is fixed or
 restored from its history.
@@ -903,39 +906,40 @@ first. Cookies do not count. There is no OAuth, and nothing is served at
 instructions say so. Calling a write tool with one is an unknown tool. The
 write tools also check the key themselves.
 
-**Instructions** (under 2.5 KB) tell Claude what the vault is, to load the
-skills `how-i-learn` and `using-the-vault`, how pages and `baseHash`
-conflicts work, that `read_slide` reads PDF pages, what `status` is for,
-the schedule tools, learning sessions (load `session-recap`, then open or
-resume one), and the note syntax. For a
-read-write key they can end with two notes. When a sync target is behind
-the schedule, one names it and how many items changed, and asks Claude to
-load `schedule-and-calendar` and offer the user a sync. When a session is
-open for the key, the other names it and when it was last active, and asks
-Claude to read its recap if the conversation continues it, or else to
-close it or open a new one. Both are added at `initialize` and
-`server/discover`, and the whole stays under 4,096 characters.
+**Instructions** tell Claude what the vault is, to search first and read
+only the places found, the note syntax, how `baseHash` and conflicts work,
+which skills to load (`how-i-learn`, `using-the-vault`, `session-recap`),
+and what `status` is for. For a read-write key they can end with two notes.
+When a sync target is behind the schedule, one names it and how many items
+changed, and asks Claude to load `schedule-and-calendar` and offer the user
+a sync. When a session is open for the key, the other names it and when it
+was last active, and asks Claude to resume it if the conversation goes on
+with it, or else to close it. Both are added at `initialize` and
+`server/discover`. The whole stays under 2,048 characters, where clients
+have cut it.
 
 **Results** are marked cacheable with scope `private` (per key).
 
 **Tools.** Each change is made as the key (`key:<name>`) and shows in the
 history and the live event stream under that name. Errors are tool errors
 whose text starts with one of the API's error codes (`conflict`, `busy`,
-`not_found` and so on, see Errors) and says what to do next. A conflict gives the file's current hash. busy names who holds
-the lease and until when.
+`not_found` and so on, see Errors) and says what to do next. A conflict gives the file's
+current hash. busy names who holds the lease and until when. A path that is
+not there gets up to three that are named like it. Hashes are cut to 16
+characters, and results leave out what is empty or what Claude sent.
 
 | Tool | Read-only key | |
 |---|---|---|
-| `list_folder` | yes | a folder's entries, one per line, folders ending in `/`. `recursive` lists everything under it (not `.trash`). Cut off at 40 KB |
-| `read_file` | yes | two blocks: JSON (`path`, `hash`, `size`, `kind`, `lines`, `totalLines`, `nextOffset`, `lease`, `note`), then the text. Pages of at most 2000 lines and 40 KB: pass `nextOffset` as `offset` to go on. `version` reads an old version. PNG, JPEG, GIF and WebP up to 4 MiB come back as images. Other binary files give only the hash and size, and a note to use the HTTP door |
-| `search` | yes | full-text (`kind` `text`) or file-name (`name`) search, up to 50 results |
-| `get_links` | yes | a note's links, resolved, and its backlinks |
+| `list_folder` | yes | each folder's path on a line ending in `/`, then its files with size and date. `recursive` lists everything under it (not `.trash`), with more than 20 images in a folder as a count. Cut off at 40 KB |
+| `read_file` | yes | two blocks: JSON (`hash`, `lines` such as `71-86 of 358`, `nextOffset`, `note`, `lease`), then the text. `offset` and `limit` pick the lines, at most 2,000 and 40 KB: pass `nextOffset` as `offset` to go on. A PDF gives the text of its pages, which `offset` and `limit` then count, and `pages` in place of `lines`. `version` reads an old version. PNG, JPEG, GIF and WebP up to 4 MiB come back as images. Anything else gives only the hash, and a note to use the HTTP door |
+| `search` | yes | places with the words of `query`, best first, grouped by file (`limit`, 8 or up to 50) and in one folder or file with `path`. See Search below |
+| `get_links` | yes | the files a note links to, each once with the headings or pages, and the notes that link to it |
 | `file_history` | yes | a file's versions, newest first, up to 100, with who made each |
 | `get_skill` | yes | no `name`: every skill, with any problem. A `name`: that skill's `SKILL.md` and the names of its other files. For clients that do not load served skills |
 | `read_slide` | yes | one page of a PDF (`path`, `page` from 1) as two blocks: JSON (`path`, `page`, `pages`), then the page as an image. See Slides below |
 | `status` | yes | what changed since the key was last here, the open session and the calendar. See Status below |
 | `write_file` | no | create a file (no `baseHash`) or replace it (`baseHash` from your last read). Text only. A note with new syntax problems is refused, see below |
-| `edit_file` | no | replace `oldText` with `newText` in a text file, which must occur once (or set `replaceAll`). Needs `baseHash`. A note with new syntax problems is refused, see below |
+| `edit_file` | no | make `edits`, a list of `oldText`, `newText` and `replaceAll`, in order: up to 100, all or none. Each `oldText` must occur once, unless `replaceAll` is set. Needs `baseHash`. A note with new syntax problems is refused, see below |
 | `move` | no | rename or move a file (`baseHash`) or a folder. A file renamed to `.md` is checked as a new note, see below |
 | `delete` | no | move a file (`baseHash`) or a folder to `.trash/`. Nothing in the trash can be deleted here |
 | `checkpoint` | no | commit to the history now, with a message |
@@ -945,11 +949,30 @@ the lease and until when.
 | `add_schedule_item` | no | add a deadline to a `course` (`title`, `due`, `time`, `start`, `weight`, `baseHash`, and `path` if several schedules have the course). Gives the item and the schedule's new hash |
 | `update_schedule_item` | no | `POST /api/schedule/items/{id}`. Gives the item and the schedule's new hash |
 | `record_schedule_sync` | no | record that a `target` has seen the changes up to `cursor`. See Calendar sync |
-| `list_sessions` | yes | sessions most recent first (`course`, `status` `open`, `closed` or `all`, `limit` up to 100), and which one is open for the key |
+| `list_sessions` | yes | sessions most recent first (`course`, `status` `open`, `closed` or `all`, `limit` up to 100): title, course, parent, last day used, points and recap path, and which one is open for the key |
 | `open_session` | no | start a session (`title`, optional `course` and `parent`): makes its folder, `session.yaml` and `Recap.md`, and opens it for the key |
-| `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its files and recap path. An unknown name lists similar titles |
+| `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its recap, the recap's hash and up to 100 of its files. An unknown name lists similar titles |
 | `close_session` | no | close the session open for the key, or one by `name` |
 | `set_aliases` | no | name the session's files (`aliases`: `path` and `alias` pairs), in the open session or one named by `session` |
+
+**Search.** The result is text, each file's path once and then its places:
+
+```
+Fall 2026/CS451/Rewritten notes/05 - Graphs.md
+  71-86 PageRank > Random jumps
+    …with probability d the surfer follows a link…
+Fall 2026/CS451/Slides/05 - Graphs.pdf
+  p.25
+    …
+```
+
+`71-86` are the lines to read, `p.25` the page. The first three files give up
+to three places, the rest one, and a `path` that is one file up to `limit`.
+Places with every word come first. With few of those, places with some of
+them follow, and when none has all, a first line says so. Common words are
+ignored and word endings are trimmed (`converging` finds "converge"). A
+file found by its name alone has no place. `Skills/` is searched only when
+`path` is in it.
 
 **Syntax.** `write_file` and `edit_file` parse a `.md` file before and
 after the change ([syntax.md](syntax.md)). If the new text has a
@@ -965,9 +988,9 @@ While a session is open for the key, `read_file`, `read_slide`,
 read-only key can list sessions but records nothing.
 
 **Slides.** `read_slide` runs poppler's `pdfinfo` and `pdftoppm` on the PDF
-as it is now (old versions stay on the HTTP door). It sends no page text:
-Claude reads the slide from the image, and extracted text is often out of
-order. The image is a PNG whose longest side is 1568 px, the most a
+as it is now (old versions stay on the HTTP door). It sends no page text,
+which `read_file` gives: extracted text is often out of order, and has no
+diagrams or formulas. The image is a PNG whose longest side is 1568 px, the most a
 standard-resolution Claude model keeps, so a slide costs about 1,600 to
 2,400 image tokens. A PNG over 1 MiB is sent as a JPEG (quality 85). The
 file is opened like every other vault file, so a symlink or a path out of

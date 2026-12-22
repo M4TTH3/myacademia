@@ -9,7 +9,8 @@ build, compiled from source once per update.
 Without Nix:
 
 - jj is required.
-- poppler-utils (`pdfinfo`, `pdftoppm`) is optional, for the slides tool.
+- poppler-utils (`pdfinfo`, `pdftoppm`, `pdftotext`) is optional, for
+  searching inside PDFs and for Claude to read slides.
 - Node 26 only builds the web app.
 - Build Go with `CGO_ENABLED=0`. The Makefile sets it.
 
