@@ -96,7 +96,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const folders = useMemo(() => new Set(["", ...visible.filter((e) => e.type === "folder").map((e) => e.path)]), [visible]);
 
   // Each course gets a colour, in name order within its term. A course is a course folder or a
-  // course in the term's Schedule.md.
+  // course in a Schedule.md.
   const schedule = useSchedule();
   const courses = useMemo(() => {
     const byTerm = new Map<string, Set<string>>();

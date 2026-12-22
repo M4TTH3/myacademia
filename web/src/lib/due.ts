@@ -77,30 +77,13 @@ export function summary(items: ScheduleItem[], today: string): string {
 }
 
 /**
- * The schedules for now: those whose deadlines, give or take two weeks, span today.
- * With none, the one with the latest deadline. Schedules without dates count only when no schedule has any.
+ * The schedules that are not over: no deadlines yet, or the last one under two weeks ago. When all are
+ * over, the one that ended last.
  */
 export function currentSchedules(files: ScheduleFile[], items: ScheduleItem[], today: string): ScheduleFile[] {
-  const span = new Map<string, [string, string]>();
-  for (const i of items) {
-    if (!i.due) continue;
-    const s = span.get(i.path);
-    if (!s) span.set(i.path, [i.due, i.due]);
-    else {
-      if (i.due < s[0]) s[0] = i.due;
-      if (i.due > s[1]) s[1] = i.due;
-    }
-  }
-  if (span.size === 0) return files;
-  const now = files.filter((f) => {
-    const s = span.get(f.path);
-    return s && addDays(s[0], -14) <= today && today <= addDays(s[1], 14);
-  });
-  if (now.length) return now;
-  let latest: ScheduleFile | undefined;
-  for (const f of files) {
-    const s = span.get(f.path);
-    if (s && (!latest || s[1] > span.get(latest.path)![1])) latest = f;
-  }
-  return latest ? [latest] : [];
+  const last = new Map<string, string>();
+  for (const i of items) if (i.due > (last.get(i.path) ?? "")) last.set(i.path, i.due);
+  const end = (f: ScheduleFile) => last.get(f.path) ?? "";
+  const now = files.filter((f) => !end(f) || addDays(end(f), 14) >= today);
+  return now.length ? now : [...files].sort((a, b) => (end(a) < end(b) ? 1 : -1)).slice(0, 1);
 }

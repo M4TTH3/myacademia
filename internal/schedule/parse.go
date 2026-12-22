@@ -1,4 +1,4 @@
-// Package schedule reads a term's Schedule.md: a :::{schedule:course} block
+// Package schedule reads a Schedule.md: a :::{schedule:course} block
 // per course, with a {schedule:info} block of links and grade weights, and
 // deadlines as task lines with {due}, {start}, {time}, {done} and {weight}
 // calls. It also edits single task lines in place, and keeps the parsed

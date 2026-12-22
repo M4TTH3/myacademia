@@ -1,4 +1,4 @@
-// The prototype's dashboard: what is due this week or next, each course from the term's Schedule.md,
+// The prototype's dashboard: what is due this week or next, each course from the schedules,
 // and the latest learning sessions.
 
 import { useEffect, useMemo, useReducer, useState } from "react";
@@ -66,7 +66,7 @@ export function Dashboard() {
   } else if (sched.schedules.length === 0) {
     body = (
       <div className="empty-state">
-        <p>No schedule yet. Add a Schedule.md to a term's folder, such as Fall 2026/Schedule.md, with a heading for each course and its deadlines as tasks.</p>
+        <p>No schedule yet. Ask Claude to set one up, or add a Schedule.md to any folder, with a block for each course and its deadlines as tasks.</p>
       </div>
     );
   } else {
@@ -90,6 +90,7 @@ export function Dashboard() {
             <a key={f.path} href={fileUrl(f.path)}>{current.length > 1 ? `Open ${f.term || "the"} schedule` : "Open Schedule.md"}</a>
           ))}
         </div>
+        {current.map((f) => <Uncovered key={f.path} file={f} items={items} />)}
         <div className="courses">
           {current.flatMap((f) => f.courses.map((c) => (
             <CourseCard key={f.path + "\n" + c.code} file={f} course={c} cls={cls(f.term, c.code)}
@@ -141,35 +142,62 @@ function RecentSessions() {
   );
 }
 
+/** Says why a schedule's deadlines have no card: only a course block makes one. */
+function Uncovered({ file, items }: { file: ScheduleFile; items: ScheduleItem[] }) {
+  const n = items.filter((i) => i.path === file.path && !i.course).length;
+  if (n === 0 && file.courses.length > 0) return null;
+  return (
+    <p className="page-note">
+      <a href={fileUrl(file.path)}>{file.path}</a>{" "}
+      {n === 0 ? "has no courses yet." : n === 1 ? "has a deadline outside a course." : `has ${n} deadlines outside a course.`}{" "}
+      A course starts with a line such as <code>{":::{schedule:course code=CS451} Name"}</code> and ends with <code>:::</code>.
+    </p>
+  );
+}
+
 type ClassOf = (term: string, code: string) => string;
 
+/** A deadline's course and title, opening it in its schedule. */
+function ItemLink({ item, course = false }: { item: ScheduleItem; course?: boolean }) {
+  return <a className="t" href={fileUrl(item.path, "L" + item.line)} title={item.title}>{course && <b>{item.course}</b>}{item.title}</a>;
+}
+
 function Week({ items, today, cls }: { items: ScheduleItem[]; today: string; cls: ClassOf }) {
-  const days = weekOf(today);
+  const late = items.filter((i) => !i.done && i.due && i.due < today);
+  const list = (due: ScheduleItem[], when: (i: ScheduleItem) => string) => (
+    <ul className="day-items">
+      {due.map((i) => (
+        <li key={i.id} className={"due " + cls(i.term, i.course) + (i.done ? " is-done" : "")}>
+          <Tick item={i} />
+          <span><ItemLink item={i} course />{when(i) && <span className="faint">{when(i)}</span>}</span>
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <ol className="week">
-      {days.map((d) => {
-        const due = items.filter((i) => i.due === d);
-        const isToday = d === today;
-        return (
-          <li key={d} className={"day" + (isToday ? " is-today" : due.length ? "" : " is-empty")}>
-            <div className="day-head">
-              <span>{isToday ? "Today" : weekday.format(dateOf(d))}</span>
-              <span className="dom num">{dateOf(d).getDate()}</span>
-            </div>
-            {due.length > 0 && (
-              <ul className="day-items">
-                {due.map((i) => (
-                  <li key={i.id} className={"due " + cls(i.term, i.course) + (i.done ? " is-done" : "")}>
-                    <span className="dot" />
-                    <span><b>{i.course}</b>{i.title}{i.time && <span className="faint">{clock(i.time)}</span>}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+    <div className="week">
+      {late.length > 0 && (
+        <section className="overdue">
+          <h3 className="day-head"><span>Overdue</span><span className="num">{late.length}</span></h3>
+          {list(late, (i) => shortDate(i.due))}
+        </section>
+      )}
+      <ol className="days">
+        {weekOf(today).map((d) => {
+          const due = items.filter((i) => i.due === d);
+          const isToday = d === today;
+          return (
+            <li key={d} className={"day" + (isToday ? " is-today" : due.length ? "" : " is-empty")}>
+              <div className="day-head">
+                <span>{isToday ? "Today" : weekday.format(dateOf(d))}</span>
+                <span className="dom num">{dateOf(d).getDate()}</span>
+              </div>
+              {due.length > 0 && list(due, (i) => i.time && clock(i.time))}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -182,7 +210,7 @@ function NextUp({ items, today, cls }: { items: ScheduleItem[]; today: string; c
       {open.map((i) => (
         <li key={i.id} className={cls(i.term, i.course) + (daysBetween(today, i.due) <= 3 ? " is-soon" : "")}>
           <Tick item={i} />
-          <span className="t" title={i.title}><b>{i.course}</b>{i.title}</span>
+          <ItemLink item={i} course />
           <span className="when">
             <span className="rel">{relDue(i.due, today)}</span>
             <span className="d num">{dayLabel.format(dateOf(i.due))}{i.time && ", " + clock(i.time)}</span>
@@ -219,7 +247,7 @@ function CourseCard({ file, course, items, cls }: { file: ScheduleFile; course: 
           {items.map((i) => (
             <li key={i.id} className={i.done ? "is-done" : i === next ? "is-next" : undefined}>
               <Tick item={i} />
-              <span className="t" title={i.title}>{i.title}</span>
+              <ItemLink item={i} />
               <span className="d num">{i.due && shortDate(i.due)}</span>
             </li>
           ))}

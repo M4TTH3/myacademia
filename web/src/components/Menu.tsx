@@ -5,10 +5,12 @@ import { downloadUrl, encodePath, fileUrl, kindOf, parentOf } from "../lib/paths
 import { printPage } from "../lib/print.ts";
 import { navigate } from "../lib/router.ts";
 import { openIn, usePaneNavigate } from "../lib/tabs.ts";
-import { Icon } from "./Icon.tsx";
+import { Icon, type IconName } from "./Icon.tsx";
 
 /** The prototype's overflow menu: a <details> that closes on a choice, an outside click or Esc. */
-export function Menu({ label, children }: { label: string; children: ReactNode }) {
+export function Menu({ label, icon = "more", className = "", children }: {
+  label: string; icon?: IconName; className?: string; children: ReactNode;
+}) {
   const ref = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -25,8 +27,8 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
     };
   }, [open]);
   return (
-    <details className="menu" ref={ref} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="btn icon-btn" aria-label={label} title={label}><Icon name="more" /></summary>
+    <details className={"menu " + className} ref={ref} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="btn icon-btn" aria-label={label} title={label}><Icon name={icon} /></summary>
       <div className="menu-list" onClick={() => { if (ref.current) ref.current.open = false; }}>{children}</div>
     </details>
   );

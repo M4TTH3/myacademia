@@ -213,6 +213,11 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 
 /* prototype: the rail beside a note */
 .rail{position:sticky;top:5rem;align-self:start;min-width:0;font-size:.8125rem;display:grid;gap:1.75rem}
+/* the line a link opened the note at */
+.is-found{animation:found 2.4s ease-out;border-radius:4px}
+@keyframes found{from,40%{background:var(--hover);box-shadow:0 0 0 .4rem var(--hover)}}
+.page-note{margin:0 0 .9rem;font-size:.875rem;color:var(--ink-2)}
+.rail{max-height:calc(100dvh - 7rem);overflow-y:auto;scrollbar-width:thin}
 .rail h2{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:0 0 .45rem}
 .rail ul{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
 .rail a{color:var(--ink-2);text-decoration:none}
@@ -317,6 +322,14 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .menu-list button,.menu-list a{display:flex;align-items:center;gap:.55rem;height:2rem;padding:0 .6rem;border:0;border-radius:7px;background:transparent;font-size:.875rem;text-align:left;cursor:pointer;color:var(--ink);text-decoration:none;font-weight:400;white-space:nowrap}
 .menu-list button:hover,.menu-list a:hover{background:var(--hover);text-decoration:none}
 .menu-list .i{color:var(--ink-3)}
+/* What the rail holds, for a pane too narrow for the rail. The rail goes at 52rem inside the page's padding and scrollbar. */
+.about{position:static} /* under the bar, not the button, so it fits a phone */
+.about .menu-list{right:.75rem;width:min(20rem,100% - 1.5rem);max-height:65dvh;overflow-y:auto;gap:.75rem;padding:.6rem .3rem}
+.about h2{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:0 .6rem .3rem}
+.about ul{list-style:none;margin:0;padding:0}
+.about .menu-list a{display:block;line-height:2rem;overflow:hidden;text-overflow:ellipsis}
+.about .lvl-3 a{padding-left:1.35rem}
+@container pane (min-width:57.7rem){.about{display:none}}
 
 /* prototype: scrim, source panel, palette */
 .scrim{position:fixed;inset:0;background:rgb(10 10 14 / .4);z-index:30}
@@ -428,7 +441,11 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .list>li+li{border-top:1px solid var(--line)}
 .page-title+.empty-state{margin-top:2rem}
 
-.week{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.week{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.days{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.overdue{padding:.7rem .75rem .9rem;border-bottom:1px solid var(--line)}
+.overdue .day-head{justify-content:flex-start;gap:.4rem;margin:0 0 .45rem;font-weight:400;color:var(--ink)}
+.overdue .day-items{grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.6rem 1rem}
 .day{padding:.7rem .75rem .9rem;min-height:7.25rem;border-left:1px solid var(--line)}
 .day:first-child{border-left:0}
 .day.is-today{background:var(--soft)}
@@ -437,15 +454,16 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .is-today .day-head{color:var(--ink)}
 .is-today .dom{background:var(--accent);color:var(--on-accent)}
 .day-items{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
-.due{display:grid;grid-template-columns:.5rem minmax(0,1fr);gap:0 .45rem;font-size:.8125rem;line-height:1.35}
-.due .dot{margin-top:.35rem}
+.due{display:grid;grid-template-columns:.875rem minmax(0,1fr);gap:0 .45rem;font-size:.8125rem;line-height:1.35}
+.due .tick{width:.875rem;height:.875rem;margin-top:.1rem}
 .due>span:last-child{min-width:0;overflow-wrap:anywhere;hyphens:auto}
 .due b{display:block;font-weight:600}
 .due .faint{display:block}
 .due.is-done{color:var(--ink-3)}
-.due.is-done .dot{background:var(--line-2)}
 
 .tasks li{display:grid;grid-template-columns:1rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.6rem .9rem}
+.due .t,.tasks .t,.items .t{color:inherit;text-decoration:none}
+.due .t:hover,.tasks .t:hover,.items .t:hover{text-decoration:underline}
 .tasks .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tasks .t b{font-weight:600;margin-right:.5rem}
 .tasks .when{display:flex;align-items:baseline;gap:.9rem;font-size:.8125rem;white-space:nowrap}
@@ -527,7 +545,7 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .prose p.src a{color:var(--ink-3)}
 .prose p.src a:hover{color:var(--ink)}
 .prose img.is-svg{background:#fff;padding:.5rem;border:1px solid var(--line);border-radius:10px}
-.rail.files{display:block}
+.rail.files{display:block;max-height:none;overflow:visible}
 .files summary{font-size:.75rem;font-weight:500;color:var(--ink-3);cursor:pointer}
 .files h3{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:1rem 0 .15rem}
 .aliases{list-style:none;margin:0;padding:0;display:block}
@@ -551,7 +569,7 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 @container (max-width:46rem){
   .tasks .when{flex-direction:column;align-items:flex-end;gap:0}
   .tasks .d{min-width:0}
-  .week{display:block}
+  .days{display:block}
   .day{display:grid;grid-template-columns:4.5rem 1fr;gap:.75rem;min-height:0;padding:.7rem .9rem;border-left:0}
   .day+.day{border-top:1px solid var(--line)}
   .day.is-empty{display:none}

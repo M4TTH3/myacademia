@@ -61,7 +61,7 @@ A node's distance after round {math}`k` is its smallest neighbour's plus one.
 | `` {due}`2026-10-26` `` | inline | a task's due date. `{start}` and `{done}` take a date too |
 | `` {time}`16:00` `` | inline | a task's time, on a 24-hour clock |
 | ` ```{schedule:list} ` | block | deadlines from the schedules, ticked like on the dashboard |
-| `:::{schedule:course code=CS451} Name` | container | a course in a term's `Schedule.md`, around its info and deadlines |
+| `:::{schedule:course code=CS451} Name` | container | a course in a `Schedule.md`, around its info and deadlines |
 | ` ```{schedule:info} ` | block | a course's `link:` and `weight:` lines |
 | `` {weight}`Assignments` `` | inline | the weight row a deadline counts toward |
 

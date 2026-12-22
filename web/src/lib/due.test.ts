@@ -51,9 +51,11 @@ test("currentSchedules", () => {
   const fall = file("Fall 2026/Schedule.md");
   const winter = file("Winter 2027/Schedule.md");
   const items = [item("2026-09-20"), item("2026-12-15"), item("2027-01-12", false, "A1", winter.path), item("2027-04-10", false, "A1", winter.path)];
-  assert.deepEqual(currentSchedules([fall, winter], items, "2026-11-03"), [fall]);
+  assert.deepEqual(currentSchedules([fall, winter], items, "2026-11-03"), [fall, winter]);
   assert.deepEqual(currentSchedules([fall, winter], items, "2026-12-29"), [fall, winter]);
   assert.deepEqual(currentSchedules([fall, winter], items, "2027-02-01"), [winter]);
   assert.deepEqual(currentSchedules([fall, winter], items, "2027-08-01"), [winter]);
   assert.deepEqual(currentSchedules([fall, winter], [], "2027-08-01"), [fall, winter]);
+  assert.deepEqual(currentSchedules([fall, winter], items.slice(0, 2), "2026-12-21"), [fall, winter], "no deadlines yet");
+  assert.deepEqual(currentSchedules([], [], "2026-12-21"), []);
 });

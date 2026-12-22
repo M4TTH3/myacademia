@@ -255,6 +255,22 @@ function restore(scroller: HTMLElement, loc: Locator | typeof byFraction, s: Spo
   return stop;
 }
 
+/** Goes to a source line in a rendered note, opening what is folded over it, and marks its block for a moment. */
+export function showLine(scroller: HTMLElement, content: HTMLElement, loc: Locator, line: number): () => void {
+  let block: HTMLElement | undefined;
+  for (const el of content.querySelectorAll<HTMLElement>("[data-line]")) {
+    if (Number(el.dataset.line) > line) break;
+    block = el;
+  }
+  for (let d = block?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  block?.classList.add("is-found");
+  const stop = restore(scroller, loc, { line });
+  return () => {
+    block?.classList.remove("is-found");
+    stop();
+  };
+}
+
 /** Calls fn when the reader scrolls, touches, clicks or types, and returns how to stop. */
 function onReader(scroller: HTMLElement, fn: () => void) {
   const events = ["wheel", "touchstart", "pointerdown"];

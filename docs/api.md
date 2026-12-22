@@ -596,8 +596,7 @@ caller. The old text stays in the history. No body. Response: 200 Written.
 
 ### Schedule
 
-Each term folder may hold a `Schedule.md` (any file named so, ignoring
-case). The server reads every one into the index, and reads it again
+Any folder may hold a `Schedule.md` (any file named so, ignoring case). The server reads every one into the index, and reads it again
 whenever it changes, through the app or on disk. The format is the one the
 `schedule-and-calendar` skill teaches:
 

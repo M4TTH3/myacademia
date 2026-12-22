@@ -10,7 +10,7 @@ A self-hosted, single-user study vault, with a door for Claude.
 | Note syntax | CommonMark plus plugin calls for links, embeds, math, callouts and dates |
 | Search | full text, links and backlinks |
 | Claude | MCP tools and skills at `/mcp`, full or read-only keys |
-| Schedule | each term's `Schedule.md` becomes deadlines and a dashboard |
+| Schedule | a `Schedule.md` in any folder becomes deadlines and a dashboard |
 | Calendar | synced by Claude, no credentials on the server |
 | Sessions | a recap of each learning thread with Claude |
 | Tabs | pinned files that keep your place, a split view, and tabs per session |

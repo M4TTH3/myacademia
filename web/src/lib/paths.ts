@@ -90,6 +90,9 @@ export function slugify(text: string): string {
     .replace(/-+/g, "-") || "section";
 }
 
+/** The source line an "L120" fragment names, or 0. No heading's id has a capital. */
+export const lineOf = (fragment: string): number => Number(/^L(\d{1,7})$/.exec(fragment)?.[1] ?? 0);
+
 /** The page a "page=N" fragment names, or 1. */
 export function pageOf(fragment: string): number {
   const m = /^page=(\d+)/.exec(fragment);

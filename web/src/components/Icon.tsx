@@ -12,6 +12,7 @@ const paths = {
   upload: <path d="M8 10.5v-8M4.5 5.5 8 2l3.5 3.5M2.5 13.5h11" />,
   print: <><path d="M4.5 6V2.5h7V6M4.5 11.5h-2V6h11v5.5h-2" /><path d="M4.5 9.5h7v4h-7z" /></>,
   plus: <path d="M8 3v10M3 8h10" />,
+  outline: <path d="M2.5 4h11M5 8h8.5M5 12h8.5" />,
   history: <><circle cx="8" cy="8" r="5.75" /><path d="M8 4.75V8l2.25 1.5" /></>,
   close: <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />,
   left: <path d="M10 3 5 8l5 5" />,

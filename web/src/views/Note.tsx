@@ -6,7 +6,7 @@ import { ScrollRoot, useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import type { EditorHandle } from "../components/Editor.tsx";
 import { Diff } from "../components/Diff.tsx";
-import { FileMenu } from "../components/Menu.tsx";
+import { FileMenu, Menu } from "../components/Menu.tsx";
 import { PinButton } from "../components/Tabs.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { takeEditRequest } from "../lib/actions.ts";
@@ -15,8 +15,8 @@ import { dropDraft, keepDraft, useDraft, type Draft } from "../lib/drafts.ts";
 import { touches, useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
-import { editorLocator, noteLocator, usePlace } from "../lib/tabs.ts";
-import { baseName, fileUrl, joinPath, kindOf, parentOf, slugify } from "../lib/paths.ts";
+import { editorLocator, noteLocator, showLine, usePlace } from "../lib/tabs.ts";
+import { baseName, fileUrl, joinPath, kindOf, lineOf, parentOf, slugify } from "../lib/paths.ts";
 import { fullTime } from "../lib/time.ts";
 import { parse } from "../markdown/parse.ts";
 import { roleCall } from "../markdown/plugins.ts";
@@ -98,16 +98,18 @@ function ReadNote({ file, hash, reload, edit, refused }: {
     timer.current = setTimeout(loadBacklinks, 800);
   });
 
-  // Open at the heading the address names, once the note is on the page. Looked up in this pane only.
-  useLayoutEffect(() => {
-    if (!hash || !scroller) return;
-    const find = (id: string) => scroller.querySelector<HTMLElement>("#" + CSS.escape(id));
-    (find(hash) ?? find(slugify(hash)))?.scrollIntoView({ block: "start" });
-  }, [hash, scroller]);
-
-  // Otherwise back where it was left.
+  // Open at the heading or line the address names, once the note is on the page. Looked up in this pane only.
   const [content, setContent] = useState<HTMLElement | null>(null);
   const loc = useMemo(() => (content ? noteLocator(content) : null), [content]);
+  useLayoutEffect(() => {
+    if (!hash || !scroller || !content || !loc) return;
+    const line = lineOf(hash);
+    if (line) return showLine(scroller, content, loc, line);
+    const find = (id: string) => scroller.querySelector<HTMLElement>("#" + CSS.escape(id));
+    (find(hash) ?? find(slugify(hash)))?.scrollIntoView({ block: "start" });
+  }, [hash, scroller, content, loc]);
+
+  // Otherwise back where it was left.
   usePlace(path, loc, !!hash);
 
   const onTask = useCallback(async (task: TaskInfo, done: boolean) => {
@@ -130,10 +132,31 @@ function ReadNote({ file, hash, reload, edit, refused }: {
   const outline = (parsed.env.headings ?? []).filter((h) => h.level >= 2 && h.level <= 3);
   const holder = file.lease && file.lease.holder !== "web" ? actorName(file.lease.holder) : "";
   const problems = parsed.env.problems ?? [];
+  // Beside the note, or in a menu where there is no room beside it.
+  const about = (outline.length > 0 || mentions.length > 0 || sessions.length > 0) && (
+    <>
+      {outline.length > 0 && (
+        <div>
+          <h2>On this page</h2>
+          <ul>{outline.map((h) => <li key={h.id} className={"lvl-" + h.level}><a href={"#" + h.id}>{h.text}</a></li>)}</ul>
+        </div>
+      )}
+      {(mentions.length > 0 || sessions.length > 0) && (
+        <div>
+          <h2>Mentioned in</h2>
+          <ul>
+            {sessions.map((x) => <li key={"s:" + x.id}><a href={sessionUrl(x.id)} title="A session that used this note">{x.title}</a></li>)}
+            {mentions.map((b) => <li key={b.path}><a href={fileUrl(b.path)}>{b.title}</a></li>)}
+          </ul>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <>
       <Bar path={path}>
+        {about && <Menu label="On this page" icon="outline" className="about">{about}</Menu>}
         <PinButton path={path} />
         <button className="btn" type="button" onClick={() => edit(draft)}>Edit</button>
         <FileMenu path={path} download />
@@ -151,25 +174,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
           <article className="prose" ref={setContent}>
             <Markdown tokens={parsed.tokens} opts={opts} />
           </article>
-          {(outline.length > 0 || mentions.length > 0 || sessions.length > 0) && (
-            <aside className="rail" aria-label="About this note">
-              {outline.length > 0 && (
-                <div>
-                  <h2>On this page</h2>
-                  <ul>{outline.map((h) => <li key={h.id} className={"lvl-" + h.level}><a href={"#" + h.id}>{h.text}</a></li>)}</ul>
-                </div>
-              )}
-              {(mentions.length > 0 || sessions.length > 0) && (
-                <div>
-                  <h2>Mentioned in</h2>
-                  <ul>
-                    {sessions.map((x) => <li key={"s:" + x.id}><a href={sessionUrl(x.id)} title="A session that used this note">{x.title}</a></li>)}
-                    {mentions.map((b) => <li key={b.path}><a href={fileUrl(b.path)}>{b.title}</a></li>)}
-                  </ul>
-                </div>
-              )}
-            </aside>
-          )}
+          {about && <aside className="rail" aria-label="About this note">{about}</aside>}
         </div>
       </div>
     </>
