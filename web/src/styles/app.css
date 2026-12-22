@@ -230,6 +230,16 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .slide-frame canvas{display:block;width:100%;height:100%}
 .slide-frame .pdf-note{position:absolute;inset:0;display:grid;place-items:center;font-size:.8125rem;color:#8d8e97;padding:1rem;text-align:center}
 .source-body .slide-frame,.pdf-pages .slide-frame{cursor:default}
+/* a page's text over its drawing, unseen. pdf.js places it and sets the variables */
+.page-text{--min-font-size:1;--scale-round-x:1px;--scale-round-y:1px;position:absolute;inset:0;overflow:clip;line-height:1;text-align:initial;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0}
+.page-text :is(span,br){position:absolute;color:transparent;white-space:pre;cursor:text;transform-origin:0 0}
+.page-text>:not(.markedContent),.page-text .markedContent span:not(.markedContent){--font-height:0;--scale-x:1;--rotate:0deg;font-size:calc(var(--total-scale-factor)*var(--min-font-size)*var(--font-height));transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1/var(--min-font-size)))}
+.page-text .markedContent{display:contents}
+.page-text ::selection{background:rgb(0 90 255/.28);color:transparent}
+.page-text br::selection{background:none}
+.page-text[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
+.page-text[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
+.page-text[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
 .slide-embed{display:block;margin:1.9em 0 1.1em}
 .prose h1+.para>.slide-embed:first-child{margin-top:0}
 .para:has(>.slide-embed:only-child){margin:0}

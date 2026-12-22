@@ -1,14 +1,14 @@
 // PDFs through pdf.js, loaded on first use. A deck is opened once and shared by every view of it.
 // One worker serves every deck: pdf.js would start a new one per document otherwise.
 
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { lazyModule } from "./lazy.ts";
 import { rawUrl } from "./paths.ts";
 
 const pdfjs = lazyModule(() => import("pdfjs-dist").then((m) => {
   m.GlobalWorkerOptions.workerSrc = workerUrl;
-  return { getDocument: m.getDocument, worker: new m.PDFWorker() };
+  return { getDocument: m.getDocument, TextLayer: m.TextLayer, worker: new m.PDFWorker() };
 }));
 
 interface Deck {
@@ -99,6 +99,31 @@ export async function drawPage(doc: PDFDocumentProxy, n: number, canvas: HTMLCan
   const task = page.render({ canvas, viewport });
   onTask(task);
   await task.promise;
+}
+
+/** Lays the text of a page over its drawing, unseen, to select and copy. box fills the drawing. Returns how to take it away. */
+export function layText(doc: PDFDocumentProxy, n: number, box: HTMLElement): () => void {
+  let gone = false;
+  let layer: TextLayer | undefined;
+  let size: ResizeObserver | undefined;
+  (async () => {
+    const [{ TextLayer }, page] = await Promise.all([pdfjs.load(), doc.getPage(n)]);
+    if (gone) return;
+    const base = page.getViewport({ scale: 1 });
+    const frame = box.parentElement!;
+    const scale = () => frame.clientWidth / base.width;
+    // The text is sized from this, so it follows the drawing when the pane is resized.
+    size = new ResizeObserver(() => box.style.setProperty("--total-scale-factor", String(scale())));
+    size.observe(frame);
+    layer = new TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: page.getViewport({ scale: scale() }) });
+    await layer.render();
+  })().catch(() => {}); // the drawing is still there to read
+  return () => {
+    gone = true;
+    size?.disconnect();
+    layer?.cancel();
+    box.replaceChildren();
+  };
 }
 
 /** Width over height of a page. */

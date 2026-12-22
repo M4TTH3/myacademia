@@ -3,7 +3,7 @@
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ScrollRoot } from "../app/context.tsx";
-import { drawPage, openPdf, pageRatio } from "../lib/pdf.ts";
+import { drawPage, layText, openPdf, pageRatio } from "../lib/pdf.ts";
 import { usePrinting } from "../lib/print.ts";
 
 const PRINT_WIDTH = 1200; // pixels, about 160 to the inch on paper
@@ -33,13 +33,15 @@ interface PageProps {
   ratio?: number; // a guess until the page's own size is known
   error?: string;
   label?: string;
+  text?: boolean; // its text can be selected
 }
 
 /** One page on a white sheet, sized before it is drawn so nothing jumps. */
-export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label }: PageProps) {
+export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label, text }: PageProps) {
   const root = useContext(ScrollRoot);
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const words = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(guess);
   const [near, setNear] = useState(false);
   const printing = usePrinting();
@@ -96,10 +98,15 @@ export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label }: PagePro
     };
   }, [doc, n, near, printing, problem, error]);
 
+  useEffect(() => {
+    if (doc && near && !problem && words.current) return layText(doc, n, words.current);
+  }, [doc, n, near, problem]);
+
   const note = error || problem;
   return (
-    <div className="slide-frame" ref={frame} style={{ aspectRatio: String(ratio) }} aria-label={label} role={label ? "img" : undefined}>
+    <div className="slide-frame" ref={frame} style={{ aspectRatio: String(ratio) }} aria-label={label} role={label ? "group" : undefined}>
       <canvas ref={canvas} />
+      {text && <div className="page-text" ref={words} />}
       {note && <span className="pdf-note">{note}</span>}
     </div>
   );
@@ -180,7 +187,7 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
     return (
       <div className="pdf-pages" ref={list}>
         {Array.from({ length: doc.numPages }, (_, i) => (
-          <PdfPage key={i} doc={doc} n={i + 1} ratio={ratio} label={`Page ${i + 1}`} />
+          <PdfPage key={i} doc={doc} n={i + 1} ratio={ratio} label={`Page ${i + 1}`} text />
         ))}
       </div>
     );
