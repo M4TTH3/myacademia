@@ -258,8 +258,14 @@ var SkipFolder = fs.SkipDir
 
 // Walk calls fn for every file and folder under p, excluding p, parents
 // first. It leaves out what List does and never follows symlinks. If fn
-// returns SkipFolder for a folder, its contents are skipped.
-func (v *Vault) Walk(p string, fn func(Entry) error) error {
+// returns SkipFolder for a folder, its contents are skipped. What cannot be
+// read is left out too.
+func (v *Vault) Walk(p string, fn func(Entry) error) error { return v.walk(p, false, fn) }
+
+// WalkAll is Walk, but fails on what cannot be read.
+func (v *Vault) WalkAll(p string, fn func(Entry) error) error { return v.walk(p, true, fn) }
+
+func (v *Vault) walk(p string, all bool, fn func(Entry) error) error {
 	e, err := v.Stat(p)
 	if err != nil {
 		return err
@@ -273,6 +279,9 @@ func (v *Vault) Walk(p string, fn func(Entry) error) error {
 			return err
 		}
 		if err != nil {
+			if all && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 			return nil // vanished or unreadable: leave it out
 		}
 		if !validName(de.Name()) {
@@ -283,6 +292,9 @@ func (v *Vault) Walk(p string, fn func(Entry) error) error {
 		}
 		fi, err := de.Info()
 		if err != nil {
+			if all && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 			return nil
 		}
 		ce, ok := entryOf(name, fi)

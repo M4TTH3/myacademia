@@ -154,7 +154,11 @@ func TestMCPSessionTools(t *testing.T) {
 
 	// A read-only key lists sessions, records nothing and opens none.
 	ok(t, cs, "resume_session", map[string]any{"name": "Graphs deck"}, nil)
-	ro, _ := ts.createKey(s, "claude", true) // the same name, so the same actor
+	ro, key2 := ts.createKey(s, "reader", true)
+	// The same name, so the same actor. Keys from before names were unique can be so.
+	if _, err := ts.data.DB.Exec(`UPDATE api_keys SET name = 'claude' WHERE id = ?`, key2.ID); err != nil {
+		t.Fatal(err)
+	}
 	rcs := connectMCP(t, ts, ro)
 	before := len(ts.sessionDetail(s, "Graphs deck").Files)
 	ok(t, rcs, "read_file", map[string]any{"path": qa}, nil)

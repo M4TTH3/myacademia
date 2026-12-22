@@ -2,6 +2,8 @@ package server
 
 import (
 	"archive/zip"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -19,13 +21,14 @@ var stored = map[string]bool{
 
 // writeZip streams the folder at base as a zip with entries under prefix/.
 // The vault walk leaves out .jj, temporary files and symlinks. A failure
-// halfway aborts the connection, so a broken zip never looks complete.
+// halfway, such as a file that cannot be read, aborts the connection, so a
+// zip that lacks something never looks complete.
 func (s *Server) writeZip(w http.ResponseWriter, r *http.Request, base, prefix, filename string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/zip")
 	h.Set("Content-Disposition", contentDisposition("attachment", filename))
 	zw := zip.NewWriter(w)
-	err := s.vault.Walk(base, func(e vault.Entry) error {
+	err := s.vault.WalkAll(base, func(e vault.Entry) error {
 		name := prefix + "/" + strings.TrimPrefix(strings.TrimPrefix(e.Path, base), "/")
 		if e.IsFolder() {
 			_, err := zw.CreateHeader(&zip.FileHeader{Name: name + "/", Modified: e.Modified})
@@ -33,7 +36,10 @@ func (s *Server) writeZip(w http.ResponseWriter, r *http.Request, base, prefix, 
 		}
 		f, fe, err := s.vault.Open(e.Path)
 		if err != nil {
-			return nil // removed while zipping
+			if _, gone := s.vault.Stat(e.Path); errors.Is(gone, vault.ErrNotFound) {
+				return nil // removed while zipping
+			}
+			return fmt.Errorf("%s cannot be read", e.Path)
 		}
 		defer f.Close()
 		method := zip.Deflate

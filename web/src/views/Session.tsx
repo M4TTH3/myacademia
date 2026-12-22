@@ -284,6 +284,7 @@ function Files({ detail, onChange }: { detail: SessionDetail; onChange: (d: Sess
       body: "Only this session shows the name. The file keeps its own name and place. Use / for a folder, such as Decks/Graphs deck. Leave it empty to show the file's own name.",
       label: "Name",
       value: f.alias,
+      optional: true,
       action: "Save",
       submit: async (v) => {
         try {

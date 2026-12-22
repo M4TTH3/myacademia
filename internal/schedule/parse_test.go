@@ -219,7 +219,7 @@ func TestParseTime(t *testing.T) {
 
 // parsedBy and parsedSum pin what Parse makes of the sample to parserVersion.
 // Stored schedules are read again only when parserVersion goes up.
-const parsedBy, parsedSum = 4, "b37ea5070156a7b9661ef8d793cc1ea2dd3595111dfc5948a5054c79489d2ce4"
+const parsedBy, parsedSum = 5, "b37ea5070156a7b9661ef8d793cc1ea2dd3595111dfc5948a5054c79489d2ce4"
 
 func TestParserVersion(t *testing.T) {
 	text := sample(t) + "\n:::{schedule:course code=CS489} NLP\n```{schedule:info}\nweight: A1-A3 | 3 * 9%\n```\n:::\n"

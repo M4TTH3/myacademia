@@ -18,9 +18,9 @@ type rawLink struct {
 // extractLinks finds the link and embed calls in a markdown note. A link to a
 // heading in the same note has no target and is left out. Bump
 // parserVersion when what it finds changes.
-func extractLinks(md string) []rawLink {
+func extractLinks(doc syntax.Doc) []rawLink {
 	var out []rawLink
-	for _, l := range syntax.Parse(md).Links() {
+	for _, l := range doc.Links() {
 		if l.Path != "" {
 			out = append(out, rawLink{target: l.Path, fragment: l.Fragment, embed: l.Embed})
 		}

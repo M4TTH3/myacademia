@@ -347,6 +347,8 @@ export const msg = {
   weightPlace: "{weight} goes on a deadline: a task line in a :::{schedule:course} block",
   weightTwice: "a deadline counts toward one weight row",
   weightNoRows: "the course has no weight rows. Add weight lines to its {schedule:info} block",
+  dateBelow: (name: string) => `{${name}} goes on the first line of its task`,
+  dateTwice: (name: string) => `a task has one {${name}}`,
   link: (inner: string) => "Obsidian link. Write " + linkCall(inner),
   embed: (inner: string) => "Obsidian embed. Write " + embedCall(inner),
   date: (field: string, value: string) => "Obsidian task date. Write " + roleCall(field, value),

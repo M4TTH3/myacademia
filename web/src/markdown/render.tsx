@@ -149,7 +149,7 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
       if (fold) {
         return (
           <details key={key} className={"callout callout-" + call.command} open={fold === "open"} data-line={line}>
-            <summary className="callout-title">{title}</summary>
+            <summary className="callout-title">{title ?? call.command.charAt(0).toUpperCase() + call.command.slice(1)}</summary>
             {note}{body}
           </details>
         );

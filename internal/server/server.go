@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"myacademia/internal/auth"
 	"myacademia/internal/history"
@@ -77,6 +78,7 @@ type Server struct {
 	tempDir    string
 	pdf        *pdf.Poppler
 	hub        *eventHub
+	heartbeat  time.Duration
 	mcp        http.Handler
 
 	untrustedXFF sync.Once
@@ -124,6 +126,7 @@ func New(o Options) (*Server, error) {
 		tempDir:        o.TempDir,
 		pdf:            o.PDF,
 		hub:            newEventHub(),
+		heartbeat:      eventHeartbeat,
 	}
 	if s.pdf == nil {
 		s.pdf = &pdf.Poppler{}
@@ -213,7 +216,6 @@ var routes = []route{
 	// History.
 	{"GET /api/history/{path...}", signedIn, (*Server).fileHistory},
 	{"GET /api/versions/{id}/{path...}", signedIn, (*Server).oldVersion},
-	{"GET /api/diff/{path...}", signedIn, (*Server).diff},
 	{"POST /api/restore/{path...}", signedIn, (*Server).restore},
 	{"POST /api/checkpoint", signedIn, (*Server).checkpoint},
 	{"GET /api/repo", signedIn, (*Server).repoState},

@@ -189,10 +189,10 @@ func TestMoveAndDelete(t *testing.T) {
 	}
 	a2 := write(t, v, "z/y/a.md", "A2", "")
 	tp, err = v.Delete(ctx, "web", "z/y/a.md", a2.Hash)
-	if err != nil || tp != ".trash/z/y/a (2).md" {
+	if err != nil || tp != ".trash/z/y/a (trash 2).md" {
 		t.Fatalf("second delete: %q %v", tp, err)
 	}
-	if readAll(t, v, ".trash/z/y/a (2).md") != "A2" {
+	if readAll(t, v, ".trash/z/y/a (trash 2).md") != "A2" {
 		t.Fatal("trash content")
 	}
 	// The trash is listable, and things can be moved back.
@@ -367,6 +367,27 @@ func TestCommitIsAllOrNothing(t *testing.T) {
 	assertNoTemps(t, dir)
 }
 
+func TestCommitFileInTheWayOfAnother(t *testing.T) {
+	v, dir := newVault(t, nil)
+	var puts []Put
+	for _, p := range []string{"x/a", "x/a/b.md"} {
+		s, err := v.Stage(p, func(w io.Writer) error { _, err := io.WriteString(w, p); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		puts = append(puts, Put{Staged: s})
+	}
+	_, err := v.Commit(ctx, "web", puts)
+	var be *BatchError
+	if !errors.As(err, &be) || be.Errs[0] != nil || !errors.Is(be.Errs[1], ErrNotFolder) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := v.Stat("x"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("partial commit")
+	}
+	assertNoTemps(t, dir)
+}
+
 func TestStaleTempsRemovedAtOpen(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "vault")
 	os.MkdirAll(filepath.Join(dir, "a"), 0o700)
@@ -449,7 +470,7 @@ func TestDeleteAroundFileInTrash(t *testing.T) {
 	}
 	w = write(t, v, "Notes/a.md", "a note", "")
 	got, err := v.Delete(ctx, "web", "Notes/a.md", w.Hash)
-	if err != nil || got != ".trash/Notes (2)/a.md" {
+	if err != nil || got != ".trash/Notes (trash 2)/a.md" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	if readAll(t, v, got) != "a note" || readAll(t, v, ".trash/Notes") != "a file" {

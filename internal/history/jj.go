@@ -310,10 +310,13 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 
 // fileset matches exactly the vault path p. Quoted after root-file:, every
 // character of p is literal and the argument never starts with a dash.
-func fileset(p string) string {
+func fileset(p string) string { return "root-file:" + jjString(p) }
+
+// jjString is s as a string literal of jj's fileset and template languages.
+func jjString(s string) string {
 	var b strings.Builder
-	b.WriteString(`root-file:"`)
-	for _, c := range []byte(p) {
+	b.WriteByte('"')
+	for _, c := range []byte(s) {
 		switch {
 		case c == '"' || c == '\\':
 			b.WriteByte('\\')
@@ -342,31 +345,78 @@ func revision(id string) (string, error) {
 
 // Version is one committed version of a file.
 type Version struct {
-	ID      string    `json:"id"`
-	Time    time.Time `json:"time"`
-	Message string    `json:"message"`
+	ID      string
+	Time    time.Time
+	Message string
+	Path    string // where the file was in that version
 }
 
-const versionTemplate = `json({"id" => commit_id, "time" => committer.timestamp(), "message" => description}) ++ "\n"`
+// versionTemplate prints a version as JSON, then the path p was renamed
+// from in it, if it was.
+func versionTemplate(p string) string {
+	return `json({"id" => commit_id, "time" => committer.timestamp(), "message" => description})
+		++ self.diff(` + jjString(fileset(p)) + `).files().map(|f| if(f.status() == "renamed", json(f.source().path()))).join("")
+		++ "\n"`
+}
 
 // Versions lists the committed versions in which the file at p changed,
-// newest first, up to limit.
+// newest first, up to limit. It follows the file back through renames.
 func (r *Repo) Versions(ctx context.Context, p string, limit int) ([]Version, error) {
-	out, err := r.read(ctx, nil, "log", "--no-graph", "-r", "::@-", "-n", fmt.Sprint(limit),
-		"-T", versionTemplate, "--", fileset(p))
-	if err != nil {
-		return nil, err
-	}
 	vs := []Version{}
+	for rev := "::@-"; p != "" && len(vs) < limit; {
+		got, from, err := r.versionsAt(ctx, rev, p, limit-len(vs))
+		if err != nil {
+			return nil, err
+		}
+		vs = append(vs, got...)
+		if p = from; p != "" {
+			rev = "::" + vs[len(vs)-1].ID + "-"
+		}
+	}
+	return vs, nil
+}
+
+// versionsAt lists the versions in rev of the file at p, back to the one
+// that renamed it from another path, if there is one.
+func (r *Repo) versionsAt(ctx context.Context, rev, p string, limit int) (vs []Version, from string, err error) {
+	out, err := r.read(ctx, nil, "log", "--no-graph", "-r", rev, "-n", fmt.Sprint(limit),
+		"-T", versionTemplate(p), "--", fileset(p))
+	if err != nil {
+		return nil, "", err
+	}
 	for line := range bytes.Lines(out) {
-		var v Version
-		if err := json.Unmarshal(line, &v); err != nil {
-			return nil, fmt.Errorf("parse jj log: %w", err)
+		v := Version{Path: p}
+		dec := json.NewDecoder(bytes.NewReader(line))
+		if err := dec.Decode(&v); err != nil {
+			return nil, "", fmt.Errorf("parse jj log: %w", err)
 		}
 		v.Time, v.Message = v.Time.UTC(), strings.TrimRight(v.Message, "\n")
 		vs = append(vs, v)
+		if err := dec.Decode(&from); err == nil {
+			return vs, from, nil
+		} else if err != io.EOF {
+			return nil, "", fmt.Errorf("parse jj log: %w", err)
+		}
 	}
-	return vs, nil
+	return vs, "", nil
+}
+
+// PathIn is where the file now at p was in version id, p if it had no
+// other name or the history does not say.
+func (r *Repo) PathIn(ctx context.Context, id, p string, limit int) (string, error) {
+	if _, err := revision(id); err != nil {
+		return "", err
+	}
+	vs, err := r.Versions(ctx, p, limit)
+	if err != nil {
+		return "", err
+	}
+	for _, v := range vs {
+		if v.ID == id {
+			return v.Path, nil
+		}
+	}
+	return p, nil
 }
 
 // HasFile reports whether version id has a file at p.
@@ -393,31 +443,6 @@ func (r *Repo) Show(ctx context.Context, id, p string, w io.Writer) error {
 	rev, _ := revision(id)
 	_, err := r.read(ctx, w, "file", "show", "-r", rev, "--", fileset(p))
 	return err
-}
-
-// Diff returns a git-style diff of the file at p between versions from and
-// to. An empty to means the file on disk now, which takes a snapshot.
-func (r *Repo) Diff(ctx context.Context, from, to, p string) (string, error) {
-	fromRev, err := revision(from)
-	if err != nil {
-		return "", err
-	}
-	toRev := "@"
-	if to != "" {
-		if toRev, err = revision(to); err != nil {
-			return "", err
-		}
-	}
-	args := []string{"diff", "--git", "--from", fromRev, "--to", toRev, "--", fileset(p)}
-	var out []byte
-	if to == "" {
-		r.mu.Lock()
-		out, err = r.mutate(ctx, args...)
-		r.mu.Unlock()
-	} else {
-		out, err = r.read(ctx, nil, args...)
-	}
-	return string(out), notFound(err)
 }
 
 // notFound maps a failed jj command to ErrNotFound. The ids are well formed,

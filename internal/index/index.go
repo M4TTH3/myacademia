@@ -6,6 +6,7 @@
 package index
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
 )
 
@@ -46,7 +48,7 @@ type Stats struct {
 
 // parserVersion is stored with each indexed file. Bump it when what is
 // taken from a file changes, such as its links, so every file is read again.
-const parserVersion = 1
+const parserVersion = 2
 
 type row struct {
 	size   int64
@@ -189,10 +191,12 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 		}
 	}
 	var links []rawLink
+	title := stem(p)
 	if kind == vault.KindMarkdown {
-		links = extractLinks(body)
+		doc := syntax.Parse(body)
+		links = extractLinks(doc)
+		title = cmp.Or(doc.Title, title)
 	}
-	title := titleOf(p, kind, body)
 	if kind == vault.KindHTML || kind == vault.KindSVG {
 		body = stripTags(body)
 	}
@@ -300,28 +304,9 @@ func (x *Index) refresh(ctx context.Context, p string) error {
 	})
 }
 
-var headingRE = regexp.MustCompile(`(?m)^#[ \t]+(.+?)[ \t#]*$`)
-
-// titleOf is a note's first top-level heading, else the file name without
-// its extension.
-func titleOf(p string, kind vault.Kind, body string) string {
-	if kind == vault.KindMarkdown {
-		if m := headingRE.FindStringSubmatch(skipFrontMatter(body)); m != nil {
-			return strings.TrimSpace(m[1])
-		}
-	}
-	return strings.TrimSuffix(path.Base(p), path.Ext(p))
-}
-
-func skipFrontMatter(md string) string {
-	if !strings.HasPrefix(md, "---\n") {
-		return md
-	}
-	if i := strings.Index(md[4:], "\n---"); i >= 0 {
-		return md[4+i+4:]
-	}
-	return md
-}
+// stem is the file name without its extension, the title of a file without
+// a heading.
+func stem(p string) string { return strings.TrimSuffix(path.Base(p), path.Ext(p)) }
 
 var (
 	scriptStyleRE = regexp.MustCompile(`(?is)<(script|style)\b.*?</(script|style)\s*>`)

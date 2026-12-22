@@ -88,6 +88,11 @@ export function isHidden(p: string): boolean {
   return p.split("/").some((s) => s.startsWith("."));
 }
 
+/** Where an item in the trash came from: its path less .trash/ and the " (trash 2)" a taken name gets. */
+export function trashHome(p: string): string {
+  return p.replace(/^\.trash\//, "").replace(/ \(trash \d+\)(?=\.[^./]*$|\/|$)/g, "");
+}
+
 /** The id a heading gets in the page, for #fragment links. */
 export function slugify(text: string): string {
   return text.trim().toLowerCase()

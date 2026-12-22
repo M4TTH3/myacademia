@@ -232,26 +232,17 @@ func parseTask(s string) (Item, bool) {
 	}
 	it.Done = status == "x" || status == "X" || status == "-"
 	for _, f := range fs {
-		switch f.kind {
-		case fieldDue:
-			it.Due = f.value
-		case fieldTime:
-			it.Time = f.value
-		case fieldStart:
-			it.Start = f.value
-		case fieldDone:
-			it.DoneDate = f.value
-		case fieldWeight:
-			if it.WeightRow == "" {
-				it.WeightRow = f.value
-			}
+		at := map[fieldKind]*string{fieldDue: &it.Due, fieldTime: &it.Time, fieldStart: &it.Start, fieldDone: &it.DoneDate, fieldWeight: &it.WeightRow}[f.kind]
+		if *at == "" { // the first counts, and is the one an edit changes
+			*at = f.value
 		}
 	}
 	return it, true
 }
 
 // assignIDs gives each item an id that survives edits to its dates and
-// moves within the file, from its course and title.
+// moves within the file, from its course and title. The store follows an
+// item to its new id when its title changes.
 func assignIDs(items []Item) {
 	seen := map[string]int{}
 	for i := range items {

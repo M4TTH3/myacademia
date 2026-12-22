@@ -88,13 +88,12 @@ export function forgetPdf(path?: string) {
   for (const [p, d] of decks) if (path === undefined || p === path) drop(p, d);
 }
 
-/** Draws one page into canvas at cssWidth CSS pixels wide. */
-export async function drawPage(doc: PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, cssWidth: number,
+/** Draws one page into canvas, width pixels wide. */
+export async function drawPage(doc: PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, width: number,
   onTask: (t: RenderTask) => void): Promise<void> {
   const page = await doc.getPage(n);
   const base = page.getViewport({ scale: 1 });
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const viewport = page.getViewport({ scale: (Math.max(cssWidth, 200) * dpr) / base.width });
+  const viewport = page.getViewport({ scale: width / base.width });
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
   const task = page.render({ canvas, viewport });

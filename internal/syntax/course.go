@@ -16,6 +16,12 @@ const (
 	msgWeightNoRows = "the course has no weight rows. Add weight lines to its {schedule:info} block"
 )
 
+// dateNames are the plugins that date a task.
+var dateNames = map[string]bool{"due": true, "start": true, "time": true, "done": true}
+
+func msgDateBelow(name string) string { return "{" + name + "} goes on the first line of its task" }
+func msgDateTwice(name string) string { return "a task has one {" + name + "}" }
+
 // isCourse reports whether n is a :::{schedule:course} block.
 func isCourse(n Node) bool {
 	return n.Form == Container && n.Name == "schedule" && n.Command == "course"
@@ -23,8 +29,9 @@ func isCourse(n Node) bool {
 
 // context checks what needs the calls around one: a course is at the top
 // level with a code no other course has, each course has at most one info
-// block, and a weight on a deadline names a row of its course. It runs
-// after the walk, as a course's rows may come after its deadlines.
+// block, a task has its dates once, on its first line, and a weight on a
+// deadline names a row of its course. It runs after the walk, as a course's
+// rows may come after its deadlines.
 func (w *walker) context() {
 	type course struct {
 		info, bad bool
@@ -75,6 +82,24 @@ func (w *walker) context() {
 					c.rows[r.Row] = true
 				}
 			}
+		}
+	}
+	type dated struct {
+		line int
+		name string
+	}
+	dates := map[dated]bool{}
+	for i, n := range w.d.Nodes {
+		if n.Form != Inline || !dateNames[n.Name] || n.Err != "" {
+			continue
+		}
+		switch k := (dated{n.Line, n.Name}); {
+		case w.at[i].below:
+			fail(i, msgDateBelow(n.Name))
+		case w.at[i].task && dates[k]:
+			fail(i, msgDateTwice(n.Name))
+		case w.at[i].task:
+			dates[k] = true
 		}
 	}
 	weighed := map[int]bool{} // the task lines with a weight

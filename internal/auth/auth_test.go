@@ -339,6 +339,35 @@ func TestKeyNames(t *testing.T) {
 	}
 }
 
+func TestKeyNamesAreUnique(t *testing.T) {
+	ctx := context.Background()
+	k := NewKeys(testDB(t))
+	_, first, err := k.Create(ctx, "Claude", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Claude", "claude", " CLAUDE "} {
+		if _, _, err := k.Create(ctx, name, false); !errors.Is(err, ErrKeyNameTaken) {
+			t.Errorf("a second key named %q: %v", name, err)
+		}
+	}
+	if _, _, err := k.Create(ctx, "Claude 2", false); err != nil {
+		t.Error(err)
+	}
+	if err := k.Exists(ctx, first.ID); err != nil {
+		t.Error(err)
+	}
+	if err := k.Revoke(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Exists(ctx, first.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a revoked key: %v", err)
+	}
+	if _, _, err := k.Create(ctx, "Claude", false); err != nil {
+		t.Errorf("a revoked key's name is free: %v", err)
+	}
+}
+
 func TestLimiterBackoff(t *testing.T) {
 	clock := newClock()
 	l := NewLimiter(3, time.Second, 10*time.Second, time.Hour)

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"myacademia/internal/auth"
 	"myacademia/internal/vault"
 )
 
@@ -16,8 +17,8 @@ import (
 
 const (
 	maxEventStreams   = 64
-	eventBuffer       = 256 // events a stream may fall behind before it is dropped
-	eventHeartbeat    = 25 * time.Second
+	eventHeartbeat    = 25 * time.Second // a ping, and another look at the caller's sign-in
+	eventBuffer       = 256              // events a stream may fall behind before it is dropped
 	eventWriteTimeout = 30 * time.Second // ends a stream whose client stopped reading
 )
 
@@ -95,8 +96,8 @@ func (h *eventHub) close() {
 	clear(h.subs)
 }
 
-// events streams vault changes until the client leaves, falls too far
-// behind, or the server shuts down.
+// events streams vault changes until the client leaves, signs out or has
+// its key revoked, falls too far behind, or the server shuts down.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	ch, ok := s.hub.subscribe()
 	if !ok {
@@ -116,7 +117,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	beat := time.NewTicker(eventHeartbeat)
+	beat := time.NewTicker(s.heartbeat)
 	defer beat.Stop()
 	var n uint64 // ids count events on this connection only
 	var buf []byte
@@ -134,11 +135,23 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-beat.C:
+			if !s.stillAllowed(r) {
+				return
+			}
 			if !writeEvent(w, rc, []byte(": ping\n\n")) {
 				return
 			}
 		}
 	}
+}
+
+// stillAllowed reports whether the session or key r came with still works.
+func (s *Server) stillAllowed(r *http.Request) bool {
+	p, _ := auth.PrincipalFrom(r.Context())
+	if p.Via == auth.ViaKey {
+		return s.keys.Exists(r.Context(), p.KeyID) == nil
+	}
+	return s.sessions.Check(r.Context(), s.sessionToken(r)) == nil
 }
 
 func writeEvent(w http.ResponseWriter, rc *http.ResponseController, b []byte) bool {

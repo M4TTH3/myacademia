@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -213,6 +214,58 @@ func describe(r record) string {
 		return "moved " + r.path + " to the trash"
 	}
 	return r.op + " " + r.path
+}
+
+// Change is one thing done to a file, as a commit message tells it.
+type Change struct {
+	Actor string `json:"actor"`
+	Did   string `json:"did"` // created, edited, restored, moved, changed or deleted
+}
+
+var changeRE = regexp.MustCompile(`^(.+?): (created|edited|restored|moved|changed|deleted) (.+)$`)
+
+// Said reads back what v's message says: the user's words for it, "" for an
+// automatic commit, and what was done to the file.
+func (v Version) Said() (title string, changes []Change) {
+	title, rest, _ := strings.Cut(v.Message, "\n")
+	if title == "Sync" || strings.HasPrefix(title, "Sync: ") {
+		title = ""
+	}
+	changes = []Change{}
+	for l := range strings.Lines(rest) {
+		m := changeRE.FindStringSubmatch(strings.TrimSpace(l))
+		if m == nil || !tells(m[2], m[3], v.Path) {
+			continue
+		}
+		if c := (Change{m[1], m[2]}); !slices.Contains(changes, c) {
+			changes = append(changes, c)
+		}
+	}
+	return title, changes
+}
+
+// tells reports whether what describe wrote after the verb did covers p.
+func tells(did, what, p string) bool {
+	switch did {
+	case "moved":
+		if src, ok := strings.CutSuffix(what, " to the trash"); ok && vault.Within(p, src) {
+			return true
+		}
+		// Names may hold " to " themselves.
+		for i := range what {
+			if to, ok := strings.CutPrefix(what[i:], " to "); ok && to != "" && i > 0 && (vault.Within(p, what[:i]) || vault.Within(p, to)) {
+				return true
+			}
+		}
+		return false
+	case "restored":
+		if i := strings.LastIndex(what, " to version "); i > 0 {
+			what = what[:i]
+		}
+	case "deleted":
+		return vault.Within(p, strings.TrimSuffix(what, " for good"))
+	}
+	return p == what
 }
 
 // uncovered are the paths in changed that no recorded change explains.

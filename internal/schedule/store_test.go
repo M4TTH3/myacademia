@@ -202,6 +202,71 @@ func TestChangeFeed(t *testing.T) {
 	}
 }
 
+// A new title is a change to the item, not another item.
+func TestRetitledItemKeepsItsEvent(t *testing.T) {
+	f := newFixture(t)
+	const cal = "google-calendar"
+	sched := func(lines ...string) {
+		f.write("T/Schedule.md", ":::{schedule:course code=CS1} A\n"+strings.Join(lines, "\n")+"\n:::\n")
+	}
+	entries := func(feed Feed) string {
+		var out []string
+		for _, e := range feed.Changes {
+			out = append(out, e.Change+" "+e.Item.Title+" "+e.Item.Due+" "+e.EventID)
+		}
+		return strings.Join(out, ", ")
+	}
+	check := func(want string) Feed {
+		t.Helper()
+		feed := f.feed(cal)
+		if got := entries(feed); got != want {
+			t.Fatalf("got  %q\nwant %q", got, want)
+		}
+		return feed
+	}
+	sched("- [ ] A1 {due}`2026-01-02`", "- [ ] A2 {due}`2026-02-02`")
+	first := f.feed(cal)
+	events := map[string]string{}
+	for _, e := range first.Changes {
+		events[e.Item.ID] = "ev-" + e.Item.Title
+	}
+
+	// Retitled after the feed was read and before it was acknowledged.
+	sched("- [ ] Essay {due}`2026-01-02`", "- [ ] A2 {due}`2026-02-02`")
+	f.ack(cal, first.Cursor, events)
+	check("changed Essay 2026-01-02 ev-A1")
+
+	// Twice, with a new date, and an item under the old title.
+	sched("- [ ] Long essay {due}`2026-01-05`", "- [ ] A2 {due}`2026-02-02`", "- [ ] A1 {due}`2026-03-02`")
+	feed := check("changed Long essay 2026-01-05 ev-A1, added A1 2026-03-02 ")
+	f.ack(cal, feed.Cursor, map[string]string{feed.Changes[1].Item.ID: "ev-new"})
+	check("")
+
+	// Back to a title it had.
+	sched("- [ ] Essay {due}`2026-01-05`", "- [ ] A2 {due}`2026-02-02`", "- [ ] A1 {due}`2026-03-02`")
+	check("changed Essay 2026-01-05 ev-A1")
+
+	// Taking the title of one just removed is a removal and an addition.
+	sched("- [ ] A2 {due}`2026-01-05`", "", "- [ ] A1 {due}`2026-03-02`")
+	feed = check("removed Essay 2026-01-05 ev-A1, changed A2 2026-01-05 ev-A2")
+	f.ack(cal, feed.Cursor, map[string]string{feed.Changes[0].Item.ID: ""})
+
+	// Added and retitled before the target saw it.
+	sched("- [ ] A2 {due}`2026-01-05`", "- [ ] Lab {due}`2026-02-09`", "- [ ] A1 {due}`2026-03-02`")
+	sched("- [ ] A2 {due}`2026-01-05`", "- [ ] Lab 1 {due}`2026-02-09`", "- [ ] A1 {due}`2026-03-02`")
+	check("added Lab 1 2026-02-09 ")
+	// And removed again.
+	sched("- [ ] A2 {due}`2026-01-05`", "", "- [ ] A1 {due}`2026-03-02`")
+	check("")
+	// A title one just removed had, still pending for the target.
+	sched("- [ ] A2 {due}`2026-01-05`")
+	sched("- [ ] A1 {due}`2026-01-05`")
+	check("changed A1 2026-01-05 ev-new, removed A2 2026-01-05 ev-A2")
+	if n := len(f.feed("ical").Changes); n != 1 {
+		t.Errorf("a new target sees %d items", n)
+	}
+}
+
 func TestFeedSurvivesRebuild(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

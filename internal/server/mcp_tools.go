@@ -71,7 +71,7 @@ func (s *Server) addTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "file_history",
 		Title:       "File history",
-		Description: "History of a vault file: its saved versions, newest first, with who changed it. Read one with read_file and version.",
+		Description: "History of a vault file: its saved versions, newest first, with who changed it. Read one with read_file and version, at the path it gives if the file had another.",
 		Annotations: readHints,
 	}, s.toolHistory)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -405,7 +405,9 @@ func (s *Server) toolLinks(ctx context.Context, _ *mcp.CallToolRequest, in pathI
 type versionOut struct {
 	ID      string    `json:"id"`
 	Time    time.Time `json:"time"`
-	Summary string    `json:"summary"`
+	Path    string    `json:"path,omitempty"` // where the file was, if not where it is
+	Title   string    `json:"title,omitempty"`
+	Changes []string  `json:"changes,omitempty"`
 }
 
 func (s *Server) toolHistory(ctx context.Context, _ *mcp.CallToolRequest, in historyIn) (*mcp.CallToolResult, any, error) {
@@ -423,22 +425,16 @@ func (s *Server) toolHistory(ctx context.Context, _ *mcp.CallToolRequest, in his
 	}
 	out := make([]versionOut, len(vs))
 	for i, v := range vs {
-		out[i] = versionOut{ID: v.ID, Time: v.Time, Summary: summaryFor(v.Message, p)}
-	}
-	return jsonResult(map[string]any{"path": p, "versions": out}), nil, nil
-}
-
-// summaryFor keeps a commit message's title and the lines about p, since a
-// sync commit lists every file it saved.
-func summaryFor(message, p string) string {
-	lines := strings.Split(strings.TrimSpace(message), "\n")
-	keep := []string{lines[0]}
-	for _, l := range lines[1:] {
-		if strings.Contains(l, p) {
-			keep = append(keep, l)
+		title, changes := v.Said()
+		out[i] = versionOut{ID: v.ID, Time: v.Time, Title: title}
+		if v.Path != p {
+			out[i].Path = v.Path
+		}
+		for _, c := range changes {
+			out[i].Changes = append(out[i].Changes, c.Did+" by "+c.Actor)
 		}
 	}
-	return strings.Join(keep, "\n")
+	return jsonResult(map[string]any{"path": p, "versions": out}), nil, nil
 }
 
 func (s *Server) toolSkill(ctx context.Context, _ *mcp.CallToolRequest, in skillIn) (*mcp.CallToolResult, any, error) {

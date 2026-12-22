@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"myacademia/internal/store"
+	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
 )
 
@@ -175,7 +176,7 @@ func TestExtractLinks(t *testing.T) {
 		{target: "Note", fragment: "Heading"},
 		{target: "spaced"},
 	}
-	if got := extractLinks(src); !slices.Equal(got, want) {
+	if got := extractLinks(syntax.Parse(src)); !slices.Equal(got, want) {
 		t.Errorf("extractLinks = %+v", got)
 	}
 }
@@ -350,5 +351,25 @@ func TestApplyVaultChanges(t *testing.T) {
 	}
 	if _, back, _ := x.Links(ctx, "Other.md"); len(back) != 0 {
 		t.Fatalf("backlinks from the trash: %+v", back)
+	}
+}
+
+func TestTitles(t *testing.T) {
+	x, v, _ := newIndex(t, false)
+	for p, c := range map[string][2]string{
+		"heading.md": {"# Bayes nets\n\ntext\n", "Bayes nets"},
+		"code.md":    {"```sh\n# install the tools\n```\n\n# Setup\n", "Setup"},
+		"nocode.md":  {"```sh\n# install the tools\n```\n", "nocode"},
+		"front.md":   {"---\n# a comment\ntitle: x\n---\n\ntext\n", "front"},
+		"notes.txt":  {"# not markdown\n", "notes"},
+	} {
+		if _, err := v.Write(ctx, "web", p, strings.NewReader(c[0]), ""); err != nil {
+			t.Fatal(err)
+		}
+		x.Apply(ctx, vault.Change{Op: vault.OpCreate, Path: p})
+		var title string
+		if err := x.db.QueryRow(`SELECT title FROM files WHERE path = ?`, p).Scan(&title); err != nil || title != c[1] {
+			t.Errorf("%s: title %q, %v, want %q", p, title, err, c[1])
+		}
 	}
 }

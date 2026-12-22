@@ -93,7 +93,7 @@ export function SettingsView() {
         <h1 className="page-title">Settings</h1>
         {problem && <div className="notice is-strong" role="alert"><span>{problem}</span></div>}
 
-        <ConnectClaude created={load} />
+        <ConnectClaude keys={keys} created={load} />
 
         <section>
           <h2>API keys</h2>
@@ -116,7 +116,7 @@ export function SettingsView() {
           )}
           {keys && keys.length === 0 && <p className="muted">No keys yet.</p>}
           <form className="key-form" onSubmit={create}>
-            <input className="field" type="text" placeholder="Name, such as Desktop PC" aria-label="Key name" required maxLength={100}
+            <input className="field" type="text" placeholder="Name, such as Desktop PC" aria-label="Key name" required maxLength={64}
               value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
             <label className="check"><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> Read only</label>
             <button className="btn btn-primary" type="submit">Create key</button>
@@ -163,7 +163,7 @@ export function SettingsView() {
 }
 
 /** Creates a key for Claude and shows how to add it, in Claude desktop chat and in Claude Code. */
-function ConnectClaude({ created }: { created: () => void }) {
+function ConnectClaude({ keys, created }: { keys: Key[] | null; created: () => void }) {
   const [token, setToken] = useState("");
   const [copied, setCopied] = useState("");
   const [problem, setProblem] = useState("");
@@ -171,11 +171,20 @@ function ConnectClaude({ created }: { created: () => void }) {
   const url = origin + "/mcp";
   const secure = location.protocol === "https:";
 
-  const create = async () => {
+  // Each key needs a name of its own: Claude, then Claude 2.
+  const taken = new Set((keys ?? []).map((k) => k.name.toLowerCase()));
+  let free = "Claude";
+  for (let n = 2; taken.has(free.toLowerCase()); n++) free = `Claude ${n}`;
+  const [typed, setTyped] = useState<string | null>(null);
+  const name = typed ?? free;
+
+  const create = async (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
     setProblem("");
     try {
-      setToken((await api.createKey("Claude", false)).token);
+      setToken((await api.createKey(name.trim(), false)).token);
       setCopied("");
+      setTyped(null);
       created();
     } catch (e) {
       setProblem(why(e));
@@ -211,7 +220,11 @@ function ConnectClaude({ created }: { created: () => void }) {
       )}
       {problem && <div className="notice is-strong" role="alert"><span>{problem}</span></div>}
       {!token ? (
-        <button className="btn btn-primary" type="button" onClick={create}>Create a key for Claude</button>
+        <form className="key-form" onSubmit={create}>
+          <input className="field" type="text" aria-label="Name for Claude's key" required maxLength={64} value={name}
+            onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          <button className="btn btn-primary" type="submit" disabled={!keys}>Create a key for Claude</button>
+        </form>
       ) : (
         <>
           <div className="once" role="status">

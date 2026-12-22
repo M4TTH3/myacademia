@@ -4,6 +4,7 @@
 // blocks, while in a shadow root it uses a constructed stylesheet, which the CSP allows.
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { search, searchKeymap } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap } from "@codemirror/view";
 import { useEffect, useRef, type RefObject } from "react";
@@ -45,6 +46,17 @@ const look = EditorView.theme({
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
   ".cm-selectionBackground": { background: "color-mix(in srgb, var(--ink) 18%, transparent) !important" },
   ".cm-specialChar": { color: "var(--ink-3)" },
+  // The search panel sits under the page's bar, which is 3rem high.
+  ".cm-panels": { backgroundColor: "var(--paper)", color: "var(--ink)", zIndex: "5" },
+  ".cm-panels.cm-panels-top": { top: "3rem", borderBottom: "1px solid var(--line)" },
+  ".cm-panel.cm-search": { padding: ".6rem 2rem .6rem 0", fontFamily: "var(--sans)", fontSize: ".8125rem" },
+  ".cm-textfield, .cm-button": {
+    background: "var(--paper)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: "6px", padding: ".2rem .5rem", fontSize: ".8125rem",
+  },
+  ".cm-panel.cm-search [name=close]": { fontSize: "1.1rem", color: "var(--ink-2)" },
+  ".cm-panel.cm-search label, .cm-panel.cm-search [name=select]": { display: "none" },
+  ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, oklch(80% .15 85) 45%, transparent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, oklch(75% .17 60) 65%, transparent)" },
 });
 
 /** "\r\n" only when every line ends so. A stray "\r" otherwise stays a character. */
@@ -85,12 +97,15 @@ export function Editor({ handle, initial, atEnd, onChange, onSave, onFiles, labe
         EditorState.lineSeparator.of(separator(text)),
         history(),
         drawSelection(),
+        search({ top: true }), // the browser's own finds only the lines on screen
+        EditorState.phrases.of({ next: "Next", previous: "Previous", replace: "Replace", "replace all": "Replace all" }),
         highlightSpecialChars(),
         look,
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": label, spellcheck: "true", autocapitalize: "sentences" }),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => { props.current.onSave(); return true; } },
+          ...searchKeymap,
           ...defaultKeymap,
           ...historyKeymap,
           indentWithTab,

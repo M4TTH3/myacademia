@@ -240,7 +240,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	case serveErr = <-errc:
 	case <-ctx.Done():
 		log.Info("shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// Short, so the last commit fits in the 10 seconds Docker gives by default.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		serveErr = httpSrv.Shutdown(shutdownCtx)
 		cancel()
 	}

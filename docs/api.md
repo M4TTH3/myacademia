@@ -158,7 +158,6 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `POST /api/index/rebuild` | signed in | rebuild the index from the files |
 | `GET /api/history/{path}` | signed in | a file's versions |
 | `GET /api/versions/{id}/{path}` | signed in | a file as it was in a version |
-| `GET /api/diff/{path}` | signed in | diff of a text file between versions |
 | `POST /api/restore/{path}` | signed in | write an old version back |
 | `POST /api/checkpoint` | signed in | commit now with a message |
 | `GET /api/repo` | signed in | where the history is pushed and how the last push went |
@@ -206,8 +205,9 @@ an API key. A reloaded page gets its CSRF token here.
 "createdAt": "…", "lastUsedAt": null}]}`. `POST` with `{"name": "claude",
 "readOnly": false}` creates one and answers 201 with `{"key": {…}, "token":
 "myac_…"}`. The token is shown this once. Only its hash is kept. A name must
-be 1 to 64 printable characters (400 otherwise). `DELETE` revokes a key: 204,
-or 404 if there is no such key.
+be 1 to 64 printable characters (400 otherwise) and not in use by another
+key, ignoring case (409 `key_name_taken`). `DELETE` revokes a key: 204, or
+404 if there is no such key.
 
 ### Files
 
@@ -256,7 +256,7 @@ Errors: 400 `bad_path` / `bad_syntax`, 409 `conflict` / `exists` / `is_folder` /
 #### `DELETE /api/files/{path}?baseHash={hash}`
 
 Moves a file or folder into `.trash/`, keeping its path under it
-(`a/b.md` goes to `.trash/a/b.md`, or `.trash/a/b (2).md` if that is taken).
+(`a/b.md` goes to `.trash/a/b.md`, or `.trash/a/b (trash 2).md` if that is taken).
 A file needs `baseHash`, a folder none. Deleting something inside
 `.trash/` (or `.trash` itself) deletes it **for good** (committed versions
 stay in history).
@@ -290,8 +290,7 @@ Errors: 400 `bad_path` / `bad_syntax`, 404, 409 `conflict` / `exists` / `not_fol
 #### `GET /api/tree`
 
 Every file and folder in the vault except `.trash/`, parents before
-children, in path order: `{"entries": [Entry, …]}`. For the sidebar and the
-quick switcher's offline fallback.
+children, in path order: `{"entries": [Entry, …]}`. For the sidebar.
 
 #### `GET /api/raw/{path}` (and `HEAD`)
 
@@ -464,10 +463,15 @@ Committed versions in which the file changed, newest first (at most 500):
 
 ```json
 {"path": "Fall 2026/CS451/Q&A.md",
- "versions": [{"id": "a297caf3f637…", "time": "2026-12-19T15:00:00Z", "message": "Sync: web\n\nweb: edited …"}]}
+ "versions": [{"id": "a297caf3f637…", "time": "2026-12-19T15:00:00Z", "path": "Fall 2026/CS451/Q&A.md",
+               "title": "", "changes": [{"actor": "web", "did": "edited"}]}]}
 ```
 
-A deleted file keeps its history under its old path.
+`path` is where the file was in that version: history follows a file back
+through renames. `title` is a checkpoint's message, empty for an automatic
+commit. `changes` says who did what to this file: `created`, `edited`,
+`restored`, `moved`, `deleted`, or `changed` (outside the app). A deleted
+file keeps its history under its old path.
 
 #### `GET /api/versions/{id}/{path}`
 
@@ -476,21 +480,14 @@ The file's bytes as they were in that version, served like `/api/raw/`
 `?download=1` makes it an attachment. Errors: 400 `bad_version`, 404 (no
 such version, or the file is not in it).
 
-#### `GET /api/diff/{path}?from={id}&to={id}`
-
-A git-style unified diff of a text file between two versions. Leave out
-`to` to compare with the file as it is now. Response:
-`{"path": …, "from": …, "to": …, "diff": "diff --git a/… b/…\n…"}`. An
-unchanged file gives an empty diff. Errors: 400 `bad_version` / `not_text`,
-404.
-
 #### `POST /api/restore/{path}`
 
 ```json
 {"version": "a297caf3f637…", "baseHash": "9f86d0…"}
 ```
 
-Writes the file's content from that version back as a new change, through
+Writes the file's content from that version back as a new change, wherever
+the file was in it, through
 the normal write path: `baseHash` is the current file's hash (leave it out
 only if the file no longer exists), leases apply, and the next commit says
 `restored … to version …`. History is never rewritten.

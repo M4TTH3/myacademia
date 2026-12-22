@@ -617,36 +617,42 @@ interface Site {
   course: number;  // the site of the course it is in, -1 if none
   top: boolean;    // a block at the top level of the note
   task: boolean;   // an inline call on a task's first line, not in an image
+  below: boolean;  // an inline call further down in a task's list item, not in an image
 }
 
 const isCourse = (c: Call) => c.form === "container" && c.name === "schedule" && c.command === "course";
 
 /** After inline parsing, as in Go: a course is at the top level with a code no other course has,
- * each course has at most one info block, and a weight on a deadline names a row of its course.
- * A course's rows may come after its deadlines, so weights are checked last. */
+ * each course has at most one info block, a task has its dates once, on its first line, and a
+ * weight on a deadline names a row of its course. A course's rows may come after its deadlines, so
+ * weights are checked last. */
 function courses(state: StateCore): void {
   const env = state.env as ParseEnv;
   const lines = srcLines(state);
   const sites: Site[] = [];
   let course = -1;
+  const items: boolean[] = []; // the list items around, and whether each is a task or in one
   const visit = (children: Token[], taskLine: number, image: boolean) => {
     for (const c of children) {
       if (c.type === "image" && c.children) visit(c.children, taskLine, true);
       if (c.type !== "call") continue;
       const cm = meta<CallMeta>(c);
-      sites.push({ cm, text: c.content, course, top: false, task: !image && taskLine > 0 && cm.line === taskLine });
+      const first = taskLine > 0 && cm.line === taskLine;
+      sites.push({ cm, text: c.content, course, top: false, task: first && !image, below: !first && !image && !!items[items.length - 1] });
     }
   };
   for (const t of state.tokens) {
-    if (t.type === "call_open") {
+    if (t.type === "list_item_open") items.push(!!t.meta?.task || !!items[items.length - 1]);
+    else if (t.type === "list_item_close") items.pop();
+    else if (t.type === "call_open") {
       const cm = meta<CallMeta>(t);
-      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, task: false });
+      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, task: false, below: false });
       if (t.level === 0 && isCourse(cm.call)) course = sites.length - 1;
     } else if (t.type === "call_close" && t.level === 0) {
       course = -1;
     } else if (t.type === "call_fence") {
       const cm = meta<CallMeta>(t);
-      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, task: false });
+      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, task: false, below: false });
     } else if (t.type === "inline" && t.children) {
       visit(t.children, t.meta?.task && t.map ? t.map[0] + 1 : 0, false);
     }
@@ -674,6 +680,15 @@ function courses(state: StateCore): void {
         info.set(s.course, { bad: !!c.err, rows: new Set(c.err ? [] : parseInfo(c.body).info.weights.map((w) => w.row)) });
       }
     }
+  }
+  const dated = new Set<string>();
+  for (const s of sites) {
+    const c = s.cm.call;
+    if (c.form !== "inline" || !dateNames.has(c.name) || c.err) continue;
+    const key = `${s.cm.line} ${c.name}`;
+    if (s.below) fail(s, msg.dateBelow(c.name));
+    else if (s.task && dated.has(key)) fail(s, msg.dateTwice(c.name));
+    else if (s.task) dated.add(key);
   }
   const weighed = new Set<number>();
   for (const s of sites) {

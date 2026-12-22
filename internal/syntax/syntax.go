@@ -229,6 +229,7 @@ type walker struct {
 	at     []site // where each node is
 	course int    // the node of the course being walked, -1 outside one
 	task   int    // the first line of the task whose text is walked
+	within bool   // inside a task's list item
 }
 
 // site is where a node is, for the checks made after the walk.
@@ -238,6 +239,7 @@ type site struct {
 	course int    // the node of the course it is in, -1 if none
 	top    bool   // a block at the top level of the note
 	task   bool   // an inline call on a task's first line, not in an image
+	below  bool   // an inline call further down in a task's list item, not in an image
 }
 
 func (w *walker) problem(off int, text, msg string) {
@@ -292,6 +294,8 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 			}
 		}
 	case *ast.ListItem:
+		outer := w.within
+		w.within = outer || (n.FirstChild() != nil && isTask(n.FirstChild(), w.t.src))
 		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 			t := c == n.FirstChild() && isTask(c, w.t.src)
 			if t {
@@ -300,6 +304,7 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 			}
 			w.walk(c, t, image)
 		}
+		w.within = outer
 		return
 	case *ast.Heading:
 		if n.Level == 1 && w.d.Title == "" && n.Lines().Len() > 0 {
@@ -307,7 +312,8 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 		}
 	case *callNode:
 		n.call.Line = w.t.lineOf(n.start) + 1
-		w.add(n.call, site{off: n.start, text: n.text, task: task && !image && n.call.Line == w.task})
+		first := task && n.call.Line == w.task
+		w.add(n.call, site{off: n.start, text: n.text, task: first && !image, below: w.within && !first && !image})
 	case *oldNode:
 		w.problem(n.start, n.text, n.message())
 	case *ast.Image:

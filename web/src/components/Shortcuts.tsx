@@ -12,6 +12,7 @@ const groups: [string, Row[]][] = [
   ["Anywhere", [
     [[mod, "K"], "Search notes and files"],
     [["?"], "Show these shortcuts"],
+    [[mod, "P"], "Print the note"],
     [["Esc"], "Close search, the source panel or the sidebar"],
   ]],
   ["Tabs", [
@@ -26,6 +27,7 @@ const groups: [string, Row[]][] = [
   ]],
   ["Editing a note", [
     [[mod, "S"], "Save"],
+    [[mod, "F"], "Find in the note"],
     [[mod, "Z"], "Undo"],
     [mac ? [mod, "⇧", "Z"] : [mod, "Y"], "Redo"],
     [["Tab"], "Indent the line"],

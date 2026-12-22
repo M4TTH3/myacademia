@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { ScrollRoot, useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import type { EditorHandle } from "../components/Editor.tsx";
+import { Diff } from "../components/Diff.tsx";
 import { FileMenu } from "../components/Menu.tsx";
 import { PinButton } from "../components/Tabs.tsx";
 import { toast } from "../components/Toasts.tsx";
@@ -221,6 +222,11 @@ interface Conflict {
   hash?: string;
 }
 
+interface Versions {
+  mine: string;
+  theirs: string;
+}
+
 export function EditNote({ file, fresh, draft, done }: {
   file: FileData; fresh: boolean; draft: Draft | null; done: () => void;
 }) {
@@ -239,6 +245,8 @@ export function EditNote({ file, fresh, draft, done }: {
   const [status, setStatus] = useState<Status>("saved");
   const [conflict, setConflict] = useState<Conflict | null>(() =>
     draft && draft.base !== file.hash ? { actor: "", hash: file.hash } : null);
+  const [compared, setCompared] = useState<Versions | null>(null);
+  useEffect(() => setCompared(null), [conflict]);
   const [problem, setProblem] = useState("");
   const [lease, setLease] = useState("");
   const failing = useRef(false);
@@ -376,6 +384,16 @@ export function EditNote({ file, fresh, draft, done }: {
     else judge();
   });
 
+  const compare = async () => {
+    if (compared) return setCompared(null);
+    try {
+      const f = (await api.get(at.current)) as FileData;
+      setCompared({ mine: editor.current?.value() ?? "", theirs: f.text ?? "" });
+    } catch (e) {
+      report(e);
+    }
+  };
+
   const reloadTheirs = async () => {
     try {
       const f = (await api.get(path)) as FileData;
@@ -482,9 +500,11 @@ export function EditNote({ file, fresh, draft, done }: {
                 Reload their version to see it (your text here is dropped), or keep yours to save it over theirs.
               </span>
               <span className="notice-actions">
+                <button className="btn" type="button" aria-expanded={!!compared} onClick={compare}>{compared ? "Hide the differences" : "Show the differences"}</button>
                 <button className="btn" type="button" onClick={reloadTheirs}>Reload their version</button>
                 <button className="btn" type="button" onClick={keepMine}>Keep yours</button>
               </span>
+              {compared && <Diff from={compared.theirs} to={compared.mine} label="From their version to yours" same="Both versions are the same." />}
             </div>
           ) : null}
           {notice ? (

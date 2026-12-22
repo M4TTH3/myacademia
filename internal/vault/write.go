@@ -182,9 +182,18 @@ func (v *Vault) Commit(ctx context.Context, actor string, puts []Put) ([]Written
 
 	errs := make([]error, len(puts))
 	failed := false
+	files := make(map[string]bool, len(puts))
+	for _, p := range puts {
+		files[p.Staged.Path] = true
+	}
 	current := make([]string, len(puts)) // hash now, "" if missing
 	for i, p := range puts {
 		current[i], errs[i] = v.checkPut(ctx, actor, p)
+		for dir := Parent(p.Staged.Path); dir != "" && errs[i] == nil; dir = Parent(dir) {
+			if files[dir] {
+				errs[i] = ErrNotFolder // another file of the batch is in its way
+			}
+		}
 		failed = failed || errs[i] != nil
 	}
 	if failed {
@@ -375,7 +384,7 @@ func (v *Vault) Move(ctx context.Context, actor, from, to, baseHash string) (Ent
 }
 
 // Delete moves the file or folder at p to its path under the trash, with a
-// numbered suffix if taken, and returns where it went. Inside the trash it
+// " (trash 2)" mark if taken, and returns where it went. Inside the trash it
 // deletes for good and returns "". A file needs its base hash.
 func (v *Vault) Delete(ctx context.Context, actor, p, baseHash string) (string, error) {
 	p, err := Clean(p)
@@ -429,7 +438,7 @@ func (v *Vault) Delete(ctx context.Context, actor, p, baseHash string) (string, 
 }
 
 // trashPath is where p goes in the trash. A file in the way of one of its
-// folders gets that folder numbered instead.
+// folders gets that folder marked instead.
 func (v *Vault) trashPath(p string, folder bool) (string, error) {
 	segs := strings.Split(p, "/")
 	dir := TrashDir
@@ -443,8 +452,9 @@ func (v *Vault) trashPath(p string, folder bool) (string, error) {
 	return v.freeName(dir+"/"+segs[len(segs)-1], folder)
 }
 
-// freeName returns want, or want with " (2)", " (3)" and so on before the
-// extension, whichever is free first.
+// freeName returns want, or want with " (trash 2)", " (trash 3)" and so on
+// before the extension, whichever is free first. The app restores an item to
+// its path less the marks, so a name of its own, such as "Reading (2)", stays.
 func (v *Vault) freeName(want string, folder bool) (string, error) {
 	if _, err := v.root.Lstat(want); err != nil {
 		return want, nil
@@ -455,7 +465,7 @@ func (v *Vault) freeName(want string, folder bool) (string, error) {
 		base = strings.TrimSuffix(want, ext)
 	}
 	for i := 2; i < 10000; i++ {
-		c := fmt.Sprintf("%s (%d)%s", base, i, ext)
+		c := fmt.Sprintf("%s (trash %d)%s", base, i, ext)
 		if _, err := v.root.Lstat(c); err != nil {
 			return c, nil
 		}

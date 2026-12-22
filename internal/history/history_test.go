@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -307,14 +309,10 @@ func TestOddFileNames(t *testing.T) {
 		if err := f.repo.Show(ctx, v1, n, &buf); err != nil || buf.String() != "v1 "+n+"\n" {
 			t.Errorf("%q show: %q %v", n, buf.String(), err)
 		}
-		d, err := f.repo.Diff(ctx, v1, v2, n)
-		if err != nil || !strings.Contains(d, "\n+v2\n") || strings.Count(d, "diff --git") != 1 {
-			t.Errorf("%q diff: %q %v", n, d, err)
-		}
 	}
 }
 
-func TestShowAndDiffErrors(t *testing.T) {
+func TestShowErrors(t *testing.T) {
 	f := newFixture(t, "")
 	f.write(t, "web", "a.md", "one\n", "")
 	v1 := f.commit(t, "")
@@ -334,15 +332,6 @@ func TestShowAndDiffErrors(t *testing.T) {
 		if err := f.repo.Show(ctx, bad, "a.md", &buf); !errors.Is(err, ErrBadVersion) {
 			t.Errorf("show %q: %v", bad, err)
 		}
-		if _, err := f.repo.Diff(ctx, bad, "", "a.md"); !errors.Is(err, ErrBadVersion) {
-			t.Errorf("diff %q: %v", bad, err)
-		}
-	}
-	missing := strings.Repeat("e", 40)
-	for _, c := range [][2]string{{missing, ""}, {missing, v1}, {v1, missing}} {
-		if _, err := f.repo.Diff(ctx, c[0], c[1], "a.md"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("diff %.12s..%.12s: %v", c[0], c[1], err)
-		}
 	}
 	// A cancelled request is not a missing version.
 	cancelled, cancel := context.WithCancel(ctx)
@@ -350,10 +339,92 @@ func TestShowAndDiffErrors(t *testing.T) {
 	if err := f.repo.HasFile(cancelled, v1, "a.md"); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: %v", err)
 	}
-	// Against the file as it is now (uncommitted).
-	d, err := f.repo.Diff(ctx, v1, "", "a.md")
-	if err != nil || !strings.Contains(d, "-one\n+two\n") {
-		t.Fatalf("diff to now: %q %v", d, err)
+}
+
+// A file's history goes on under the names it had before.
+func TestVersionsFollowRenames(t *testing.T) {
+	f := newFixture(t, "")
+	long := strings.Repeat("a line of the note\n", 20)
+	move := func(from, to, base string) {
+		t.Helper()
+		if _, err := f.v.Move(ctx, "web", from, to, base); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An older file under the last name is not this one's history.
+	f.write(t, "web", "new "+"\"q\".md", "someone else\n", "")
+	h := f.write(t, "web", "A to B/old.md", long, "")
+	v1 := f.commit(t, "")
+	if _, err := f.v.Delete(ctx, "web", "new \"q\".md", HashOf("someone else\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(t, "")
+	move("A to B", "C", "")
+	v2 := f.commit(t, "")
+	h = f.write(t, "key:claude", "C/old.md", long+"more\n", h)
+	move("C/old.md", "new \"q\".md", h)
+	v3 := f.commit(t, "Before the midterm")
+	f.write(t, "web", "new \"q\".md", long+"more\nand more\n", h)
+	v4 := f.commit(t, "")
+
+	vs, err := f.repo.Versions(ctx, "new \"q\".md", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct{ id, path, title, changes string }
+	var got []row
+	for _, v := range vs {
+		title, changes := v.Said()
+		got = append(got, row{v.ID, v.Path, title, fmt.Sprint(changes)})
+	}
+	want := []row{
+		{v4, "new \"q\".md", "", "[{web edited}]"},
+		{v3, "new \"q\".md", "Before the midterm", "[{web moved}]"},
+		{v2, "C/old.md", "", "[{web moved}]"},
+		{v1, "A to B/old.md", "", "[{web created}]"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%v\nwant\n%v", got, want)
+	}
+	if vs, _ := f.repo.Versions(ctx, "new \"q\".md", 3); len(vs) != 3 || vs[2].ID != v2 {
+		t.Errorf("limited: %+v", vs)
+	}
+	for id, want := range map[string]string{v1: "A to B/old.md", v4: "new \"q\".md", strings.Repeat("e", 40): "new \"q\".md"} {
+		if p, err := f.repo.PathIn(ctx, id, "new \"q\".md", 10); err != nil || p != want {
+			t.Errorf("path in %.12s: %q %v", id, p, err)
+		}
+	}
+	if _, err := f.repo.PathIn(ctx, "@", "a.md", 10); !errors.Is(err, ErrBadVersion) {
+		t.Errorf("bad version: %v", err)
+	}
+}
+
+func TestSaid(t *testing.T) {
+	msg := "Sync: web\n\n" +
+		"key:my: key: edited a.md\n" +
+		"web: restored a.md to version 0123456789ab\n" +
+		"web: created folder a.md\n" +
+		"web: moved F to the trash\n" +
+		"web: deleted G for good\n" +
+		"outside the app: changed a.md\n" +
+		"outside the app: changed a.md.bak\n" +
+		"web: moved x to y.md to F2\n"
+	for p, want := range map[string]string{
+		"a.md":      "[{key:my: key edited} {web restored} {outside the app changed}]",
+		"F/b.md":    "[{web moved}]",
+		"G/c.md":    "[{web deleted}]",
+		"F2/z.md":   "[{web moved}]",
+		"other.md":  "[]",
+		"y.md":      "[]",
+		"x to y.md": "[{web moved}]",
+	} {
+		title, got := Version{Message: msg, Path: p}.Said()
+		if title != "" || fmt.Sprint(got) != want {
+			t.Errorf("%s: %q %v, want %s", p, title, got, want)
+		}
+	}
+	if title, _ := (Version{Message: "Before the midterm\n"}).Said(); title != "Before the midterm" {
+		t.Errorf("title %q", title)
 	}
 }
 

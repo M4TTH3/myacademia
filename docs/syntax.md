@@ -109,6 +109,8 @@ The checks on courses need the calls around them:
 - An info block goes in a course, one at most. A link line goes to a web
   address starting `http://` or `https://`, or to a note in the vault. Each
   weight row is named once.
+- A task has each of `{due}`, `{start}`, `{time}` and `{done}` at most once,
+  on its first line.
 - A `{weight}` goes on a deadline's first line in a course, at most one per
   deadline, and names one of its course's weight rows exactly.
 

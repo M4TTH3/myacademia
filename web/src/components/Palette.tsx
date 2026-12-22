@@ -19,6 +19,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const seq = useRef(0);
+  const waiting = useRef(true); // items are not for the text in the field yet
+  const enter = useRef(false); // Enter came first
   const state = useSessions();
   const sessions = useRef(state);
   sessions.current = state;
@@ -28,6 +30,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const query = q.trim();
     const id = ++seq.current;
+    waiting.current = true;
+    enter.current = false;
     if (!query) {
       setItems(null);
       return;
@@ -41,11 +45,14 @@ export function Palette({ onClose }: { onClose: () => void }) {
       const seen = new Set(names.results.map((r) => r.path));
       const lower = query.toLowerCase();
       const found = (sessions.current?.sessions ?? []).filter((s) => s.title.toLowerCase().includes(lower)).slice(0, 4);
-      setItems([
+      const next = [
         ...found.map((s): Item => ({ path: s.folder, url: sessionUrl(s.id), title: s.title, group: "session" })),
         ...names.results.map((r): Item => ({ path: r.path, url: fileUrl(r.path), title: displayName(r.path), group: "name" })),
         ...texts.results.filter((r) => !seen.has(r.path)).map((r): Item => ({ path: r.path, url: fileUrl(r.path), title: r.title || displayName(r.path), snippet: r.snippet, group: "text" })),
-      ]);
+      ];
+      waiting.current = false;
+      if (enter.current && next.length) return open(next[0]);
+      setItems(next);
       setSel(0);
     }, 120);
     return () => clearTimeout(t);
@@ -64,7 +71,11 @@ export function Palette({ onClose }: { onClose: () => void }) {
     const n = items?.length ?? 0;
     if (e.key === "ArrowDown" && n) { e.preventDefault(); setSel((s) => (s + 1) % n); }
     else if (e.key === "ArrowUp" && n) { e.preventDefault(); setSel((s) => (s - 1 + n) % n); }
-    else if (e.key === "Enter" && items?.[sel]) { e.preventDefault(); open(items[sel]); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (waiting.current) enter.current = !!q.trim();
+      else if (items?.[sel]) open(items[sel]);
+    }
     else if (e.key === "Escape") { e.preventDefault(); onClose(); }
   };
 

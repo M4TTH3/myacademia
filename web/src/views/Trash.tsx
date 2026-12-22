@@ -8,19 +8,13 @@ import { Icon, kindIcon } from "../components/Icon.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { api, ApiError, why, type Entry } from "../lib/api.ts";
 import { useVaultEvents } from "../lib/events.ts";
-import { displayName, fileUrl, kindOf, parentOf } from "../lib/paths.ts";
+import { baseName, displayName, fileUrl, kindOf, parentOf, trashHome } from "../lib/paths.ts";
 
 const TRASH = ".trash";
 
 interface Item {
   entry: Entry;
   home: string; // where it goes back to
-}
-
-/** A trashed path without .trash/ and the " (2)" a name clash added. */
-function homeOf(p: string, folder: boolean): string {
-  const rest = p.slice(TRASH.length + 1);
-  return folder ? rest.replace(/ \(\d+\)$/, "") : rest.replace(/ \(\d+\)(\.[^./]*)?$/, "$1");
 }
 
 export function TrashView() {
@@ -41,7 +35,7 @@ export function TrashView() {
       }
       if (!("entries" in listing)) return;
       for (const e of listing.entries) {
-        const home = homeOf(e.path, e.type === "folder");
+        const home = trashHome(e.path);
         if (e.type === "folder" && folders.has(home)) await walk(e.path);
         else found.push({ entry: e, home });
       }
@@ -92,7 +86,7 @@ export function TrashView() {
                     <td>
                       <span className="trash-name">
                         <Icon name={kindIcon(folder ? "folder" : kindOf(it.home))} />
-                        {folder ? it.entry.name : displayName(it.entry.path)}
+                        {folder ? baseName(it.home) : displayName(it.home)}
                       </span>
                     </td>
                     <td className="hide-sm muted">{dir ? <a href={fileUrl(dir)} className="plain">{dir}</a> : "Files"}</td>

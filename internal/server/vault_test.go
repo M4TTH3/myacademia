@@ -448,6 +448,37 @@ func TestZips(t *testing.T) {
 	}
 }
 
+func TestBackupFailsOnUnreadableFiles(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	ts := newTestServer(t)
+	s := ts.signIn()
+	ts.put(s, "", "a/open.md", "A", "", http.StatusCreated)
+	ts.put(s, "", "b/shut.md", "B", "", http.StatusCreated)
+	for _, p := range []string{"b/shut.md", "b"} {
+		full := filepath.Join(ts.data.Vault, p)
+		st, err := os.Stat(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Chmod(full, 0)
+		func() {
+			defer func() {
+				if recover() != http.ErrAbortHandler {
+					t.Errorf("the backup looks complete with %s left out", p)
+				}
+			}()
+			ts.do(req{method: "GET", path: "/api/backup", session: s})
+		}()
+		os.Chmod(full, st.Mode())
+	}
+	got := zipEntries(t, ts.do(req{method: "GET", path: "/api/backup", session: s}).Body.Bytes())
+	if got["vault/a/open.md"] != "A" || got["vault/b/shut.md"] != "B" {
+		t.Errorf("backup: %v", got)
+	}
+}
+
 func TestSearchAndLinksRoutes(t *testing.T) {
 	ts := newTestServer(t)
 	s := ts.signIn()
@@ -512,24 +543,23 @@ func TestHistoryRoutes(t *testing.T) {
 	expect(t, ts.do(req{method: "POST", path: "/api/checkpoint", session: s, body: map[string]string{"message": "second"}}), http.StatusOK)
 
 	hist := decode[struct {
-		Versions []struct{ ID, Message string }
+		Versions []struct {
+			ID, Path, Title string
+			Changes         []history.Change
+		}
 	}](t, ts.do(req{method: "GET", path: api("history", "a b/(note) \"1\".md"), session: s}))
-	if len(hist.Versions) != 2 || hist.Versions[1].ID != cp.ID || !strings.HasPrefix(hist.Versions[1].Message, "first") {
+	if len(hist.Versions) != 2 || hist.Versions[1].ID != cp.ID || hist.Versions[1].Title != "first" ||
+		!slices.Equal(hist.Versions[0].Changes, []history.Change{{Actor: "web", Did: "edited"}}) {
 		t.Fatalf("history: %+v", hist)
 	}
-	v1, v2 := hist.Versions[1].ID, hist.Versions[0].ID
+	v1 := hist.Versions[1].ID
 
 	w = ts.do(req{method: "GET", path: "/api/versions/" + v1 + "/" + strings.TrimPrefix(api("x", "a b/(note) \"1\".md"), "/api/x/"), session: s})
 	expect(t, w, http.StatusOK)
 	if w.Body.String() != "one\n" || w.Result().Header.Get("ETag") != `"`+f1.Hash+`"` {
 		t.Fatalf("old version: %q %v", w.Body, w.Result().Header)
 	}
-	w = ts.do(req{method: "GET", path: api("diff", "a b/(note) \"1\".md") + "?from=" + v1 + "&to=" + v2, session: s})
-	expect(t, w, http.StatusOK)
-	if d := decode[struct{ Diff string }](t, w); !strings.Contains(d.Diff, "+two") {
-		t.Fatalf("diff: %s", w.Body)
-	}
-	expect(t, ts.do(req{method: "GET", path: api("diff", "a b/(note) \"1\".md") + "?from=not-a-version", session: s}), http.StatusBadRequest)
+	expect(t, ts.do(req{method: "GET", path: "/api/versions/not-a-version/x.md", session: s}), http.StatusBadRequest)
 	expect(t, ts.do(req{method: "GET", path: "/api/versions/" + strings.Repeat("f", 40) + "/x.md", session: s}), http.StatusNotFound)
 
 	// A bad or unknown version, or a file not in it, writes nothing.
@@ -546,6 +576,15 @@ func TestHistoryRoutes(t *testing.T) {
 	got := decode[fileResp](t, ts.do(req{method: "GET", path: api("files", "a b/(note) \"1\".md"), session: s}))
 	if *got.Text != "one\n" {
 		t.Fatalf("restored: %q", *got.Text)
+	}
+
+	// A version from before a rename still restores.
+	expect(t, ts.do(req{method: "POST", path: "/api/move", session: s, body: map[string]string{"from": "a b/(note) \"1\".md", "to": "c.md", "baseHash": got.Hash}}), http.StatusOK)
+	expect(t, ts.do(req{method: "POST", path: "/api/checkpoint", session: s, body: map[string]string{"message": "moved"}}), http.StatusOK)
+	f3 := ts.put(s, "", "c.md", "three\n", got.Hash, http.StatusOK)
+	expect(t, ts.do(req{method: "POST", path: api("restore", "c.md"), session: s, body: map[string]string{"version": v1, "baseHash": f3.Hash}}), http.StatusOK)
+	if got := decode[fileResp](t, ts.do(req{method: "GET", path: api("files", "c.md"), session: s})); *got.Text != "one\n" {
+		t.Fatalf("restored from before the rename: %q", *got.Text)
 	}
 }
 

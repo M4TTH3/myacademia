@@ -13,8 +13,11 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"myacademia/internal/history"
 )
 
 // vp builds /api/<route>/<vault path>, escaping each segment.
@@ -235,7 +238,10 @@ func exerciseSearch(h *harness) {
 }
 
 type versionsResp struct {
-	Versions []struct{ ID, Message string }
+	Versions []struct {
+		ID, Title string
+		Changes   []history.Change
+	}
 }
 
 func (h *harness) versions(p string) versionsResp {
@@ -289,17 +295,15 @@ func exerciseHistory(h *harness) {
 	timed := "Fall 2026/CS451/Timed.md"
 	h.put(timed, "first\n", "", h.agent, 201)
 	v := h.waitVersions(timed, 1)
-	if !strings.HasPrefix(v.Versions[0].Message, "Sync: key:canary agent") {
-		h.t.Fatalf("timed commit message: %q", v.Versions[0].Message)
+	if v.Versions[0].Title != "" || !slices.Contains(v.Versions[0].Changes, history.Change{Actor: "key:canary agent", Did: "created"}) {
+		h.t.Fatalf("timed commit: %+v", v.Versions[0])
 	}
 	h.put(timed, "first\nsecond\n", h.fileHash(timed), "", 200)
 	v = h.waitVersions(timed, 2)
-	newer, older := v.Versions[0].ID, v.Versions[1].ID
+	older := v.Versions[1].ID
 
 	h.expect(request{method: "GET", path: "/api/versions/" + older + "/" + escapePath(timed), session: true}, 200)
 	h.expect(request{method: "GET", path: "/api/versions/" + older + "/" + escapePath(timed) + "?download=1", key: h.reader}, 200)
-	h.expect(request{method: "GET", path: vp("diff", timed) + "?from=" + older + "&to=" + newer, session: true}, 200)
-	h.expect(request{method: "GET", path: vp("diff", timed) + "?from=" + older, key: h.agent}, 200)
 	h.expect(request{method: "POST", path: vp("restore", timed), key: h.agent,
 		body: map[string]string{"version": older, "baseHash": h.fileHash(timed)}}, 200)
 
@@ -307,9 +311,7 @@ func exerciseHistory(h *harness) {
 	// design, so the canary goes only into queries and bodies here.)
 	h.expect(request{method: "GET", path: "/api/versions/not-a-commit-id/x.md", session: true}, 400)
 	h.expect(request{method: "GET", path: "/api/versions/" + strings.Repeat("e", 40) + "/" + escapePath(timed), session: true}, 404)
-	// The canary as a version id, in queries and in a body.
-	h.expect(request{method: "GET", path: vp("diff", timed) + "?from=" + url.QueryEscape(pw), session: true}, 400)
-	h.expect(request{method: "GET", path: vp("diff", timed) + "?from=" + older + "&to=" + url.QueryEscape(pw), session: true}, 400)
+	// The canary as a version id, in a body.
 	h.expect(request{method: "POST", path: vp("restore", timed), session: true, body: map[string]string{"version": pw}}, 400)
 	h.expect(request{method: "POST", path: vp("restore", timed), session: true, body: map[string]string{"version": older, "baseHash": pw}}, 409)
 	h.expect(request{method: "POST", path: "/api/checkpoint", session: true, body: map[string]string{"message": "Canary checkpoint after restore"}}, 200)

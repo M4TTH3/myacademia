@@ -5,6 +5,7 @@ import { useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import { Code } from "../components/Code.tsx";
 import { confirmDialog } from "../components/Dialog.tsx";
+import { Diff } from "../components/Diff.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { api, ApiError, actorName, versionUrl, why, type FileData, type Version } from "../lib/api.ts";
@@ -19,23 +20,11 @@ const verbs: Record<string, string> = {
   created: "Created", edited: "Edited", restored: "Restored", moved: "Moved", changed: "Changed", deleted: "Deleted",
 };
 
-/**
- * What a version says about this file, in a line. A commit lists every change it holds
- * ("web: edited Fall 2026/CS451/Q&A.md") and only the lines about this path count.
- * A checkpoint's first line is the person's own words.
- */
-function summary(v: Version, path: string): string {
-  const [first = "", ...rest] = v.message.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (!/^sync\b/i.test(first)) return `\u201c${first}\u201d`;
-  const said: string[] = [];
-  for (const line of rest) {
-    const m = /^(.+?): (created|edited|restored|moved|changed|deleted) (?:folder )?(.+)$/.exec(line);
-    if (!m) continue;
-    const [, actor, verb, what] = m;
-    if (what !== path && !what.startsWith(path + " ") && !what.endsWith(" " + path)) continue;
-    const phrase = actor === "outside the app" ? `${verbs[verb]} outside the app` : `${verbs[verb]} by ${actor === "web" ? "you" : actorName(actor)}`;
-    if (!said.includes(phrase)) said.push(phrase);
-  }
+/** What was done to the file in a version, in a line. A checkpoint shows the person's own words. */
+function summary(v: Version): string {
+  if (v.title) return `\u201c${v.title}\u201d`;
+  const said = v.changes.map(({ actor, did }) =>
+    actor === "outside the app" ? `${verbs[did]} outside the app` : `${verbs[did]} by ${actor === "web" ? "you" : actorName(actor)}`);
   return said.join("; ") || "Saved automatically";
 }
 
@@ -84,7 +73,8 @@ export function HistoryView({ path }: { path: string }) {
                     aria-current={v.id === selected ? "true" : undefined}>
                     <b>{i === 0 ? "Latest saved" : relative(v.time)}</b>
                     <span>{fullTime(v.time)}</span>
-                    <span>{summary(v, path)}</span>
+                    <span>{summary(v)}</span>
+                    {v.path !== path && <span>Was {displayName(v.path)}</span>}
                   </button>
                 </li>
               ))}
@@ -103,18 +93,11 @@ function VersionPane({ path, version, current }: { path: string; version: Versio
   const textual = kind === "markdown" || kind === "text" || kind === "svg" || kind === "html";
   const [mode, setMode] = useState<"view" | "diff">("view");
   const [text, setText] = useState<string | null>(null);
-  const [diff, setDiff] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
 
   useEffect(() => {
-    if (kind === "markdown" || kind === "text") api.versionText(version.id, path).then(setText, (e) => setProblem(why(e)));
-  }, [kind, path, version.id]);
-
-  useEffect(() => {
-    if (mode !== "diff" || !current) return;
-    setDiff(null);
-    api.diff(path, version.id).then((r) => setDiff(r.diff), (e) => setProblem(why(e)));
-  }, [mode, path, version.id, current?.hash]);
+    if (textual) api.versionText(version.id, version.path).then(setText, (e) => setProblem(why(e)));
+  }, [textual, version.id, version.path]);
 
   const restore = async () => {
     const ok = await confirmDialog({
@@ -135,22 +118,20 @@ function VersionPane({ path, version, current }: { path: string; version: Versio
   const parsed = useMemo(() => (kind === "markdown" && text !== null ? parse(text) : null), [kind, text]);
 
   let body;
-  if (mode === "diff") {
-    body = diff === null ? <div className="loading">Comparing…</div>
-      : diff === "" ? <p className="muted">This version is the same as the file now.</p>
-      : <DiffView diff={diff} />;
+  if (mode === "diff" && text !== null && current?.text !== undefined) {
+    body = <Diff from={text} to={current.text} label="Changes from this version to the file now" same="This version is the same as the file now." />;
   } else if (parsed) {
     body = <div className="prose"><Markdown tokens={parsed.tokens} opts={{ notePath: path, links: app.links, openSource: app.openSource, ancestors: [path] }} /></div>;
   } else if (kind === "text" && text !== null) {
     body = <Code className="text-view" code={text} lang={ext(path)} />;
   } else if (kind === "image" || kind === "svg") {
-    body = <div className={kind === "svg" ? "viewer is-svg" : "viewer"}><img src={versionUrl(version.id, path)} alt={baseName(path)} /></div>;
+    body = <div className={kind === "svg" ? "viewer is-svg" : "viewer"}><img src={versionUrl(version.id, version.path)} alt={baseName(path)} /></div>;
   } else if (kind === "markdown" || kind === "text") {
     body = <div className="loading" />;
   } else {
     body = (
       <p className="muted">
-        This version cannot be shown here. <a href={versionUrl(version.id, path)} target="_blank" rel="noopener">Open it</a> or download it.
+        This version cannot be shown here. <a href={versionUrl(version.id, version.path)} target="_blank" rel="noopener">Open it</a> or download it.
       </p>
     );
   }
@@ -160,13 +141,13 @@ function VersionPane({ path, version, current }: { path: string; version: Versio
       <div className="version-head">
         <span className="meta">{fullTime(version.time)}</span>
         <span className="notice-actions">
-          {textual && current && (
+          {textual && current?.text !== undefined && (
             <span className="seg" role="group" aria-label="Show">
               <button type="button" className={mode === "view" ? "is-on" : undefined} aria-pressed={mode === "view"} onClick={() => setMode("view")}>This version</button>
               <button type="button" className={mode === "diff" ? "is-on" : undefined} aria-pressed={mode === "diff"} onClick={() => setMode("diff")}>Changes since</button>
             </span>
           )}
-          <a className="btn icon-btn" href={versionUrl(version.id, path, true)} download aria-label="Download this version" title="Download this version">
+          <a className="btn icon-btn" href={versionUrl(version.id, version.path, true)} download aria-label="Download this version" title="Download this version">
             <Icon name="download" />
           </a>
           <button className="btn" type="button" onClick={restore}><Icon name="restore" />Restore</button>
@@ -175,19 +156,5 @@ function VersionPane({ path, version, current }: { path: string; version: Versio
       {problem && <div className="notice is-strong" role="alert"><span>{problem}</span></div>}
       <div className="version-body">{body}</div>
     </div>
-  );
-}
-
-/** A unified diff without its file headers. */
-function DiffView({ diff }: { diff: string }) {
-  const lines = diff.replace(/\n$/, "").split("\n");
-  return (
-    <pre className="diff" aria-label="Changes from this version to the file now">
-      {lines.map((l, i) => {
-        if (/^(diff |index |--- |\+\+\+ |new file|deleted file|similarity|rename |Binary )/.test(l)) return null;
-        const cls = l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : undefined;
-        return <span key={i} className={cls}>{l || " "}</span>;
-      })}
-    </pre>
   );
 }

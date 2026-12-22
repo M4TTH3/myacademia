@@ -156,7 +156,7 @@ func TestUploadKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	hist := ts.do(req{method: "GET", path: api("history", "Fall 2026/CS451/Images/a.png"), session: s})
-	if !strings.Contains(hist.Body.String(), "key:claude: created Fall 2026/CS451/Images/a.png") {
+	if !strings.Contains(hist.Body.String(), `{"actor":"key:claude","did":"created"}`) {
 		t.Fatalf("history: %s", hist.Body)
 	}
 	if !strings.Contains(ts.logs.String(), `"route":"POST /api/upload/{path...}","status":200,`) ||

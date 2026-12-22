@@ -19,6 +19,8 @@ interface PromptReq extends Base {
   value?: string;
   /** The part selected at first, [from, to]: for a rename, the name without its extension. */
   select?: [number, number];
+  /** An empty value is an answer. */
+  optional?: boolean;
   /** Returns an error to show and keep the dialog open, or nothing to close it. */
   submit: (value: string) => Promise<string | void> | string | void;
   resolve: (value: string | null) => void;
@@ -87,7 +89,7 @@ function DialogView({ req }: { req: Req }) {
     e.preventDefault();
     if (req.kind === "confirm") return finish(true);
     const v = value.trim();
-    if (!v) return setError("This cannot be empty.");
+    if (!v && !(req.kind === "prompt" && req.optional)) return setError("This cannot be empty.");
     setBusy(true);
     try {
       const err = await req.submit(v);

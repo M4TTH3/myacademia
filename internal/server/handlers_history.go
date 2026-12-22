@@ -29,7 +29,20 @@ func (s *Server) fileHistory(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, "list versions", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": p, "versions": vs})
+	out := make([]fileVersion, len(vs))
+	for i, v := range vs {
+		out[i] = fileVersion{ID: v.ID, Time: v.Time, Path: v.Path}
+		out[i].Title, out[i].Changes = v.Said()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": p, "versions": out})
+}
+
+type fileVersion struct {
+	ID      string           `json:"id"`
+	Time    time.Time        `json:"time"`
+	Path    string           `json:"path"`
+	Title   string           `json:"title"`
+	Changes []history.Change `json:"changes"`
 }
 
 // oldVersion serves a file as it was in a version, like /api/raw/.
@@ -59,34 +72,14 @@ func (s *Server) oldVersion(w http.ResponseWriter, r *http.Request) {
 	serveContent(w, r, p, tmp, time.Time{}, hex.EncodeToString(h.Sum(nil)), r.URL.Query().Get("download") == "1")
 }
 
-// diff is a git-style diff of a text file between two versions, or between
-// a version and the file now when to is left out.
-func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.pathParam(w, r, false)
-	if !ok {
-		return
-	}
-	if !vault.KindOf(p).IsText() {
-		writeJSON(w, http.StatusBadRequest, problem{Error: "only text files can be diffed", Code: "not_text"})
-		return
-	}
-	q := r.URL.Query()
-	from, to := q.Get("from"), q.Get("to")
-	d, err := s.history.Repo().Diff(r.Context(), from, to, p)
-	if err != nil {
-		s.vaultError(w, r, "diff", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"path": p, "from": from, "to": to, "diff": d})
-}
-
 type restoreRequest struct {
 	Version  string `json:"version"`
 	BaseHash string `json:"baseHash"`
 }
 
 // restore writes a file's content from an old version back as a new
-// change, through the normal write path (base hash, leases, history).
+// change, through the normal write path (base hash, leases, history). The
+// file may have had another name in it.
 func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.pathParam(w, r, false)
 	if !ok {
@@ -97,8 +90,13 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	short := req.Version[:min(12, len(req.Version))]
+	from, err := s.history.Repo().PathIn(r.Context(), req.Version, p, maxVersions)
+	if err != nil {
+		s.vaultError(w, r, "restore", err)
+		return
+	}
 	out, err := s.vault.WriteFunc(r.Context(), actor(r), p, req.BaseHash, vault.OpRestore, short, func(w io.Writer) error {
-		return s.history.Repo().Show(r.Context(), req.Version, p, w)
+		return s.history.Repo().Show(r.Context(), req.Version, from, w)
 	})
 	if err != nil {
 		s.vaultError(w, r, "restore", err)

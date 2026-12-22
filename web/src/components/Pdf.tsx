@@ -4,6 +4,9 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ScrollRoot } from "../app/context.tsx";
 import { drawPage, openPdf, pageRatio } from "../lib/pdf.ts";
+import { usePrinting } from "../lib/print.ts";
+
+const PRINT_WIDTH = 1200; // pixels, about 160 to the inch on paper
 
 /** The deck at path. A new version reopens it. */
 export function usePdf(path: string, version = 0) {
@@ -39,6 +42,7 @@ export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label }: PagePro
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ratio, setRatio] = useState(guess);
   const [near, setNear] = useState(false);
+  const printing = usePrinting();
   const [problem, setProblem] = useState("");
 
   useEffect(() => {
@@ -66,8 +70,14 @@ export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label }: PagePro
 
   useEffect(() => {
     const c = canvas.current;
-    if (!doc || !c || problem) return;
-    if (!near) {
+    const box = frame.current;
+    if (!c || !box) return;
+    const drawn = () => {
+      box.dataset.drawn = printing ? "print" : "screen";
+    };
+    if (problem || error) return drawn();
+    if (!doc) return;
+    if (!near && !printing) {
       // Free the bitmap. The frame keeps its size.
       c.width = 0;
       c.height = 0;
@@ -75,14 +85,16 @@ export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label }: PagePro
     }
     let task: RenderTask | null = null;
     let live = true;
-    drawPage(doc, n, c, frame.current?.clientWidth ?? 600, (t) => { task = t; }).catch((e) => {
+    const width = printing ? PRINT_WIDTH : Math.max(box.clientWidth, 200) * Math.min(window.devicePixelRatio || 1, 2);
+    drawPage(doc, n, c, width, (t) => { task = t; }).then(() => live && drawn(), (e) => {
       if (live && e?.name !== "RenderingCancelledException") setProblem("This page could not be drawn.");
     });
     return () => {
       live = false;
       task?.cancel();
+      delete box.dataset.drawn;
     };
-  }, [doc, n, near, problem]);
+  }, [doc, n, near, printing, problem, error]);
 
   const note = error || problem;
   return (

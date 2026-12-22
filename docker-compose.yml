@@ -6,6 +6,8 @@ services:
     image: ghcr.io/m4tth3/myacademia:latest
     build: .
     restart: unless-stopped
+    # Time to save the last changes to the history before Docker kills it.
+    stop_grace_period: 1m
     # ACADEMIA_USERNAME, ACADEMIA_PASSWORD and TZ. Copy .env.example to .env.
     env_file: .env
     # Trust X-Forwarded-For from Docker's networks, where a reverse proxy on

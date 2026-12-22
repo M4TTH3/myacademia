@@ -22,7 +22,7 @@ import (
 
 // parserVersion is stored with each parsed file, so a newer parser
 // reads every schedule again.
-const parserVersion = 4
+const parserVersion = 5
 
 const maxScheduleBytes = 4 << 20
 
@@ -169,10 +169,15 @@ func (s *Store) save(ctx context.Context, p, hash string, doc Doc) error {
 		return err
 	}
 
+	// A row whose item has another id than the row is a retitled item.
 	at := s.now().UnixMilli()
 	journal := func(id, kind string, it Item) error {
 		b, _ := json.Marshal(it)
 		_, err := tx.ExecContext(ctx, `INSERT INTO schedule_changes (at, id, kind, item) VALUES (?, ?, ?, ?)`, at, id, kind, string(b))
+		return err
+	}
+	was, err := retitled(ctx, tx, old, doc.Items)
+	if err != nil {
 		return err
 	}
 	for i, it := range doc.Items {
@@ -180,12 +185,17 @@ func (s *Store) save(ctx context.Context, p, hash string, doc Doc) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schedule_items (id, path, seq, item) VALUES (?, ?, ?, ?)`, it.ID, p, i, string(b)); err != nil {
 			return err
 		}
-		was, ok := old[it.ID]
+		before, ok := old[it.ID]
 		delete(old, it.ID)
-		switch {
+		switch from := was[it.ID]; {
+		case from != "":
+			delete(old, from)
+			if _, err = tx.ExecContext(ctx, `UPDATE sync_events SET item = ? WHERE item = ?`, it.ID, from); err == nil {
+				err = journal(from, "changed", it)
+			}
 		case !ok:
 			err = journal(it.ID, "added", it)
-		case sameItem(was, it):
+		case sameItem(before, it):
 		default:
 			err = journal(it.ID, "changed", it)
 		}
@@ -212,6 +222,43 @@ func (s *Store) save(ctx context.Context, p, hash string, doc Doc) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// retitled finds the items whose title changed in place: new ones on the
+// line and in the course of one that is gone. It maps their ids to the old
+// ones. An id a sync target may still know as another item is left out.
+func retitled(ctx context.Context, tx *sql.Tx, old map[string]Item, items []Item) (map[string]string, error) {
+	type place struct {
+		line   int
+		course string
+	}
+	gone := map[place]string{}
+	for id, it := range old {
+		gone[place{it.Line, it.Course}] = id
+	}
+	for _, it := range items {
+		if was, ok := old[it.ID]; ok {
+			delete(gone, place{was.Line, was.Course})
+		}
+	}
+	out := map[string]string{}
+	for _, it := range items {
+		from := gone[place{it.Line, it.Course}]
+		if _, ok := old[it.ID]; ok || from == "" {
+			continue
+		}
+		var free bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT NOT EXISTS (SELECT 1 FROM sync_events WHERE item = ?1)
+			   AND COALESCE((SELECT json_extract(item, '$.id') <> id FROM schedule_changes WHERE id = ?1 ORDER BY seq DESC LIMIT 1), 1)`,
+			it.ID).Scan(&free); err != nil {
+			return nil, err
+		}
+		if free {
+			out[it.ID] = from
+		}
+	}
+	return out, nil
 }
 
 // sameItem ignores the line, which moves when other lines are added.
@@ -476,7 +523,7 @@ func (s *Store) pending(ctx context.Context, cursor int64) ([]Entry, error) {
 		item        Item
 	}
 	byID := map[string]*net{}
-	var order []string
+	var order []*net
 	for rows.Next() {
 		var id, kind, raw string
 		if err := rows.Scan(&id, &kind, &raw); err != nil {
@@ -488,16 +535,19 @@ func (s *Store) pending(ctx context.Context, cursor int64) ([]Entry, error) {
 		if n == nil {
 			n = &net{first: kind}
 			byID[id] = n
-			order = append(order, id)
+			order = append(order, n)
 		}
 		n.last, n.item = kind, it
+		if it.ID != id { // retitled: it goes on under its new id
+			delete(byID, id)
+			byID[it.ID] = n
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	out := []Entry{}
-	for _, id := range order {
-		n := byID[id]
+	for _, n := range order {
 		switch {
 		case n.first == "added" && n.last == "removed":
 			// The target never saw it.
@@ -565,6 +615,9 @@ func (s *Store) Ack(ctx context.Context, target string, cursor int64, events map
 		return Target{}, err
 	}
 	for id, ev := range events {
+		if id, err = s.idNow(ctx, tx, id, cursor); err != nil {
+			return Target{}, err
+		}
 		if ev == "" {
 			_, err = tx.ExecContext(ctx, `DELETE FROM sync_events WHERE target = ? AND item = ?`, target, id)
 		} else {
@@ -599,6 +652,23 @@ func (s *Store) Ack(ctx context.Context, target string, cursor int64, events map
 	pend, err := s.pending(ctx, t.Cursor)
 	t.Pending = len(pend)
 	return t, err
+}
+
+// idNow is the id of the item that was id at cursor.
+func (s *Store) idNow(ctx context.Context, tx *sql.Tx, id string, cursor int64) (string, error) {
+	for {
+		var next string
+		err := tx.QueryRowContext(ctx,
+			`SELECT seq, json_extract(item, '$.id') FROM schedule_changes WHERE id = ? AND json_extract(item, '$.id') <> id AND seq > ? ORDER BY seq LIMIT 1`,
+			id, cursor).Scan(&cursor, &next)
+		if errors.Is(err, sql.ErrNoRows) {
+			return id, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		id = next
+	}
 }
 
 // Targets lists the sync targets with how many changes each has not seen.

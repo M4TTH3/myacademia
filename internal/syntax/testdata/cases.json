@@ -2807,7 +2807,8 @@
         "form": "inline",
         "name": "due",
         "body": "2026-01-01",
-        "line": 2
+        "line": 2,
+        "err": "{due} goes on the first line of its task"
       },
       {
         "form": "inline",
@@ -2827,7 +2828,226 @@
         "line": 2,
         "text": "📅 2026-01-02",
         "message": "Obsidian task date. Write {due}`2026-01-02`"
+      },
+      {
+        "line": 2,
+        "text": "{due}`2026-01-01`",
+        "message": "{due} goes on the first line of its task"
       }
     ]
+  },
+  {
+    "name": "a date on the line under its task",
+    "src": "- [ ] A1\n  {due}`2026-10-26`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 2,
+        "err": "{due} goes on the first line of its task"
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": "{due}`2026-10-26`",
+        "message": "{due} goes on the first line of its task"
+      }
+    ]
+  },
+  {
+    "name": "dates lower in a task's item",
+    "src": "- [ ] A1 {due}`2026-10-26`\n\n  Late until {due}`2026-10-28`.\n  - {time}`16:00`\n  - [ ] part {due}`2026-10-20`\n\n  > {start}`2026-10-01`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-28",
+        "line": 3,
+        "err": "{due} goes on the first line of its task"
+      },
+      {
+        "form": "inline",
+        "name": "time",
+        "body": "16:00",
+        "line": 4,
+        "err": "{time} goes on the first line of its task"
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-20",
+        "line": 5
+      },
+      {
+        "form": "inline",
+        "name": "start",
+        "body": "2026-10-01",
+        "line": 7,
+        "err": "{start} goes on the first line of its task"
+      }
+    ],
+    "problems": [
+      {
+        "line": 3,
+        "text": "{due}`2026-10-28`",
+        "message": "{due} goes on the first line of its task"
+      },
+      {
+        "line": 4,
+        "text": "{time}`16:00`",
+        "message": "{time} goes on the first line of its task"
+      },
+      {
+        "line": 7,
+        "text": "{start}`2026-10-01`",
+        "message": "{start} goes on the first line of its task"
+      }
+    ]
+  },
+  {
+    "name": "a date twice on a task",
+    "src": "- [ ] A1 {due}`2026-10-26` {time}`09:00` {due}`2026-10-28` {time}`10:00`\n- [ ] A2 {due}`2026-10-28`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "time",
+        "body": "09:00",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-28",
+        "line": 1,
+        "err": "a task has one {due}"
+      },
+      {
+        "form": "inline",
+        "name": "time",
+        "body": "10:00",
+        "line": 1,
+        "err": "a task has one {time}"
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-28",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{due}`2026-10-28`",
+        "message": "a task has one {due}"
+      },
+      {
+        "line": 1,
+        "text": "{time}`10:00`",
+        "message": "a task has one {time}"
+      }
+    ]
+  },
+  {
+    "name": "dates away from tasks are fine",
+    "src": "Due {due}`2026-10-26` or {due}`2026-10-28`.\n\n- {due}`2026-10-26` {due}`2026-10-28`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-28",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 3
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-28",
+        "line": 3
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a second date that is not one",
+    "src": "- [ ] A1 {due}`2026-10-26` {due}`soon`\n- [ ] A2 {due}`soon` {due}`2026-10-28`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "soon",
+        "line": 1,
+        "err": "\"soon\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "soon",
+        "line": 2,
+        "err": "\"soon\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      },
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-28",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{due}`soon`",
+        "message": "\"soon\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      },
+      {
+        "line": 2,
+        "text": "{due}`soon`",
+        "message": "\"soon\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+      }
+    ]
+  },
+  {
+    "name": "a date in an image under a task",
+    "src": "- [ ] A1\n  ![{due}`2026-10-26`](a.png)\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "due",
+        "body": "2026-10-26",
+        "line": 2
+      }
+    ],
+    "problems": []
   }
 ]

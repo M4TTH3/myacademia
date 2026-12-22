@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -329,6 +330,30 @@ func TestMe(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &me)
 	if me.Via != auth.ViaKey || me.KeyName != "laptop" || !me.ReadOnly || me.CSRFToken != "" {
 		t.Fatalf("me with key = %+v", me)
+	}
+}
+
+// Every route but these four refuses a caller who is not signed in.
+func TestRoutesNeedSignIn(t *testing.T) {
+	ts := newTestServer(t)
+	open := []string{"GET /api/health", "POST /api/auth/signin", "/api/", "/"}
+	fill := strings.NewReplacer("{path...}", "a.md", "{id}", "1", "{name}", "x")
+	var public []string
+	for _, pattern := range Routes() {
+		if slices.Contains(open, pattern) {
+			public = append(public, pattern)
+			continue
+		}
+		method, path, ok := strings.Cut(pattern, " ")
+		if !ok {
+			method, path = "POST", pattern
+		}
+		if w := ts.do(req{method: method, path: fill.Replace(path)}); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s without a sign-in: %d %s", pattern, w.Code, w.Body)
+		}
+	}
+	if len(public) != len(open) {
+		t.Errorf("open routes: %v", public)
 	}
 }
 

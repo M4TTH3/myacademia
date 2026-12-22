@@ -41,6 +41,10 @@ func NewKeys(db *sql.DB) *Keys { return &Keys{db: db, now: time.Now} }
 // ErrBadKeyName means a key name is empty, too long or has control characters.
 var ErrBadKeyName = errors.New("key name must be 1 to 64 printable characters")
 
+// ErrKeyNameTaken means a key already has the name. Sessions, locks and
+// history go by a key's name, so two keys with one name would act as one.
+var ErrKeyNameTaken = errors.New("another key already has this name")
+
 // CleanKeyName trims name and checks it is acceptable.
 func CleanKeyName(name string) (string, error) {
 	name = strings.TrimSpace(name)
@@ -65,10 +69,16 @@ func (k *Keys) Create(ctx context.Context, name string, readOnly bool) (token st
 	token = newToken(KeyPrefix)
 	now := k.now()
 	res, err := k.db.ExecContext(ctx,
-		`INSERT INTO api_keys (name, token_hash, read_only, created_at) VALUES (?, ?, ?, ?)`,
+		`INSERT INTO api_keys (name, token_hash, read_only, created_at) SELECT ?1, ?2, ?3, ?4
+		 WHERE NOT EXISTS (SELECT 1 FROM api_keys WHERE name = ?1 COLLATE NOCASE)`,
 		name, hashToken(token), boolInt(readOnly), now.Unix())
 	if err != nil {
 		return "", Key{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return "", Key{}, err
+	} else if n == 0 {
+		return "", Key{}, ErrKeyNameTaken
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
@@ -136,6 +146,15 @@ func (k *Keys) Authenticate(ctx context.Context, token string) (Key, error) {
 		key.LastUsedAt = time.Unix(now.Unix(), 0)
 	}
 	return key, nil
+}
+
+// Exists returns nil if key id has not been revoked, ErrNotFound if it has.
+func (k *Keys) Exists(ctx context.Context, id int64) error {
+	err := k.db.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE id = ?`, id).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // VisitGap is how long a key must be away before its next MCP connect

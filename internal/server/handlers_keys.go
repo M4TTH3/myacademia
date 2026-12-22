@@ -60,6 +60,10 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error()) // a fixed message, not the name
 		return
 	}
+	if errors.Is(err, auth.ErrKeyNameTaken) {
+		writeJSON(w, http.StatusConflict, problem{Error: err.Error(), Code: "key_name_taken"})
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, "create key", err)
 		return

@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +149,43 @@ func TestEventHubDropsSlowStream(t *testing.T) {
 	}
 	if _, ok := h.subscribe(); ok {
 		t.Fatal("accepted above the cap")
+	}
+}
+
+// A stream ends soon after the sign-in or key it was opened with does.
+func TestEventStreamEndsWithAccess(t *testing.T) {
+	ts := newTestServer(t)
+	ts.s.heartbeat = 20 * time.Millisecond
+	owner, other := ts.signIn(), ts.signIn()
+	token, key := ts.createKey(owner, "claude", true)
+	srv := httptest.NewServer(ts.s)
+	defer srv.Close()
+
+	open := func(auth func(*http.Request)) *http.Response {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		t.Cleanup(cancel)
+		r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
+		auth(r)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("stream: %v %v", resp, err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	stays := bufio.NewScanner(open(func(r *http.Request) { r.AddCookie(owner.cookie) }).Body)
+	bySession := open(func(r *http.Request) { r.AddCookie(other.cookie) })
+	byKey := open(func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) })
+
+	expect(t, ts.do(req{method: "POST", path: "/api/auth/signout", session: other}), http.StatusNoContent)
+	expect(t, ts.do(req{method: "DELETE", path: "/api/keys/" + strconv.FormatInt(key.ID, 10), session: owner}), http.StatusNoContent)
+	for name, resp := range map[string]*http.Response{"signed out": bySession, "revoked": byKey} {
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Errorf("the %s stream did not end: %v", name, err)
+		}
+	}
+	expect(t, ts.do(req{method: "POST", path: "/api/folders/late", session: owner}), http.StatusCreated)
+	if e, _ := readEvent(t, stays); e.Path != "late" {
+		t.Errorf("the stream still signed in got %+v", e)
 	}
 }

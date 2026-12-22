@@ -31,7 +31,9 @@ export interface Written extends Entry {
 export interface Version {
   id: string;
   time: string;
-  message: string;
+  path: string; // where the file was in it
+  title: string; // the person's words, "" for an automatic save
+  changes: { actor: string; did: string }[];
 }
 
 /** Where the history is pushed. url is empty when it is not. */
@@ -234,7 +236,6 @@ export const api = {
 
   history: (p: string) => request<{ versions: Version[] }>("GET", file("history", p)),
   versionText: (id: string, p: string) => send("GET", versionUrl(id, p)).then((r) => r.text()),
-  diff: (p: string, from: string) => request<{ diff: string }>("GET", `${file("diff", p)}?from=${from}`),
   restore: (p: string, version: string, baseHash?: string) =>
     request<{ file: Written; restoredFrom: string }>("POST", file("restore", p), baseHash ? { version, baseHash } : { version }),
   skills: () => request<{ skills: Skill[] }>("GET", "/api/skills"),
@@ -300,6 +301,7 @@ export function why(e: unknown): string {
   switch (e.code) {
     case "disk_full": return "The server's disk is full, so the change was not saved. Free some space on the server, then try again.";
     case "exists": return "Something with that name is already there.";
+    case "key_name_taken": return "Another key has that name. Sessions and history go by a key's name, so choose a different one.";
     case "busy": return `${actorName(String(e.body.holder ?? ""))} is editing it. Try again in a minute.`;
     case "conflict": return "It changed since you opened it. Reload and try again.";
     case "not_found": return "It is no longer there.";

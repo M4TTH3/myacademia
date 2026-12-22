@@ -225,7 +225,8 @@ func TestMCPFileTools(t *testing.T) {
 	ok(t, cs, "checkpoint", map[string]any{"message": "After the PageRank questions"}, &cp)
 	var hist struct{ Versions []versionOut }
 	ok(t, cs, "file_history", map[string]any{"path": note}, &hist)
-	if !cp.Committed || len(hist.Versions) != 1 || !strings.Contains(hist.Versions[0].Summary, "key:claude") {
+	if !cp.Committed || len(hist.Versions) != 1 || hist.Versions[0].Title != "After the PageRank questions" ||
+		!slices.Contains(hist.Versions[0].Changes, "edited by key:claude") {
 		t.Fatalf("history: %+v %+v", cp, hist)
 	}
 	ok(t, cs, "read_file", map[string]any{"path": note, "version": hist.Versions[0].ID}, &meta)

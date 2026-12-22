@@ -1,5 +1,5 @@
 /* Printing a note, for cheat sheets: only the note, light and dense, nothing split that can stay whole.
-   main.tsx opens collapsed callouts while printing. */
+   lib/print.ts opens collapsed callouts and draws every slide first. */
 
 @page{margin:12mm 12mm 14mm}
 
@@ -16,9 +16,9 @@
   body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 
   /* The app around the note. */
-  .side,.bar,.rail,.source,.scrim,.palette,.toasts,.drop-zone,dialog,.menu,
+  .side,.bar,.tabs,.panes.is-split>:not(.is-focused),.rail,.source,.scrim,.palette,.toasts,.drop-zone,dialog,.menu,
   .note-embed-head,.html-embed+a,.notice,.lease{display:none!important}
-  .app,.app.is-collapsed{display:block;height:auto}
+  .app,.app.is-collapsed,.panes{display:block;height:auto}
   .main,.app.is-collapsed .main{margin:0;height:auto;overflow:visible;border:0;border-radius:0;background:none}
   .page{padding:0;max-width:none}
   .read{display:block}
