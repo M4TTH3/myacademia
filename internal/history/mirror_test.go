@@ -252,6 +252,54 @@ func TestMirrorRecoversFromACutOffPush(t *testing.T) {
 	}
 }
 
+// Whatever happens to main in the repository, no file leaves the vault.
+func TestMirrorNeverTouchesTheVault(t *testing.T) {
+	for _, how := range []string{"deleted", "moved back", "replaced"} {
+		for _, next := range []string{"commit", "restart"} {
+			t.Run(how+" then "+next, func(t *testing.T) {
+				f := newFixture(t, "")
+				remote := bare(t)
+				m := newMirror(t, f, MirrorOptions{URL: remote})
+				f.write(t, "web", "a.md", "one", "")
+				first := f.commit(t, "")
+				m.push(ctx)
+				f.write(t, "web", "b.md", "two", "")
+				f.commit(t, "")
+				m.push(ctx)
+
+				args := []string{"--git-dir=" + remote, "update-ref", "refs/heads/main", first}
+				if how != "moved back" {
+					args = []string{"--git-dir=" + remote, "update-ref", "-d", "refs/heads/main"}
+				}
+				if err := exec.Command("git", args...).Run(); err != nil {
+					t.Fatal(err)
+				}
+				if how == "replaced" {
+					other := newFixture(t, "")
+					other.write(t, "web", "theirs.md", "someone else's", "")
+					other.commit(t, "")
+					newMirror(t, other, MirrorOptions{URL: remote}).push(ctx)
+				}
+
+				f.write(t, "web", "c.md", "three", "")
+				third := f.commit(t, "")
+				m.push(ctx)
+				f.write(t, "web", "d.md", "four", "")
+				if next == "restart" {
+					f.restart(t)
+				}
+				last := f.commit(t, "")
+				f.wantFiles(t, map[string]string{"a.md": "one", "b.md": "two", "c.md": "three", "d.md": "four"})
+				for id, p := range map[string]string{first: "a.md", third: "c.md", last: "d.md"} {
+					if err := f.repo.HasFile(ctx, id, p); err != nil {
+						t.Errorf("%s left the history: %v", p, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 // A repository whose main jj did not push, such as one an earlier version
 // pushed with git, is taken over once its main is in the vault's history.
 func TestMirrorTakesOverAnExistingMain(t *testing.T) {
@@ -453,7 +501,7 @@ func TestCommitLeavesOutOversizedFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(f.dir, "deck.pdf"), []byte("smaller"), 0o644)
 	os.WriteFile(filepath.Join(f.dir, "odd\nname.pdf"), []byte("smaller"), 0o644)
 	id = f.commit(t, "")
-	out, _ = f.repo.read(ctx, nil, "log", "--no-graph", "-r", "commit_id("+id+")", "-T", changedFiles[len(changedFiles)-1])
+	out, _ = f.repo.read(ctx, nil, "log", "--no-graph", "-r", "commit_id("+id+")", "-T", changedFiles)
 	if string(out) != "\"deck.pdf\"\n\"odd\\nname.pdf\"\n" || f.hist.big != "" {
 		t.Fatalf("committed %q, big %q", out, f.hist.big)
 	}

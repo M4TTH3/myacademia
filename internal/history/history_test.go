@@ -77,6 +77,33 @@ func (f *fixture) commit(t *testing.T, title string) string {
 	return id
 }
 
+// restart opens the vault's repository again, as after a crash.
+func (f *fixture) restart(t *testing.T) {
+	t.Helper()
+	if _, err := Open(ctx, jjPath(t), f.dir, f.repo.max); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantFiles checks the files at the vault's root, on disk and in the latest
+// commit.
+func (f *fixture) wantFiles(t *testing.T, want map[string]string) {
+	t.Helper()
+	tip, err := f.repo.tip(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, content := range want {
+		if b, err := os.ReadFile(filepath.Join(f.dir, p)); err != nil || string(b) != content {
+			t.Errorf("%s on disk is %q, %v, want %q", p, b, err, content)
+		}
+		var b bytes.Buffer
+		if err := f.repo.Show(ctx, tip, p, &b); err != nil || b.String() != content {
+			t.Errorf("%s in the history is %q, %v, want %q", p, b.String(), err, content)
+		}
+	}
+}
+
 // opCount counts the operations in a repository's operation log.
 func opCount(t *testing.T, r *Repo) int {
 	t.Helper()
@@ -353,6 +380,86 @@ func TestRestoreThroughTheVault(t *testing.T) {
 
 // Files bigger than jj's default 1 MiB limit are versioned, and the
 // server's temporary files never are.
+// A server killed between commits keeps what was saved since the last one.
+func TestRestartKeepsUncommittedFiles(t *testing.T) {
+	f := newFixture(t, "")
+	base := f.write(t, "web", "a.md", "one", "")
+	f.write(t, "web", "gone.md", "x", "")
+	f.commit(t, "")
+	f.write(t, "web", "a.md", "edited", base)
+	f.write(t, "web", "new.md", "new", "")
+	os.Remove(filepath.Join(f.dir, "gone.md"))
+
+	f.restart(t)
+	f.commit(t, "")
+	f.wantFiles(t, map[string]string{"a.md": "edited", "new.md": "new"})
+	if _, err := os.Stat(filepath.Join(f.dir, "gone.md")); !os.IsNotExist(err) {
+		t.Fatalf("a deleted file is back: %v", err)
+	}
+}
+
+// jj killed after it records a snapshot, but before its working copy does,
+// calls the working copy stale.
+func TestCutOffSnapshotKeepsFiles(t *testing.T) {
+	for _, next := range []string{"commit", "restart"} {
+		t.Run(next, func(t *testing.T) {
+			f := newFixture(t, "")
+			base := f.write(t, "web", "a.md", "one", "")
+			first := f.commit(t, "")
+
+			state := filepath.Join(f.dir, ".jj", "working_copy")
+			before := t.TempDir()
+			if err := os.CopyFS(before, os.DirFS(state)); err != nil {
+				t.Fatal(err)
+			}
+			f.write(t, "web", "b.md", "two", "")
+			if _, err := f.repo.snapshot(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(state); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.CopyFS(state, os.DirFS(before)); err != nil {
+				t.Fatal(err)
+			}
+			if _, at, err := f.repo.trySnapshot(ctx); err == nil || at == "" {
+				t.Fatalf("not stale: %q, %v", at, err)
+			}
+
+			f.write(t, "web", "a.md", "edited", base)
+			f.write(t, "web", "c.md", "three", "")
+			if next == "restart" {
+				f.restart(t)
+			}
+			last := f.commit(t, "")
+			f.wantFiles(t, map[string]string{"a.md": "edited", "b.md": "two", "c.md": "three"})
+			vs, err := f.repo.Versions(ctx, "a.md", 10)
+			if err != nil || len(vs) != 2 || vs[0].ID != last || vs[1].ID != first {
+				t.Fatalf("versions %+v, %v", vs, err)
+			}
+		})
+	}
+}
+
+// Stale for any other reason, the vault is left alone and the error shows.
+func TestStaleWorkingCopyIsNotOverwritten(t *testing.T) {
+	f := newFixture(t, "")
+	f.write(t, "web", "a.md", "one", "")
+	f.commit(t, "")
+	if _, err := f.repo.read(ctx, nil, "new", "root()"); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "web", "b.md", "two", "")
+	if _, err := f.hist.Commit(ctx, ""); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("commit: %v", err)
+	}
+	for _, p := range []string{"a.md", "b.md"} {
+		if _, err := os.Stat(filepath.Join(f.dir, p)); err != nil {
+			t.Errorf("%s left the disk: %v", p, err)
+		}
+	}
+}
+
 func TestLargeFilesTrackedTempsIgnored(t *testing.T) {
 	f := newFixture(t, "")
 	big := strings.Repeat("x", 3<<20)

@@ -83,6 +83,9 @@ func Open(ctx context.Context, jjPath, dir string, maxFileSize int64) (*Repo, er
 		"ui.color=never",
 		"ui.paginate=never",
 		"signing.behavior=drop",
+		// A fetch must not drop the vault's own commits when the repository's
+		// main was deleted, moved back or replaced.
+		"git.abandon-unreachable-commits=false",
 		// jj tracks new files up to this size, rather than its 1 MiB default.
 		fmt.Sprintf("snapshot.max-new-file-size=%d", maxFileSize),
 		// A snapshot must never pick up a write's temporary file.
@@ -111,18 +114,63 @@ func Open(ctx context.Context, jjPath, dir string, maxFileSize int64) (*Repo, er
 		}
 		return r, nil
 	}
-	if err := r.recover(ctx); err != nil {
-		return nil, fmt.Errorf("recover the vault's jj working copy: %w", err)
+	if _, err := r.snapshot(ctx); err != nil {
+		return nil, fmt.Errorf("snapshot the vault: %w", err)
 	}
 	return r, nil
 }
 
-// recover repairs the working copy after jj was killed mid-command, by a
-// crash or a timeout. Otherwise every later snapshot fails as stale. It is a
-// no-op when nothing is wrong. The caller holds r.mu or has not shared r yet.
-func (r *Repo) recover(ctx context.Context) error {
-	_, err := r.mutate(ctx, "workspace", "update-stale")
-	return err
+// staleRE finds the operation the working copy is at when jj calls it stale.
+var staleRE = regexp.MustCompile(`working copy is stale \(not updated since operation ([0-9a-f]+)\)`)
+
+// snapshot records the vault's files in the working-copy commit and lists
+// the changed ones, one JSON string a line, so any name survives.
+//
+// jj records a snapshot first and its working copy's state second. Killed in
+// between, it calls the working copy stale from then on, so that snapshot is
+// taken back. jj workspace update-stale is never used: it overwrites the
+// files on disk, and they are the truth.
+//
+// The caller holds r.mu or has not shared r yet.
+func (r *Repo) snapshot(ctx context.Context) ([]byte, error) {
+	out, at, err := r.trySnapshot(ctx)
+	if at == "" {
+		return out, err
+	}
+	ops, opErr := r.read(ctx, nil, "op", "log", "--no-graph", "-n", "100", "-T", `if(snapshot, id ++ "\n")`)
+	if opErr != nil {
+		return nil, opErr
+	}
+	last, _, _ := strings.Cut(string(ops), "\n")
+	// The last snapshot finished, so something else made it stale.
+	if last == "" || strings.HasPrefix(last, at) {
+		return nil, fmt.Errorf("the working copy is stale, and repairing it could change files in the vault: %w", err)
+	}
+	if _, err := r.read(ctx, nil, "op", "revert", "--what", "repo", last); err != nil {
+		return nil, err
+	}
+	out, _, err = r.trySnapshot(ctx)
+	return out, err
+}
+
+// changedFiles is the template that lists the files a commit changed.
+const changedFiles = `self.diff().files().map(|e| json(e.path().display()) ++ "\n").join("")`
+
+// trySnapshot is snapshot without the repair. If the working copy is stale,
+// at is the operation it is at.
+func (r *Repo) trySnapshot(ctx context.Context) (out []byte, at string, err error) {
+	if !r.hasRepo() {
+		return nil, "", ErrNoRepo
+	}
+	var stderr bytes.Buffer
+	out, err = r.execEnv(ctx, mutateTimeout, r.env, nil, &stderr, slices.Concat(r.args, []string{"-R", r.dir,
+		"log", "--no-graph", "-r", "@", "-T", changedFiles}))
+	if err != nil {
+		if m := staleRE.FindSubmatch(stderr.Bytes()); m != nil {
+			at = string(m[1])
+		}
+	}
+	return out, at, err
 }
 
 // hasRepo reports whether <vault>/.jj is a real directory.
@@ -392,14 +440,9 @@ func (r *Repo) commit(ctx context.Context, message func(changed, big []string) s
 	defer r.mu.Unlock()
 	// This takes the snapshot that gets committed, and the commit takes no
 	// other. The vault lock keeps API writes out until then.
-	out, err := r.mutate(ctx, changedFiles...)
+	out, err := r.snapshot(ctx)
 	if err != nil {
-		if r.recover(ctx) != nil {
-			return "", nil, err
-		}
-		if out, err = r.mutate(ctx, changedFiles...); err != nil {
-			return "", nil, err
-		}
+		return "", nil, err
 	}
 	var changed []string
 	for line := range bytes.Lines(out) {
@@ -430,10 +473,6 @@ func (r *Repo) commit(ctx context.Context, message func(changed, big []string) s
 	id, err = r.tip(ctx)
 	return id, big, err
 }
-
-// changedFiles lists the paths changed in the working copy, one JSON string
-// a line, so any name survives.
-var changedFiles = []string{"log", "--no-graph", "-r", "@", "-T", `self.diff().files().map(|e| json(e.path().display()) ++ "\n").join("")`}
 
 // tooBig reports whether the file at vault path p is over the size limit.
 func (r *Repo) tooBig(p string) bool {
