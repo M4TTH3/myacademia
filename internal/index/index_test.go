@@ -3,7 +3,6 @@ package index
 import (
 	"context"
 	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -280,45 +279,6 @@ func TestReconcileNewParser(t *testing.T) {
 	}
 	if st, _ := x.Reconcile(ctx); st.Added+st.Updated+st.Removed != 0 {
 		t.Fatalf("second reconcile changed things: %+v", st)
-	}
-}
-
-// Rebuild produces the same index as indexing from scratch, without
-// touching the rest of the database.
-func TestRebuild(t *testing.T) {
-	x, _, dir := newIndex(t, true)
-	if _, err := x.db.Exec(`INSERT INTO api_keys (name, token_hash, read_only, created_at) VALUES ('k', 'h', 0, 1)`); err != nil {
-		t.Fatal(err)
-	}
-	// Corrupt the index: a stale row, a missing row, wrong text.
-	x.db.Exec(`INSERT INTO files (path, name_key, size, mtime, hash, title) VALUES ('ghost.md', 'ghost', 1, 1, 'x', 'ghost')`)
-	x.db.Exec(`DELETE FROM files WHERE path = ?`, "Fall 2026/Schedule.md")
-	x.db.Exec(`UPDATE files_fts SET body = 'nonsense'`)
-
-	st, err := x.Rebuild(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && !vault.Hidden(strings.TrimPrefix(p, dir+"/")) {
-			n++
-		}
-		return nil
-	})
-	if st.Files != n || st.Added != n {
-		t.Fatalf("rebuild: %+v, %d files on disk", st, n)
-	}
-	if hs := search(t, x, "nonsense"); len(hs) != 0 {
-		t.Fatal("stale text survived")
-	}
-	if !slices.Contains(paths(search(t, x, "office hours")), "Fall 2026/Schedule.md") {
-		t.Fatal("missing row not rebuilt")
-	}
-	var keys int
-	x.db.QueryRow(`SELECT count(*) FROM api_keys`).Scan(&keys)
-	if keys != 1 {
-		t.Fatal("rebuild touched the API keys")
 	}
 }
 

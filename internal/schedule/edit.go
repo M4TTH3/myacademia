@@ -20,6 +20,7 @@ var (
 	errTitle    = &InputError{"title must be one line of 1 to 300 characters of plain text, without plugin calls such as {due}`2026-10-26` or Obsidian syntax"}
 	errDate     = &InputError{"dates must be real dates written YYYY-MM-DD"}
 	errTime     = &InputError{"time must be a time of day such as 19:00 or 7:00 pm"}
+	errHidden   = &InputError{"the title has a ` with no partner, which would hide the dates after it: remove it or close it"}
 	errDoneDate = &InputError{"doneDate must be a real date written YYYY-MM-DD"}
 	errWeight   = &InputError{"weight must name a row of the course's weight lines, written as in its {schedule:info} block"}
 )
@@ -162,6 +163,11 @@ func Update(text string, line int, c Change) (string, error) {
 	if c.Weight != nil {
 		d = setField(d, fieldWeight, *c.Weight)
 	}
+	for kind, v := range map[fieldKind]*string{fieldStart: c.Start, fieldDue: c.Due, fieldTime: c.Time, fieldWeight: c.Weight} {
+		if v != nil && !reads(d, kind, *v) {
+			return "", errHidden
+		}
+	}
 	if c.Done != nil {
 		switch {
 		case *c.Done && wasDone && c.DoneDate == "":
@@ -170,7 +176,11 @@ func Update(text string, line int, c Change) (string, error) {
 			return "", errDoneDate
 		case *c.Done:
 			status = "x"
-			d = appendField(setField(d, fieldDone, ""), fieldDone, c.DoneDate)
+			d = setField(d, fieldDone, "")
+			// Without its date when the line would hide it.
+			if dated := appendField(d, fieldDone, c.DoneDate); reads(dated, fieldDone, c.DoneDate) {
+				d = dated
+			}
 		default:
 			status = " "
 			d = setField(d, fieldDone, "")
@@ -187,8 +197,8 @@ func Update(text string, line int, c Change) (string, error) {
 func setField(d string, kind fieldKind, value string) string {
 	fs := scanFields(d)
 	if f, ok := fs.find(kind); ok {
-		if value == "" {
-			return removeSpan(d, f.start, f.end)
+		if value == "" { // every one of them
+			return setField(removeSpan(d, f.start, f.end), kind, "")
 		}
 		return d[:f.start] + write(kind, value) + d[f.end:]
 	}
@@ -213,6 +223,13 @@ func setField(d string, kind fieldKind, value string) string {
 		return d[:f.start] + write(kind, value) + " " + d[f.start:]
 	}
 	return appendField(d, kind, value)
+}
+
+// reads reports whether d has value for kind, "" for none. An open
+// backtick hides the fields after it.
+func reads(d string, kind fieldKind, value string) bool {
+	f, _ := scanFields(d).find(kind)
+	return f.value == value
 }
 
 // appendField adds a field at the end, before any trailing spaces.

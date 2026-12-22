@@ -214,22 +214,6 @@ func (s *Store) Renamed(id string) string {
 	return s.renamed[id]
 }
 
-// Names is every id the session with id has had: the one it has now first.
-func (s *Store) Names(id string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if to, ok := s.renamed[id]; ok {
-		id = to
-	}
-	names := []string{id}
-	for from, to := range s.renamed {
-		if to == id {
-			names = append(names, from)
-		}
-	}
-	return names
-}
-
 // forget drops what is known of id's names: another session has it now.
 func (s *Store) forget(id string) {
 	delete(s.renamed, id)

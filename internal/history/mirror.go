@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"myacademia/internal/limit"
 )
 
 // GitHubHostKeys are GitHub's SSH host keys, as published at
@@ -272,12 +274,12 @@ func (m *Mirror) setup(ctx context.Context) error {
 // remote runs a jj git command that reaches the repository. Its error
 // says what jj and git said.
 func (m *Mirror) remote(ctx context.Context, what string, args ...string) error {
-	stderr := &capWriter{left: 4 << 10}
-	err := m.repo.remote(ctx, pushTimeout, m.env, stderr, slices.Concat(m.config, args)...)
+	var stderr strings.Builder
+	err := m.repo.remote(ctx, pushTimeout, m.env, &limit.Writer{W: &stderr, Left: 4 << 10}, slices.Concat(m.config, args)...)
 	if err == nil {
 		return nil
 	}
-	reason := gitSays(stderr.b.String())
+	reason := gitSays(stderr.String())
 	if reason == "" || errors.Is(err, context.DeadlineExceeded) {
 		reason = err.Error()
 	}
@@ -382,19 +384,6 @@ func (m *Mirror) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Env = m.env
 	cmd.WaitDelay = 5 * time.Second
 	return cmd
-}
-
-// capWriter keeps the first bytes written to it.
-type capWriter struct {
-	b    strings.Builder
-	left int
-}
-
-func (c *capWriter) Write(p []byte) (int, error) {
-	n := min(len(p), c.left)
-	c.b.Write(p[:n])
-	c.left -= n
-	return len(p), nil
 }
 
 // gitSays turns jj's and git's error output into one short line, without

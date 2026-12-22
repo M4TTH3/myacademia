@@ -17,6 +17,7 @@ import (
 
 	"myacademia/internal/auth"
 	"myacademia/internal/skills"
+	"myacademia/internal/vault"
 )
 
 // bearer adds an API key to every request of an MCP client.
@@ -144,6 +145,23 @@ func TestMCPRecoversPanics(t *testing.T) {
 	}
 }
 
+// A tool call that panics fails alone: the server goes on.
+func TestMCPToolPanics(t *testing.T) {
+	ts := newTestServer(t)
+	key, _ := ts.createKey(ts.signIn(), "claude", false)
+	cs := connectMCP(t, ts, key)
+	ts.s.vault.Observe(func(_ context.Context, c vault.Change) {
+		if c.Path == "boom.md" {
+			panic("boom")
+		}
+	})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "write_file", Arguments: map[string]any{"path": "boom.md", "content": "x"}})
+	if err == nil && !res.IsError {
+		t.Fatal("the panic was not reported")
+	}
+	ok(t, cs, "write_file", map[string]any{"path": "after.md", "content": "x"}, nil)
+}
+
 func TestMCPInstructionsFit(t *testing.T) {
 	// Clients cut instructions at 4,096 characters, notes added at connect time included.
 	if n := len(mcpInstructions + mcpReadOnlyNote); n > 3000 {
@@ -196,6 +214,12 @@ func TestMCPFileTools(t *testing.T) {
 	var e struct{ Hash string }
 	ok(t, cs, "edit_file", map[string]any{"path": note, "oldText": "PageRank?", "newText": "PageRank?\nA. A random surfer's stationary distribution.", "baseHash": w.Hash}, &e)
 	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "missing", "newText": "x", "baseHash": e.Hash}, "not_found:")
+	// Text found twice says so, and changes nothing without replaceAll.
+	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": "Q", "newText": "x", "baseHash": e.Hash}, "ambiguous:")
+	ok(t, cs, "read_file", map[string]any{"path": note}, &meta)
+	if meta.Hash != e.Hash {
+		t.Fatal("a refused edit changed the file")
+	}
 	// The size is checked before the replacement is built.
 	big := strings.Repeat("b", testMaxUpload/4)
 	fails(t, cs, "edit_file", map[string]any{"path": note, "oldText": " ", "newText": big, "baseHash": e.Hash, "replaceAll": true}, "too_large:")

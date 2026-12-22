@@ -1,6 +1,8 @@
 package syntax
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -11,87 +13,57 @@ import (
 
 // plugin is what a call to one plugin may look like.
 type plugin struct {
-	forms map[Form][]string // the commands each form takes, "" for none, "*" for any
-	attrs map[string]func(string) bool
-	arg   bool // whether a block takes text after its braces
-	usage string
-	body  func(Node) string // why the body is refused, "" if it is fine
+	Forms   map[Form][]string  `json:"forms"` // the commands each form takes, "" for none, "*" for any
+	Attrs   map[string]pattern `json:"attrs"`
+	Arg     bool               `json:"arg"` // whether a block takes text after its braces
+	Usage   string             `json:"usage"`
+	Body    string             `json:"body"`    // the check in bodies the body must pass, "" for none
+	Problem string             `json:"problem"` // what to say when it does not, BODY standing for it
 }
 
-var plugins = map[string]plugin{
-	"math": {
-		forms: map[Form][]string{Inline: {"", "display"}, Fence: {""}},
-		usage: "{math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block",
-		body: func(n Node) string {
-			if trim(n.Body) == "" {
-				return "the math is empty"
-			}
-			return ""
-		},
-	},
-	"link": {
-		forms: map[Form][]string{Inline: {""}},
-		usage: "{link}`Note`, {link}`Note#Heading` or {link}`shown text <Note#Heading>`",
-		body: func(n Node) string {
-			if _, p, f := Target(n.Body); p == "" && f == "" {
-				return "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`"
-			}
-			return ""
-		},
-	},
-	"embed": {
-		forms: map[Form][]string{Inline: {""}},
-		attrs: map[string]func(string) bool{"width": isSize, "height": isSize},
-		usage: "{embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`",
-		body: func(n Node) string {
-			if _, p, _ := Target(n.Body); p == "" {
-				return "the embed names no file. Write {embed}`deck.pdf#page=3` or {embed}`diagram.png`"
-			}
-			return ""
-		},
-	},
-	"due":   datePlugin("due"),
-	"start": datePlugin("start"),
-	"done":  datePlugin("done"),
-	"time": {
-		forms: map[Form][]string{Inline: {""}},
-		usage: "{time}`16:00`",
-		body: func(n Node) string {
-			if !validTime(n.Body) {
-				return `"` + n.Body + "\" is not a time. Write HH:MM on a 24-hour clock, such as {time}`16:00`"
-			}
-			return ""
-		},
-	},
-	"callout": {
-		forms: map[Form][]string{Container: {"*"}},
-		attrs: map[string]func(string) bool{"fold": func(v string) bool { return v == "open" || v == "closed" }},
-		arg:   true,
-		usage: ":::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::",
-	},
-	"schedule": {
-		forms: map[Form][]string{Fence: {"list", "info"}, Container: {"course"}},
-		attrs: map[string]func(string) bool{"code": isCode},
-		arg:   true,
-		usage: scheduleUsage,
-		body:  checkSchedule,
-	},
-	"weight": {
-		forms: map[Form][]string{Inline: {""}},
-		usage: "{weight}`Assignments`, naming a row of the course's weight lines",
-		body: func(n Node) string {
-			if trim(n.Body) == "" {
-				return "the weight names no row. Write {weight}`Assignments`"
-			}
-			return ""
-		},
-	},
+// pattern is a regular expression that means the same in Go and JavaScript.
+type pattern struct{ *regexp.Regexp }
+
+func (p *pattern) UnmarshalText(b []byte) (err error) {
+	p.Regexp, err = regexp.Compile(string(b))
+	return err
 }
 
-const scheduleUsage = "a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::"
+// The web app reads the same table (web/src/markdown/plugins.ts).
+//
+//go:embed plugins.json
+var pluginsJSON []byte
+
+var plugins = func() map[string]plugin {
+	var m map[string]plugin
+	if err := json.Unmarshal(pluginsJSON, &m); err != nil {
+		panic(err)
+	}
+	return m
+}()
+
+// bodies are the checks a plugin may ask of its body.
+var bodies = map[string]func(string) bool{
+	"text":   func(b string) bool { return trim(b) != "" },
+	"target": func(b string) bool { _, p, f := Target(b); return p != "" || f != "" },
+	"file":   func(b string) bool { _, p, _ := Target(b); return p != "" },
+	"date":   ValidDate,
+	"time":   validTime,
+}
+
+// checkBody gives why n's body is refused, "" if it is fine.
+func (p plugin) checkBody(n Node) string {
+	if p.Body == "schedule" {
+		return checkSchedule(n, p.Usage)
+	}
+	if ok := bodies[p.Body]; ok == nil || ok(n.Body) {
+		return ""
+	}
+	return strings.Replace(p.Problem, "BODY", n.Body, 1)
+}
 
 // checkSchedule checks a schedule call's code, text after its braces and body.
-func checkSchedule(n Node) string {
+func checkSchedule(n Node, usage string) string {
 	if n.Command == "course" {
 		if n.Attr("code") == "" {
 			return "the course has no code. Write :::{schedule:course code=CS451} Data-Intensive Distributed Computing"
@@ -99,33 +71,16 @@ func checkSchedule(n Node) string {
 		return ""
 	}
 	if n.Arg != "" {
-		return fmt.Sprintf("{%s} takes nothing after the braces. Use %s", callName(n), scheduleUsage)
+		return fmt.Sprintf("{%s} takes nothing after the braces. Use %s", callName(n), usage)
 	}
 	if len(n.Attrs) > 0 {
-		return fmt.Sprintf("{%s} takes no %s. Use %s", callName(n), n.Attrs[0].Key, scheduleUsage)
+		return fmt.Sprintf("{%s} takes no %s. Use %s", callName(n), n.Attrs[0].Key, usage)
 	}
 	if n.Command == "info" {
 		_, err := ReadInfo(n.Body)
 		return err
 	}
 	return checkList(n.Body)
-}
-
-var code = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,19}$`)
-
-func isCode(v string) bool { return code.MatchString(v) }
-
-func datePlugin(name string) plugin {
-	return plugin{
-		forms: map[Form][]string{Inline: {""}},
-		usage: "{" + name + "}`2026-10-26`",
-		body: func(n Node) string {
-			if !ValidDate(n.Body) {
-				return `"` + n.Body + "\" is not a date. Write YYYY-MM-DD, such as {" + name + "}`2026-10-26`"
-			}
-			return ""
-		},
-	}
 }
 
 // names lists the plugins.
@@ -148,34 +103,28 @@ func check(n *Node) {
 		n.Err = fmt.Sprintf("unknown plugin {%s}. The plugins are %s", n.Name, strings.Join(names(), ", "))
 		return
 	}
-	cmds, ok := p.forms[n.Form]
+	cmds, ok := p.Forms[n.Form]
 	if !ok || !(slices.Contains(cmds, n.Command) || (n.Command != "" && slices.Contains(cmds, "*"))) {
-		n.Err = fmt.Sprintf("{%s} is not written this way. Use %s", callName(*n), p.usage)
+		n.Err = fmt.Sprintf("{%s} is not written this way. Use %s", callName(*n), p.Usage)
 		return
 	}
-	if n.Arg != "" && !p.arg {
-		n.Err = fmt.Sprintf("{%s} takes nothing after the braces. Use %s", callName(*n), p.usage)
+	if n.Arg != "" && !p.Arg {
+		n.Err = fmt.Sprintf("{%s} takes nothing after the braces. Use %s", callName(*n), p.Usage)
 		return
 	}
 	for _, a := range n.Attrs {
-		ok, known := p.attrs[a.Key]
+		allowed, known := p.Attrs[a.Key]
 		switch {
 		case !known:
-			n.Err = fmt.Sprintf("{%s} takes no %s. Use %s", n.Name, a.Key, p.usage)
+			n.Err = fmt.Sprintf("{%s} takes no %s. Use %s", n.Name, a.Key, p.Usage)
 			return
-		case !ok(a.Value):
-			n.Err = fmt.Sprintf("%s=%s is not allowed. Use %s", a.Key, a.Value, p.usage)
+		case !allowed.MatchString(a.Value):
+			n.Err = fmt.Sprintf("%s=%s is not allowed. Use %s", a.Key, a.Value, p.Usage)
 			return
 		}
 	}
-	if p.body != nil {
-		n.Err = p.body(*n)
-	}
+	n.Err = p.checkBody(*n)
 }
-
-var size = regexp.MustCompile(`^[1-9][0-9]{0,3}$`)
-
-func isSize(v string) bool { return size.MatchString(v) }
 
 // ValidDate reports whether s is a date written YYYY-MM-DD.
 func ValidDate(s string) bool {
@@ -305,7 +254,7 @@ func ReadInfo(body string) (Info, string) {
 // Link is a link or embed in a note.
 type Link struct {
 	Path     string // as written, "" for a heading in the same note
-	Fragment string // heading, ^block or page=N
+	Fragment string // heading or page=N
 	Embed    bool
 }
 

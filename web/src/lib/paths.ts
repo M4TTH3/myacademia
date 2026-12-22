@@ -1,23 +1,12 @@
 // Vault paths are "/"-separated, relative to the vault root, "" for the root.
 
+import table from "../../../internal/vault/kinds.json" with { type: "json" };
+
 type Kind = "markdown" | "text" | "html" | "svg" | "pdf" | "image" | "audio" | "video" | "other";
 
-// Mirrors the server's extension allowlist in internal/vault/kind.go.
-const kinds: Record<string, Kind> = {
-  md: "markdown", markdown: "markdown",
-  html: "html", htm: "html",
-  svg: "svg",
-  pdf: "pdf",
-  png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", avif: "image",
-  mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio",
-  mp4: "video", webm: "video",
-  csv: "text", json: "text",
-};
-for (const e of ["txt", "tsv", "yaml", "yml", "toml", "ini", "cfg", "log", "tex", "bib", "sty", "cls", "xml", "css",
-  "py", "go", "js", "ts", "java", "c", "h", "cc", "cpp", "hpp", "rs", "sh", "sql", "r", "m", "jl", "hs", "ml",
-  "scala", "kt", "swift", "canvas"]) {
-  kinds[e] = "text";
-}
+// The server decides by the same list (internal/vault/kind.go).
+const kinds = new Map(Object.entries(table).flatMap(([kind, types]) =>
+  Object.values(types).flat().map((e): [string, Kind] => [e, kind as Kind])));
 
 export function ext(p: string): string {
   const name = baseName(p);
@@ -26,7 +15,7 @@ export function ext(p: string): string {
 }
 
 export function kindOf(p: string): Kind {
-  return kinds[ext(p)] ?? "other";
+  return kinds.get(ext(p)) ?? "other";
 }
 
 export function baseName(p: string): string {

@@ -13,8 +13,7 @@ import (
 	"myacademia/internal/vault"
 )
 
-// maxScheduleBody caps a schedule request. A sync may carry many event ids.
-const maxScheduleBody = 256 << 10
+const maxScheduleBody = 16 << 10
 
 var (
 	errNotSchedule = &schedule.InputError{Msg: "path must be a Schedule.md"}
@@ -31,34 +30,9 @@ func (s *Server) getSchedule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snap)
 }
 
-type addItemRequest struct {
-	Path     string `json:"path"`
-	Course   string `json:"course"`
-	Title    string `json:"title"`
-	Due      string `json:"due"`
-	Time     string `json:"time"`
-	Start    string `json:"start"`
-	Weight   string `json:"weight"`
-	BaseHash string `json:"baseHash"`
-}
-
 type itemWritten struct {
 	Item schedule.Item `json:"item"`
 	File vault.Written `json:"file"`
-}
-
-func (s *Server) addScheduleItem(w http.ResponseWriter, r *http.Request) {
-	var req addItemRequest
-	if !decodeJSON(w, r, maxScheduleBody, &req) {
-		return
-	}
-	it, file, err := s.addItem(r.Context(), actor(r), req.Path, req.Course,
-		schedule.NewItem{Title: req.Title, Due: req.Due, Time: req.Time, Start: req.Start, Weight: req.Weight}, req.BaseHash)
-	if err != nil {
-		s.vaultError(w, r, "add schedule item", err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, itemWritten{it, file})
 }
 
 type updateItemRequest struct {
@@ -85,34 +59,6 @@ func (s *Server) updateScheduleItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, itemWritten{it, file})
-}
-
-func (s *Server) scheduleChanges(w http.ResponseWriter, r *http.Request) {
-	feed, err := s.schedule.Changes(r.Context(), r.URL.Query().Get("target"))
-	if err != nil {
-		s.vaultError(w, r, "schedule changes", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, feed)
-}
-
-type syncRequest struct {
-	Target string            `json:"target"`
-	Cursor int64             `json:"cursor"`
-	Events map[string]string `json:"events"`
-}
-
-func (s *Server) scheduleSync(w http.ResponseWriter, r *http.Request) {
-	var req syncRequest
-	if !decodeJSON(w, r, maxScheduleBody, &req) {
-		return
-	}
-	t, err := s.schedule.Ack(r.Context(), req.Target, req.Cursor, req.Events)
-	if err != nil {
-		s.vaultError(w, r, "record schedule sync", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
 }
 
 // addItem adds a deadline under a course, through the normal write path.

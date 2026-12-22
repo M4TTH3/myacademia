@@ -48,6 +48,60 @@ func TestOpenCreatesLayoutAndMigrates(t *testing.T) {
 	}
 }
 
+// A database from the first release, with data in it, comes through every
+// migration with that data.
+func TestUpgradeKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "x.db")
+	all := migrations
+	defer func() { migrations = all }()
+	// What a release at each version could have stored.
+	added := map[int]string{
+		1: `INSERT INTO sessions VALUES ('s', 1, 2); INSERT INTO api_keys VALUES (7, 'claude', 'h', 0, 1, NULL)`,
+		2: `INSERT INTO files VALUES (1, 'a.md', 'a', 1, 1, 'h', 'A'); INSERT INTO files_fts (rowid, path, title, body) VALUES (1, 'a.md', 'A', 'text');
+			INSERT INTO vault_changes VALUES (1, 1, 'web', 'write', 'a.md', '', '')`,
+		3: `INSERT INTO schedules VALUES ('Schedule.md', 'h', 1, '{}'); INSERT INTO schedule_items VALUES ('i', 'Schedule.md', 0, '{}');
+			INSERT INTO schedule_changes VALUES (1, 1, 'i', 'added', '{}')`,
+		4: `INSERT INTO session_bindings VALUES ('web', 'Graphs', 1)`,
+		5: `INSERT INTO vault_log VALUES (1, 1, 'web', 'write', 'a.md', ''); UPDATE api_keys SET connected_at = 5`,
+		6: `INSERT INTO upload_keys VALUES ('u', 7, 'f', 1)`,
+		7: `INSERT INTO workspaces VALUES ('', '{}', 3, 1)`,
+	}
+	for v := 1; v <= len(all); v++ {
+		migrations = all[:v]
+		db, err := OpenDB(ctx, path)
+		if err != nil {
+			t.Fatalf("to version %d: %v", v, err)
+		}
+		if _, err := db.Exec(added[v]); err != nil {
+			t.Fatalf("data at version %d: %v", v, err)
+		}
+		db.Close()
+	}
+	db, err := OpenDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for q, want := range map[string]string{
+		`SELECT name || connected_at FROM api_keys WHERE id = 7`:          "claude5",
+		`SELECT token_hash FROM sessions`:                                 "s",
+		`SELECT path || parser FROM files`:                                "a.md0",
+		`SELECT actor FROM vault_changes`:                                 "web",
+		`SELECT kind FROM schedule_changes`:                               "added",
+		`SELECT session FROM session_bindings`:                            "Graphs",
+		`SELECT op FROM vault_log`:                                        "write",
+		`SELECT folder FROM upload_keys`:                                  "f",
+		`SELECT version FROM workspaces WHERE current = 1`:                "3",
+		`SELECT count(*) FROM schedules JOIN schedule_items USING (path)`: "1",
+	} {
+		var got string
+		if err := db.QueryRow(q).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", q, got, err, want)
+		}
+	}
+}
+
 func TestRefusesNewerSchema(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "x.db")

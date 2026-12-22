@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"myacademia/internal/limit"
 )
 
 // The fixed identity on every commit the server makes.
@@ -249,7 +251,7 @@ func (r *Repo) execEnv(ctx context.Context, timeout time.Duration, env []string,
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
 	var out bytes.Buffer
-	lw := &limitedWriter{w: &out, left: maxOutput}
+	lw := &limit.Writer{W: &out, Left: maxOutput, Err: errTooMuchOutput}
 	cmd.Stdout = w
 	if w == nil {
 		cmd.Stdout = lw
@@ -259,7 +261,7 @@ func (r *Repo) execEnv(ctx context.Context, timeout time.Duration, env []string,
 		switch {
 		case ctx.Err() != nil:
 			return nil, fmt.Errorf("jj %s did not finish: %w", subcommand(args), ctx.Err())
-		case lw.over:
+		case lw.Over:
 			return nil, fmt.Errorf("jj %s: %w", subcommand(args), errTooMuchOutput)
 		}
 		code := -1
@@ -292,21 +294,6 @@ func subcommand(args []string) string {
 }
 
 var errTooMuchOutput = errors.New("jj printed too much")
-
-type limitedWriter struct {
-	w    io.Writer
-	left int
-	over bool
-}
-
-func (l *limitedWriter) Write(p []byte) (int, error) {
-	if len(p) > l.left {
-		l.over = true
-		return 0, errTooMuchOutput
-	}
-	l.left -= len(p)
-	return l.w.Write(p)
-}
 
 // fileset matches exactly the vault path p. Quoted after root-file:, every
 // character of p is literal and the argument never starts with a dash.

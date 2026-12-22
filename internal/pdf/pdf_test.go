@@ -135,6 +135,26 @@ func TestTimeoutAndMissing(t *testing.T) {
 	}
 }
 
+// With every slot taken a call waits, and gives up at the timeout.
+func TestSlots(t *testing.T) {
+	p := look(t)
+	p.timeout = time.Second
+	if cap(p.slots) != parallel {
+		t.Fatalf("%d slots", cap(p.slots))
+	}
+	for range parallel {
+		p.slots <- struct{}{}
+	}
+	if _, err := p.Page(context.Background(), open(t, sample), 1); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("ran without a slot: %v", err)
+	}
+	<-p.slots
+	p.timeout = Timeout
+	if _, err := p.Page(context.Background(), open(t, sample), 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Calls beyond the slots wait their turn, and each gets its own page.
 func TestParallel(t *testing.T) {
 	p := look(t)

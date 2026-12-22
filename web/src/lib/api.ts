@@ -246,7 +246,6 @@ export const api = {
   setAliases: (id: string, aliases: { path: string; alias: string }[]) =>
     request<SessionDetail>("POST", `/api/sessions/${encodeURIComponent(id)}/aliases`, { aliases }),
   /** Records the web app's edits in a session, or stops when id is "". */
-  attachSession: (id: string) => request<{ current: string }>("POST", "/api/sessions/current", { session: id }),
   workspace: () => request<Record<string, unknown>>("GET", "/api/workspace"),
   saveWorkspace: (session: string, baseVersion: number, workspace: Workspace, keepalive: boolean) =>
     request<{ version: number }>("PUT", "/api/workspace", { session, baseVersion, workspace }, keepalive),

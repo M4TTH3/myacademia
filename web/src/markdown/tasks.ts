@@ -5,7 +5,7 @@ import { parse } from "./parse.ts";
 import { meta, type CallMeta } from "./syntax.ts";
 
 // A list item may start inside another, as in "- - [ ] A1", like the server's taskRE.
-const taskLine = /^(\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:>\s*)*)*?(?:[-*+]|\d+[.)])\s+\[)(.)(\].*)$/;
+const taskLine = /^(\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:>\s*)*)*?(?:[-*+]|\d+[.)])\s+\[)(.)(\](?:\s.*)?)$/;
 const doneDate = /[ \t]*\{done\}`[^`\n]*`/g;
 
 /** Today in the reader's own time zone, as YYYY-MM-DD. */

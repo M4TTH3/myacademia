@@ -107,6 +107,19 @@ func TestUploadKey(t *testing.T) {
 		t.Fatalf("replaced file reads %q", w.Body)
 	}
 
+	// Not while the user has it open in the editor, even with the right hash.
+	open := "Fall 2026/CS451/Images/a.png"
+	expect(t, ts.do(req{method: "PUT", path: api("leases", open), session: s}), http.StatusOK)
+	bases, _ = json.Marshal(map[string]string{"Images/a.png": vault.HashBytes([]byte("PNG 2"))})
+	w = ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", map[string]string{"baseHashes": string(bases)}, map[string]string{"Images/a.png": "PNG 3"})
+	if p := decode[problem](t, w); w.Code < 400 || len(p.Files) != 1 || p.Files[0].Code != "busy" {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+	if w := ts.do(req{method: "GET", path: api("raw", open), session: s}); w.Body.String() != "PNG 2" {
+		t.Fatalf("a file open in the editor was replaced with %q", w.Body)
+	}
+	expect(t, ts.do(req{method: "DELETE", path: api("leases", open), session: s}), http.StatusNoContent)
+
 	// A note is checked as Claude's writes over MCP are, and nothing is
 	// written. The user's own uploads are not checked.
 	w = ts.uploadAs(fresh("Fall 2026/CS451").Key, "Fall 2026/CS451", nil, map[string]string{"ok.png": "x", "Notes/Graphs.md": "See [[Lectures]]."})

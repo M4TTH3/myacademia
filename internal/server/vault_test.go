@@ -264,7 +264,6 @@ func TestReadOnlyKeyOnVault(t *testing.T) {
 		{method: "POST", path: api("upload", "")},
 		{method: "PUT", path: api("leases", "a.md")},
 		{method: "DELETE", path: api("leases", "a.md")},
-		{method: "POST", path: "/api/index/rebuild"},
 		{method: "POST", path: api("restore", "a.md"), body: map[string]string{"version": strings.Repeat("a", 40)}},
 		{method: "POST", path: "/api/checkpoint", body: map[string]string{"message": "x"}},
 	}
@@ -300,6 +299,10 @@ func TestLeaseMakesKeyWritesBusy(t *testing.T) {
 	expect(t, ts.do(req{method: "DELETE", path: api("files", "a.md") + "?baseHash=" + f.Hash, key: rw}), http.StatusLocked)
 	expect(t, ts.do(req{method: "PUT", path: api("leases", "a.md"), key: rw}), http.StatusLocked)
 	expect(t, ts.do(req{method: "DELETE", path: api("leases", "a.md"), key: rw}), http.StatusLocked)
+	// Every other file is free, whatever its name.
+	for _, p := range []string{"b.md", "a.md.txt", "a.m", "A.md", "a/a.md"} {
+		ts.put(nil, rw, p, "x", "", http.StatusCreated)
+	}
 
 	// The holder saves, renews and releases. Then the key can write.
 	g := ts.put(s, "", "a.md", "two", f.Hash, http.StatusOK)
@@ -505,11 +508,6 @@ func TestSearchAndLinksRoutes(t *testing.T) {
 	}](t, ts.do(req{method: "GET", path: api("links", "Other.md"), session: s}))
 	if len(links.Backlinks) != 1 || links.Backlinks[0].Path != "notes/Graphs.md" {
 		t.Fatalf("backlinks: %+v", links)
-	}
-	w := ts.do(req{method: "POST", path: "/api/index/rebuild", session: s})
-	expect(t, w, http.StatusOK)
-	if st := decode[struct{ Files int }](t, w); st.Files != 2 {
-		t.Fatalf("rebuild: %s", w.Body)
 	}
 	// The search query never reaches the log.
 	ts.do(req{method: "GET", path: "/api/search?q=secret-search-words", session: s})

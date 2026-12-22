@@ -13,7 +13,7 @@ import { api, ApiError, why, type FileData, type SessionDetail, type SessionFile
 import { onVaultEvent } from "../lib/events.ts";
 import { baseName, displayName, fileUrl, parentOf } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
-import { reloadSessions, sessionSummary, sessionUrl, useSessions } from "../lib/sessions.ts";
+import { sessionSummary, sessionUrl, useSessions } from "../lib/sessions.ts";
 import { enterSession, useWs } from "../lib/tabs.ts";
 import { relative } from "../lib/time.ts";
 import { parse } from "../markdown/parse.ts";
@@ -171,7 +171,6 @@ export function SessionView({ id }: { id: string }) {
   for (let p = byId.get(detail.parent), n = 0; p && n < 20; p = byId.get(p.parent), n++) {
     up.unshift({ label: p.title, href: sessionUrl(p.id) });
   }
-  const attached = state?.current === detail.id;
   const cls = detail.course ? app.codeClass(detail.course) : "";
 
   const copyPrompt = () => {
@@ -185,16 +184,6 @@ export function SessionView({ id }: { id: string }) {
       if (!recap) await api.write(detail.recap, `# ${detail.title}\n\n`);
       requestEdit(detail.recap);
       navigate(fileUrl(detail.recap));
-    } catch (e) {
-      toast(why(e));
-    }
-  };
-
-  const attach = async (on: boolean) => {
-    try {
-      await api.attachSession(on ? detail.id : "");
-      reloadSessions();
-      toast(on ? "Your edits here are now recorded in this session." : "Your edits are no longer recorded in a session.");
     } catch (e) {
       toast(why(e));
     }
@@ -219,9 +208,6 @@ export function SessionView({ id }: { id: string }) {
         </button>
         <button className="btn" type="button" onClick={editRecap}>Edit recap</button>
         <Menu label="More actions">
-          <button type="button" onClick={() => attach(!attached)}>
-            <Icon name="edit" />{attached ? "Stop recording my edits" : "Record my edits here"}
-          </button>
           <a href={fileUrl(detail.folder)}><Icon name="folder" />Open its folder</a>
         </Menu>
       </Bar>
@@ -231,15 +217,9 @@ export function SessionView({ id }: { id: string }) {
             <h1>{detail.title}</h1>
             <p className="session-meta">{detail.course && <span className="dot" />}{meta}</p>
           </header>
-          {(attached || detail.problem) && (
+          {detail.problem && (
             <div className="read-top">
-              {attached && (
-                <p className="lease">
-                  Your edits in the web app are recorded in this session.{" "}
-                  <button className="btn btn-quiet" type="button" onClick={() => attach(false)}>Stop</button>
-                </p>
-              )}
-              {detail.problem && <div className="notice is-strong" role="alert"><span>{detail.problem}</span></div>}
+              <div className="notice is-strong" role="alert"><span>{detail.problem}</span></div>
             </div>
           )}
           <article className="prose recap">

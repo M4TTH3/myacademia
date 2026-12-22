@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"myacademia/internal/limit"
 )
 
 // Op names a kind of change.
@@ -91,7 +93,7 @@ func (v *Vault) Stage(p string, fill func(io.Writer) error) (*Staged, error) {
 	}
 	s := &Staged{v: v, Path: p, tmp: tmp}
 	h := sha256.New()
-	lw := &limitWriter{w: io.MultiWriter(f, h), left: v.maxFile}
+	lw := &limit.Writer{W: io.MultiWriter(f, h), Left: v.maxFile, Err: ErrTooLarge}
 	err = fill(lw)
 	if err == nil {
 		err = f.Sync()
@@ -101,12 +103,12 @@ func (v *Vault) Stage(p string, fill func(io.Writer) error) (*Staged, error) {
 	}
 	if err != nil {
 		s.Discard()
-		if lw.over {
+		if lw.Over {
 			return nil, ErrTooLarge
 		}
 		return nil, err
 	}
-	s.Hash, s.Size = hex.EncodeToString(h.Sum(nil)), v.maxFile-lw.left
+	s.Hash, s.Size = hex.EncodeToString(h.Sum(nil)), v.maxFile-lw.Left
 	return s, nil
 }
 
@@ -130,22 +132,6 @@ func folderError(err error) error {
 		return ErrNotFolder
 	}
 	return err
-}
-
-type limitWriter struct {
-	w    io.Writer
-	left int64
-	over bool
-}
-
-func (l *limitWriter) Write(p []byte) (int, error) {
-	if int64(len(p)) > l.left {
-		l.over = true
-		return 0, ErrTooLarge
-	}
-	n, err := l.w.Write(p)
-	l.left -= int64(n)
-	return n, err
 }
 
 // Put is one staged file to commit.

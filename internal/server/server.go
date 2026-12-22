@@ -211,7 +211,6 @@ var routes = []route{
 	// Index.
 	{"GET /api/search", signedIn, (*Server).search},
 	{"GET /api/links/{path...}", signedIn, (*Server).links},
-	{"POST /api/index/rebuild", signedIn, (*Server).rebuildIndex},
 
 	// History.
 	{"GET /api/history/{path...}", signedIn, (*Server).fileHistory},
@@ -222,18 +221,14 @@ var routes = []route{
 
 	{"GET /api/events", signedIn, (*Server).events},
 
-	// The schedule parsed from each Schedule.md, edits to single items, and
-	// the change feed for calendar sync.
+	// The schedule parsed from each Schedule.md, and edits to single items.
+	// Adding items and calendar sync are MCP tools only.
 	{"GET /api/schedule", signedIn, (*Server).getSchedule},
-	{"POST /api/schedule/items", signedIn, (*Server).addScheduleItem},
 	{"POST /api/schedule/items/{id}", signedIn, (*Server).updateScheduleItem},
-	{"GET /api/schedule/changes", signedIn, (*Server).scheduleChanges},
-	{"POST /api/schedule/sync", signedIn, (*Server).scheduleSync},
 
 	// Learning sessions: folders under Sessions/ with what they touched and
 	// a recap. "current" is the session the caller's changes are recorded in.
 	{"GET /api/sessions", signedIn, (*Server).listSessions},
-	{"POST /api/sessions/current", signedIn, (*Server).attachSession},
 	{"GET /api/sessions/{id}", signedIn, (*Server).getSession},
 	{"POST /api/sessions/{id}/aliases", signedIn, (*Server).setAliases},
 

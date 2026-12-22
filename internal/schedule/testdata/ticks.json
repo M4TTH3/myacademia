@@ -1,0 +1,18 @@
+[
+  {"name": "with a due date", "src": "- [ ] A4 {due}`2026-11-04`", "done": false,
+   "ticked": "- [x] A4 {due}`2026-11-04` {done}`2026-11-03`", "unticked": "- [ ] A4 {due}`2026-11-04`"},
+  {"name": "done already", "src": "- [x] A1 {done}`2026-10-05` {due}`2026-10-05`", "done": true,
+   "ticked": "- [x] A1 {due}`2026-10-05` {done}`2026-11-03`", "unticked": "- [ ] A1 {due}`2026-10-05`"},
+  {"name": "two done dates", "src": "- [x] a {done}`2026-01-01` {done}`2026-01-02`", "done": true,
+   "ticked": "- [x] a {done}`2026-11-03`", "unticked": "- [ ] a"},
+  {"name": "capital X", "src": "* [X] a", "done": true, "ticked": "* [x] a {done}`2026-11-03`", "unticked": "* [ ] a"},
+  {"name": "cancelled", "src": "+ [-] a", "done": true, "ticked": "+ [x] a {done}`2026-11-03`", "unticked": "+ [ ] a"},
+  {"name": "numbered", "src": "12) [ ] a", "done": false, "ticked": "12) [x] a {done}`2026-11-03`", "unticked": "12) [ ] a"},
+  {"name": "quoted", "src": "> - [ ] a", "done": false, "ticked": "> - [x] a {done}`2026-11-03`", "unticked": "> - [ ] a"},
+  {"name": "nested", "src": "1. > - [ ] a", "done": false, "ticked": "1. > - [x] a {done}`2026-11-03`", "unticked": "1. > - [ ] a"},
+  {"name": "a box in the title", "src": "- [ ] [x] a", "done": false, "ticked": "- [x] [x] a {done}`2026-11-03`", "unticked": "- [ ] [x] a"},
+  {"name": "trailing spaces", "src": "- [ ] a  ", "done": false, "ticked": "- [x] a {done}`2026-11-03`  ", "unticked": "- [ ] a  "},
+  {"name": "an open backtick", "src": "- [ ] a `b", "done": false, "ticked": "- [x] a `b", "unticked": "- [ ] a `b"},
+  {"name": "not a task", "src": "- a [ ] b"},
+  {"name": "no space after the box", "src": "- [ ]a"}
+]

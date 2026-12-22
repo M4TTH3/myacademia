@@ -248,7 +248,7 @@ func TestResumeCloseAndAttach(t *testing.T) {
 		t.Fatalf("resume: %+v %v", r, err)
 	}
 
-	// The web app attaches its edits to a session. Closing ends it for everyone.
+	// Entering a session attaches the web app's edits to it. Closing ends it for everyone.
 	if err := f.s.Attach(ctx, "web", "nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("attach missing: %v", err)
 	}

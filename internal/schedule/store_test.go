@@ -267,17 +267,14 @@ func TestRetitledItemKeepsItsEvent(t *testing.T) {
 	}
 }
 
-func TestFeedSurvivesRebuild(t *testing.T) {
+func TestFeedSurvivesANewParser(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.write("T/Schedule.md", feedSchedule)
 	first := f.feed("google-calendar")
 	f.ack("google-calendar", first.Cursor, nil)
 
-	// A rebuilt index and a newer parser read the same items: nothing to sync.
-	if _, err := f.idx.Rebuild(ctx); err != nil {
-		t.Fatal(err)
-	}
+	// A newer parser reads the same items: nothing to sync.
 	f.db.DB.Exec(`UPDATE schedules SET parser = 0`)
 	if err := f.s.Reconcile(ctx); err != nil {
 		t.Fatal(err)

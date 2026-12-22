@@ -1,0 +1,64 @@
+{
+  "math": {
+    "forms": {"inline": ["", "display"], "fence": [""]},
+    "usage": "{math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block",
+    "body": "text",
+    "problem": "the math is empty"
+  },
+  "link": {
+    "forms": {"inline": [""]},
+    "usage": "{link}`Note`, {link}`Note#Heading` or {link}`shown text <Note#Heading>`",
+    "body": "target",
+    "problem": "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`"
+  },
+  "embed": {
+    "forms": {"inline": [""]},
+    "attrs": {"width": "^[1-9][0-9]{0,3}$", "height": "^[1-9][0-9]{0,3}$"},
+    "usage": "{embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`",
+    "body": "file",
+    "problem": "the embed names no file. Write {embed}`deck.pdf#page=3` or {embed}`diagram.png`"
+  },
+  "due": {
+    "forms": {"inline": [""]},
+    "usage": "{due}`2026-10-26`",
+    "body": "date",
+    "problem": "\"BODY\" is not a date. Write YYYY-MM-DD, such as {due}`2026-10-26`"
+  },
+  "start": {
+    "forms": {"inline": [""]},
+    "usage": "{start}`2026-10-26`",
+    "body": "date",
+    "problem": "\"BODY\" is not a date. Write YYYY-MM-DD, such as {start}`2026-10-26`"
+  },
+  "done": {
+    "forms": {"inline": [""]},
+    "usage": "{done}`2026-10-26`",
+    "body": "date",
+    "problem": "\"BODY\" is not a date. Write YYYY-MM-DD, such as {done}`2026-10-26`"
+  },
+  "time": {
+    "forms": {"inline": [""]},
+    "usage": "{time}`16:00`",
+    "body": "time",
+    "problem": "\"BODY\" is not a time. Write HH:MM on a 24-hour clock, such as {time}`16:00`"
+  },
+  "callout": {
+    "forms": {"container": ["*"]},
+    "attrs": {"fold": "^(open|closed)$"},
+    "arg": true,
+    "usage": ":::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
+  },
+  "schedule": {
+    "forms": {"fence": ["list", "info"], "container": ["course"]},
+    "attrs": {"code": "^[A-Za-z0-9][A-Za-z0-9-]{0,19}$"},
+    "arg": true,
+    "usage": "a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::",
+    "body": "schedule"
+  },
+  "weight": {
+    "forms": {"inline": [""]},
+    "usage": "{weight}`Assignments`, naming a row of the course's weight lines",
+    "body": "text",
+    "problem": "the weight names no row. Write {weight}`Assignments`"
+  }
+}

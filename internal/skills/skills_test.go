@@ -194,7 +194,6 @@ func TestUpdateDefaults(t *testing.T) {
 	}
 }
 
-// No file's current default is listed as an earlier one.
 // The defaults now, by hash. Editing one fails this test: add the hash it
 // had to oldDefaults, so a vault still at it gets the new default, then
 // pin the new hash here.
@@ -234,6 +233,7 @@ func TestCurrentDefaults(t *testing.T) {
 	}
 }
 
+// No file's current default is listed as an earlier one.
 func TestOldDefaults(t *testing.T) {
 	for h, rel := range oldDefaults {
 		if def, ok := DefaultFile(Dir + "/" + rel); !ok {

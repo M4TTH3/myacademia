@@ -22,7 +22,7 @@ function subscribe(fn: () => void) {
 }
 
 /** Whether every slide is to be drawn, for the printer. */
-export const usePrinting = () => useSyncExternalStore(subscribe, () => printing);
+export const usePrinting = () => useSyncExternalStore(subscribe, () => printing, () => printing);
 
 /** Prints the page once its slides and images are there. */
 export async function printPage() {

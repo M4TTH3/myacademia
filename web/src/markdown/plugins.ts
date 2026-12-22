@@ -1,5 +1,7 @@
-// The plugins notes call, and the checks on each call. They follow internal/syntax/plugins.go,
-// word for word in their messages, so the editor and the MCP tools say the same thing.
+// The checks on each plugin call. They follow internal/syntax/plugins.go, word for word in their
+// messages, so the editor and the MCP tools say the same thing. Both read the plugins from one table.
+
+import table from "../../../internal/syntax/plugins.json" with { type: "json" };
 
 export type Form = "inline" | "fence" | "container";
 
@@ -15,79 +17,37 @@ export interface Call {
 
 interface Plugin {
   forms: Partial<Record<Form, string[]>>; // the commands each form takes, "" for none, "*" for any
-  attrs?: Record<string, (v: string) => boolean>;
+  attrs?: Record<string, string>;         // the pattern each must match
   arg?: boolean;
   usage: string;
-  body?: (c: Call) => string;
+  body?: string;    // the check in bodies the body must pass
+  problem?: string; // what to say when it does not, BODY standing for it
 }
 
-const isSize = (v: string) => /^[1-9][0-9]{0,3}$/.test(v);
+const plugins: Record<string, Plugin> = table as unknown as Record<string, Plugin>;
 
-const scheduleUsage = "a ```{schedule:list} or ```{schedule:info} block, or :::{schedule:course code=CS451} Name around a course, ended by :::";
-
-function datePlugin(name: string): Plugin {
-  return {
-    forms: { inline: [""] },
-    usage: `{${name}}\`2026-10-26\``,
-    body: (c) => (validDate(c.body) ? "" : `"${c.body}" is not a date. Write YYYY-MM-DD, such as {${name}}\`2026-10-26\``),
-  };
-}
-
-const plugins: Record<string, Plugin> = {
-  math: {
-    forms: { inline: ["", "display"], fence: [""] },
-    usage: "{math}`x^2` inline, {math:display}`x^2` for a display, or a ```{math} block",
-    body: (c) => (c.body.trim() === "" ? "the math is empty" : ""),
-  },
-  link: {
-    forms: { inline: [""] },
-    usage: "{link}`Note`, {link}`Note#Heading` or {link}`shown text <Note#Heading>`",
-    body: (c) => {
-      const t = target(c.body);
-      return t.path === "" && t.fragment === "" ? "the link has no target. Write {link}`Note` or {link}`shown text <Note#Heading>`" : "";
-    },
-  },
-  embed: {
-    forms: { inline: [""] },
-    attrs: { width: isSize, height: isSize },
-    usage: "{embed}`deck.pdf#page=3`, {embed width=400}`diagram.png` or {embed}`alt text <diagram.png>`",
-    body: (c) => (target(c.body).path === "" ? "the embed names no file. Write {embed}`deck.pdf#page=3` or {embed}`diagram.png`" : ""),
-  },
-  due: datePlugin("due"),
-  start: datePlugin("start"),
-  done: datePlugin("done"),
-  time: {
-    forms: { inline: [""] },
-    usage: "{time}`16:00`",
-    body: (c) => (validTime(c.body) ? "" : `"${c.body}" is not a time. Write HH:MM on a 24-hour clock, such as {time}\`16:00\``),
-  },
-  callout: {
-    forms: { container: ["*"] },
-    attrs: { fold: (v) => v === "open" || v === "closed" },
-    arg: true,
-    usage: ":::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::",
-  },
-  schedule: {
-    forms: { fence: ["list", "info"], container: ["course"] },
-    attrs: { code: (v) => /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/.test(v) },
-    arg: true,
-    usage: scheduleUsage,
-    body: checkSchedule,
-  },
-  weight: {
-    forms: { inline: [""] },
-    usage: "{weight}`Assignments`, naming a row of the course's weight lines",
-    body: (c) => (c.body.trim() === "" ? "the weight names no row. Write {weight}`Assignments`" : ""),
-  },
+/** The checks a plugin may ask of its body. */
+const bodies: Record<string, (b: string) => boolean> = {
+  text: (b) => b.trim() !== "",
+  target: (b) => target(b).path !== "" || target(b).fragment !== "",
+  file: (b) => target(b).path !== "",
+  date: (b) => validDate(b),
+  time: (b) => validTime(b),
 };
 
+function checkBody(p: Plugin, c: Call): string {
+  if (p.body === "schedule") return checkSchedule(c, p.usage);
+  if (!p.body || bodies[p.body](c.body)) return "";
+  return p.problem!.replace("BODY", () => c.body);
+}
+
 /** Checks a schedule call's code, text after its braces and body. */
-function checkSchedule(c: Call): string {
+function checkSchedule(c: Call, usage: string): string {
   if (c.command === "course") {
     return attrOf(c, "code") === "" ? "the course has no code. Write :::{schedule:course code=CS451} Data-Intensive Distributed Computing" : "";
   }
-  if (c.arg !== "") return `{${callName(c)}} takes nothing after the braces. Use ${scheduleUsage}`;
-  if (c.attrs.length) return `{${callName(c)}} takes no ${c.attrs[0][0]}. Use ${scheduleUsage}`;
+  if (c.arg !== "") return `{${callName(c)}} takes nothing after the braces. Use ${usage}`;
+  if (c.attrs.length) return `{${callName(c)}} takes no ${c.attrs[0][0]}. Use ${usage}`;
   return c.command === "info" ? parseInfo(c.body).err : parseList(c.body).err;
 }
 
@@ -102,7 +62,7 @@ export const attrOf = (c: Call, key: string) => c.attrs.find(([k]) => k === key)
 /** Sets c.err if the call is not one its plugin takes. */
 export function check(c: Call): void {
   if (c.err) return;
-  const p = plugins[c.name];
+  const p = Object.hasOwn(plugins, c.name) ? plugins[c.name] : undefined;
   if (!p) {
     c.err = `unknown plugin {${c.name}}. The plugins are ${names.join(", ")}`;
     return;
@@ -117,17 +77,17 @@ export function check(c: Call): void {
     return;
   }
   for (const [k, v] of c.attrs) {
-    const ok = p.attrs?.[k];
-    if (!ok) {
+    const allowed = p.attrs && Object.hasOwn(p.attrs, k) ? p.attrs[k] : undefined;
+    if (!allowed) {
       c.err = `{${c.name}} takes no ${k}. Use ${p.usage}`;
       return;
     }
-    if (!ok(v)) {
+    if (!new RegExp(allowed).test(v)) {
       c.err = `${k}=${v} is not allowed. Use ${p.usage}`;
       return;
     }
   }
-  if (p.body) c.err = p.body(c);
+  c.err = checkBody(p, c);
 }
 
 const word = /^[a-z][a-z0-9-]*$/;

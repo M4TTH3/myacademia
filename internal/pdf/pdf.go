@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"myacademia/internal/limit"
 )
 
 const (
@@ -150,8 +152,8 @@ var input = func() string {
 var pagesLine = regexp.MustCompile(`(?m)^Pages:\s+(\d+)\s*$`)
 
 // run runs a tool with f as descriptor 3 and returns what it printed, up
-// to limit bytes. over says it printed more, and the tool was stopped.
-func (p *Poppler) run(ctx context.Context, f *os.File, limit int, bin string, args ...string) (out []byte, over bool, err error) {
+// to most bytes. over says it printed more, and the tool was stopped.
+func (p *Poppler) run(ctx context.Context, f *os.File, most int, bin string, args ...string) (out []byte, over bool, err error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, false, err
 	}
@@ -161,11 +163,11 @@ func (p *Poppler) run(ctx context.Context, f *os.File, limit int, bin string, ar
 	cmd.Dir = "/"
 	cmd.WaitDelay = time.Second
 	var buf bytes.Buffer
-	w := &capWriter{w: &buf, left: limit}
+	w := &limit.Writer{W: &buf, Left: int64(most), Err: errOver}
 	cmd.Stdout = w
 	err = cmd.Run()
 	switch {
-	case w.over:
+	case w.Over:
 		// Too much output: the pipe was closed and the tool stopped.
 		return buf.Bytes(), true, nil
 	case ctx.Err() != nil:
@@ -182,20 +184,3 @@ func (p *Poppler) run(ctx context.Context, f *os.File, limit int, bin string, ar
 }
 
 var errOver = errors.New("too much output")
-
-type capWriter struct {
-	w    io.Writer
-	left int
-	over bool
-}
-
-func (c *capWriter) Write(b []byte) (int, error) {
-	if len(b) > c.left {
-		c.over = true
-		c.w.Write(b[:c.left])
-		c.left = 0
-		return 0, errOver
-	}
-	c.left -= len(b)
-	return c.w.Write(b)
-}

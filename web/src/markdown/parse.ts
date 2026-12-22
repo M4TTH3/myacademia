@@ -23,7 +23,7 @@ export function parse(src: string): Parsed {
 
 /** The tokens of the first section headed fragment, or all of them. */
 export function section(tokens: Token[], fragment: string): Token[] {
-  if (!fragment || fragment.startsWith("^")) return tokens;
+  if (!fragment) return tokens;
   const want = slugify(fragment);
   const start = tokens.findIndex((t) => t.type === "heading_open" && attr(t, "id") === want);
   if (start < 0) return tokens;

@@ -10,6 +10,7 @@ import (
 
 	"myacademia/internal/sessions"
 	"myacademia/internal/skills"
+	"myacademia/internal/vault"
 )
 
 type sessionList struct {
@@ -197,20 +198,14 @@ func TestSessionsAPI(t *testing.T) {
 	ro, _ := ts.createKey(s, "reader", true)
 	rw, _ := ts.createKey(s, "claude", false)
 
-	// Attach the web app's edits: they are recorded until it stops.
-	attach := func(sess *session, key, id string, status int) {
-		t.Helper()
-		expect(t, ts.do(req{method: "POST", path: "/api/sessions/current", session: sess, key: key, body: map[string]string{"session": id}}), status)
-	}
-	attach(s, "", "nope", http.StatusNotFound)
-	attach(nil, ro, "CS451 questions", http.StatusForbidden)
-	attach(s, "", "CS451 questions", http.StatusOK)
+	// The web app's edits are recorded from entering a session until leaving it.
+	ts.enter(s, "CS451 questions", http.StatusOK)
 	if l := ts.sessionList(s, "", ""); l.Current != "CS451 questions" || len(l.Sessions) != 1 {
-		t.Fatalf("attached: %+v", l)
+		t.Fatalf("entered: %+v", l)
 	}
 	qaHash = ts.put(s, "", qa, "# Q&A\n\nMine.\n", qaHash, http.StatusOK).Hash
 	ts.upload(s, "Fall 2026/CS451/Attachments", nil, map[string]string{"pic.png": "png"})
-	expect(t, ts.do(req{method: "POST", path: "/api/move", session: s, body: map[string]string{"from": "Fall 2026/CS451/Attachments/pic.png", "to": "Fall 2026/CS451/pic.png", "baseHash": hashOf([]byte("png"))}}), http.StatusOK)
+	expect(t, ts.do(req{method: "POST", path: "/api/move", session: s, body: map[string]string{"from": "Fall 2026/CS451/Attachments/pic.png", "to": "Fall 2026/CS451/pic.png", "baseHash": vault.HashBytes([]byte("png"))}}), http.StatusOK)
 	d := ts.sessionDetail(s, "CS451 questions")
 	if got := touches(d); got[qa] != sessions.Edited || got["Fall 2026/CS451/pic.png"] != sessions.Created || len(got) != 2 {
 		t.Fatalf("web touches %v", got)
@@ -220,10 +215,10 @@ func TestSessionsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.put(nil, rw, "Fall 2026/CS451/From Claude.md", "# Hi\n", "", http.StatusCreated)
-	attach(s, "", "", http.StatusOK)
+	ts.enter(s, "", http.StatusOK)
 	ts.put(s, "", "Fall 2026/CS451/Later.md", "# Later\n", "", http.StatusCreated)
 	if got := touches(ts.sessionDetail(s, "CS451 questions")); got["Fall 2026/CS451/From Claude.md"] != sessions.Created || len(got) != 3 {
-		t.Fatalf("after detaching %v", got)
+		t.Fatalf("after leaving %v", got)
 	}
 
 	// Which sessions touched a file.
@@ -295,7 +290,7 @@ func TestProtectedSkill(t *testing.T) {
 	w = ts.do(req{method: "POST", path: "/api/skills/session-recap/reset", session: s})
 	expect(t, w, http.StatusOK)
 	def, _ := skills.Default("session-recap")
-	if got := decode[fileResp](t, w); got.Hash != hashOf(def) {
+	if got := decode[fileResp](t, w); got.Hash != vault.HashBytes(def) {
 		t.Fatalf("reset: %+v", got)
 	}
 }

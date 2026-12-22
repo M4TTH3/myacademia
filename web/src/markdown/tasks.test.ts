@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { Token } from "markdown-it";
+import { parse } from "./parse.ts";
+import type { TaskInfo } from "./syntax.ts";
 import { setTask, today } from "./tasks.ts";
 
 const src = "# Due\n\n- [ ] A4 Graph Algorithms {due}`2026-11-04`\n- [x] A1 MapReduce {due}`2026-10-05` {done}`2026-10-05`\n";
@@ -40,4 +44,16 @@ test("a lone \\r ends a line, as it does for markdown-it", () => {
 
 test("today is the local date", () => {
   assert.equal(today(new Date(2026, 0, 5, 23, 59)), "2026-01-05");
+});
+
+// The cases the server's tasks are tested against, in internal/schedule/ticks_test.go.
+interface Tick { name: string; src: string; done?: boolean; ticked?: string; unticked?: string }
+const ticks: Tick[] = JSON.parse(readFileSync(new URL("../../../internal/schedule/testdata/ticks.json", import.meta.url), "utf8"));
+
+for (const c of ticks) test("as on the server: " + c.name, () => {
+  assert.equal(setTask(c.src, 0, true, "2026-11-03"), c.ticked ?? null);
+  assert.equal(setTask(c.src, 0, false, "2026-11-03"), c.unticked ?? null);
+  const flat = (ts: Token[]): Token[] => ts.flatMap((t) => [t, ...(t.children ? flat(t.children) : [])]);
+  const task = flat(parse(c.src).tokens).map((t) => (t.meta as { task?: TaskInfo } | null)?.task).find((t) => typeof t === "object");
+  assert.equal(task?.checked, c.done);
 });

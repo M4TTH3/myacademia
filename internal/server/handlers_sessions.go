@@ -75,24 +75,6 @@ func (s *Server) setAliases(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
-type attachRequest struct {
-	Session string `json:"session"`
-}
-
-// attachSession records the caller's later changes in a session, or stops
-// with "". The web app uses it to attach the user's own edits.
-func (s *Server) attachSession(w http.ResponseWriter, r *http.Request) {
-	var req attachRequest
-	if !decodeJSON(w, r, 4<<10, &req) {
-		return
-	}
-	if err := s.learning.Attach(r.Context(), actor(r), req.Session); err != nil {
-		s.vaultError(w, r, "attach session", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"current": req.Session})
-}
-
 // resetSkill writes a built-in skill's default back.
 func (s *Server) resetSkill(w http.ResponseWriter, r *http.Request) {
 	out, err := skills.Reset(r.Context(), s.vault, actor(r), r.PathValue("name"))

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import {
   apply, applyAll, emptyWorkspace, follow, Gone, MAX_TABS, normalize, Stale,
   WorkspaceStore, type Op, type Snapshot, type Transport, type Workspace,
@@ -243,6 +243,38 @@ test("offline: changes wait and are saved later", async () => {
   store.do({ op: "pin", place: { path: "b.md" } });
   await store.flush();
   assert.deepEqual(paths(server.row("").ws), ["a.md", "b.md"]);
+});
+
+test("changes save themselves, and one made offline is tried again until it lands", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const pass = async (ms: number) => {
+      for (let t = 0; t < ms; t += 50) {
+        mock.timers.tick(50);
+        await new Promise((r) => setImmediate(r));
+      }
+    };
+    const server = new FakeServer();
+    const store = new WorkspaceStore(server, 800);
+    void store.refresh();
+    await pass(200);
+    store.do({ op: "pin", place: { path: "a.md" } });
+    await pass(500);
+    assert.equal(server.puts, 0, "saved before the changes settled");
+    await pass(600);
+    assert.deepEqual(paths(server.row("").ws), ["a.md"]);
+
+    server.offline = true;
+    store.do({ op: "pin", place: { path: "b.md" } });
+    await pass(20_000);
+    const tries = server.puts;
+    assert.ok(tries >= 3 && tries <= 6, `${tries} saves tried`);
+    server.offline = false;
+    await pass(60_000);
+    assert.deepEqual(paths(server.row("").ws), ["a.md", "b.md"]);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("a refused save is dropped for the saved copy, not retried forever", async () => {

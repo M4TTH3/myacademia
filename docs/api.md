@@ -155,7 +155,6 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `DELETE /api/leases/{path}` | signed in | release it |
 | `GET /api/search` | signed in | full-text or file-name search |
 | `GET /api/links/{path}` | signed in | a note's links (resolved) and backlinks |
-| `POST /api/index/rebuild` | signed in | rebuild the index from the files |
 | `GET /api/history/{path}` | signed in | a file's versions |
 | `GET /api/versions/{id}/{path}` | signed in | a file as it was in a version |
 | `POST /api/restore/{path}` | signed in | write an old version back |
@@ -165,14 +164,10 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `GET /api/skills` | signed in | the skills in `Skills/` and whether Claude loads each |
 | `POST /api/skills/{name}/reset` | signed in | put a built-in skill back to its default text |
 | `GET /api/schedule` | signed in | the schedules and their items, filtered |
-| `POST /api/schedule/items` | signed in | add a deadline under a course |
 | `POST /api/schedule/items/{id}` | signed in | change or tick off a deadline |
-| `GET /api/schedule/changes` | signed in | what a sync target has not seen yet |
-| `POST /api/schedule/sync` | signed in | record a sync |
 | `GET /api/sessions` | signed in | learning sessions, or the ones that touched a file |
 | `GET /api/sessions/{id}` | signed in | a session and the files it touched |
 | `POST /api/sessions/{id}/aliases` | signed in | name a session's files |
-| `POST /api/sessions/current` | signed in | record the caller's changes in a session, or stop |
 | `GET /api/workspace` | session only | the tabs and panes in use |
 | `PUT /api/workspace` | session only | save a workspace |
 | `POST /api/workspace/enter` | session only | switch to a session's workspace, or back |
@@ -426,18 +421,13 @@ and the notes that link to (or embed) this file.
 Links are listed in order of appearance. Calls inside code and calls with
 a problem are left out, and so is a link to a heading in the same note.
 `target` is the path as written, without `#fragment` and shown text.
-`fragment` is the part after `#` (a heading, `^block` or `page=N`).
+`fragment` is the part after `#` (a heading or `page=N`).
 `resolved` is `""` if nothing matches. Resolution is case-insensitive,
 `.md` is optional, and `` {link}`Name` `` matches any file whose path ends
 with it. `./` and `../` are relative to the note. Among
 several matches an exact vault path wins, then one in the note's folder,
 then the shortest path. Backlinks are resolved the same way at query time,
 so they stay right after renames.
-
-#### `POST /api/index/rebuild`
-
-Throws the index away and builds it again from the files (API keys and
-other state are untouched). Response: `{"files": 120, "added": 120, "updated": 0, "removed": 0}`.
 
 ### History
 
@@ -656,23 +646,7 @@ leave out items without one. `course` ignores case.
  "items": [Item, …]}
 ```
 
-The schedule's `hash` is the `baseHash` for the two routes below.
-
-#### `POST /api/schedule/items`
-
-```json
-{"course": "CS451", "title": "A6 Streaming", "due": "2026-12-01", "time": "4:00 pm", "start": "",
- "weight": "Assignments", "baseHash": "9f86d0…", "path": "Fall 2026/Schedule.md"}
-```
-
-Adds ``- [ ] A6 Streaming {due}`2026-12-01` {time}`16:00` {weight}`Assignments` `` to the course: before
-its first deadline due later, or after its last one, in the same list
-style. A course with no deadlines gets a new list at the end of its block.
-`weight`, if given, must name one of the course's weight rows.
-`path` may be left out when one schedule has the course. Only that line
-and its line break are added, with a blank line before it in a course with
-no deadlines: the rest of the file stays byte for byte.
-Response 201: `{"item": Item, "file": Written}`.
+The schedule's `hash` is the `baseHash` for the route below.
 
 #### `POST /api/schedule/items/{id}`
 
@@ -686,6 +660,12 @@ removes it, and a weight must name one of the item's course's rows.
 (default: today on the server, in its `TZ`). `done: false` clears both.
 Only that line changes, with its fields in place and any it gains in the
 order start, due, time, weight, done. Response 200: `{"item": Item, "file": Written}`.
+
+The MCP tool `add_schedule_item` adds a line such as
+``- [ ] A6 Streaming {due}`2026-12-01` {time}`16:00` {weight}`Assignments` ``
+to a course: before its first deadline due later, or after its last one, in
+the same list style. A course with no deadlines gets a new list at the end
+of its block. Nothing else in the file changes.
 
 Both writes go through the normal write path: the `baseHash` must be the
 schedule's current hash (409 `conflict` with `currentHash` otherwise),
@@ -704,9 +684,8 @@ a cursor per target, plus the calendar event each item maps to. Target
 names are 1 to 64 lower-case letters, digits and single hyphens. The
 `schedule-and-calendar` skill teaches the routine.
 
-`GET /api/schedule/changes?target=google-calendar` gives the changes since
-the target's cursor, one per item (an item added and removed since then
-does not appear):
+The MCP tool `schedule_changes` gives the changes since a target's cursor, one per
+item (an item added and removed since then does not appear):
 
 ```json
 {"target": "google-calendar", "firstSync": false, "syncedAt": "2026-12-18T09:00:00Z",
@@ -720,19 +699,19 @@ A target that never synced gets every item as `added`, with
 `firstSync: true`. `item` is the item as it is now, or as it was when
 removed.
 
-`POST /api/schedule/sync` records that the calendar is up to date:
+`record_schedule_sync` records that the calendar is up to date:
 
 ```json
 {"target": "google-calendar", "cursor": 44, "events": {"3f0c9a1e5b7d2c48": "abc123", "7d3de2…": ""}}
 ```
 
-`cursor` is the one `changes` gave. A cursor only moves forward, so
+`cursor` is the one `schedule_changes` gave. A cursor only moves forward, so
 changes made after that read stay for the next sync. `events` maps item ids
 to calendar event ids (at most 2000, ids up to 1024 characters), and `""`
 forgets one. The journal is pruned once every target has seen it. Response:
 `{"name": "google-calendar", "cursor": 44, "syncedAt": "…", "pending": 0}`,
-where `pending` is what changed after the cursor. Errors: 400
-`bad_request` (target, cursor past the latest change, or events).
+where `pending` is what changed after the cursor. A bad target, a cursor
+past the latest change or bad events are refused as `bad_request`.
 
 ### Sessions
 
@@ -781,8 +760,8 @@ file the session touched can have one, and an empty alias removes it.
 **Recording.** A session is open *for an actor*: an API key
 (`key:<name>`) or the web app (`web`). `/mcp` is stateless, so it cannot
 tie a session to a conversation; it ties it to the key instead.
-`open_session` and `resume_session` (or `POST /api/sessions/current`) set
-it. The last one set wins, `close_session` ends it for every actor, and it
+`open_session` and `resume_session` set it for a key, and entering a
+session in the web app sets it for you. The last one set wins, `close_session` ends it for every actor, and it
 lapses after 12 hours without a recorded change. While one is open, these
 are recorded in it:
 
@@ -844,13 +823,6 @@ Response: the session as `GET /api/sessions/{id}` gives it. 400
 `bad_request` for an invalid alias or a file the session did not touch,
 404 `not_found`, 409 `broken`.
 
-#### `POST /api/sessions/current`
-
-`{"session": "CS451 questions"}` records the caller's later changes in that
-session (the web app uses it to attach your own edits), and `{"session":
-""}` stops. Response: `{"current": "CS451 questions"}`. 404 `not_found` for
-an unknown id. Read-only keys cannot call it.
-
 ### Workspaces
 
 The web app's tabs and panes. There is one **workspace** for no session
@@ -905,10 +877,8 @@ an unknown session.
 #### `POST /api/workspace/enter`
 
 `{"session": "CS451 questions"}` makes that session's workspace the one in
-use and records the web app's changes in the session, as
-`POST /api/sessions/current` does. `{"session": ""}` goes back to the
-default workspace, and stops recording if the session left was the one
-recording. Response: as `GET /api/workspace`. 404 `not_found` for an
+use and records the web app's changes in the session. `{"session": ""}`
+goes back to the default workspace and stops recording. Response: as `GET /api/workspace`. 404 `not_found` for an
 unknown session.
 
 ## MCP endpoint
@@ -968,10 +938,10 @@ the lease and until when.
 | `checkpoint` | no | commit to the history now, with a message |
 | `upload_key` | no | a single-use upload key for a `folder`: JSON (`key`, `url`, `expiresAt`, `example`). `url` is `POST /api/upload/{folder}` at the address Claude connected to (from a trusted proxy, its `X-Forwarded-Host`). See Upload keys under Authentication |
 | `query_schedule` | yes | today's date, each schedule's path and hash, and the items matching `from`, `to`, `course` and `status`, up to 150. `courses` adds each course's links, weight rows and notes |
-| `schedule_changes` | yes | `GET /api/schedule/changes` for a `target`, then what to do with it |
-| `add_schedule_item` | no | `POST /api/schedule/items`. Gives the item and the schedule's new hash |
+| `schedule_changes` | yes | what a sync `target` has not seen yet, then what to do with it. See Calendar sync |
+| `add_schedule_item` | no | add a deadline to a `course` (`title`, `due`, `time`, `start`, `weight`, `baseHash`, and `path` if several schedules have the course). Gives the item and the schedule's new hash |
 | `update_schedule_item` | no | `POST /api/schedule/items/{id}`. Gives the item and the schedule's new hash |
-| `record_schedule_sync` | no | `POST /api/schedule/sync` |
+| `record_schedule_sync` | no | record that a `target` has seen the changes up to `cursor`. See Calendar sync |
 | `list_sessions` | yes | sessions most recent first (`course`, `status` `open`, `closed` or `all`, `limit` up to 100), and which one is open for the key |
 | `open_session` | no | start a session (`title`, optional `course` and `parent`): makes its folder, `session.yaml` and `Recap.md`, and opens it for the key |
 | `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its files and recap path. An unknown name lists similar titles |

@@ -125,14 +125,6 @@ func TestWorkspaceSessions(t *testing.T) {
 		t.Fatalf("still recording: %q", l.Current)
 	}
 
-	// Leaving does not stop recording in a different session chosen since.
-	ts.enter(s, "CS451 questions", http.StatusOK)
-	expect(t, ts.do(req{method: "POST", path: "/api/sessions/current", session: s, body: map[string]string{"session": "Graphs"}}), http.StatusOK)
-	ts.enter(s, "", http.StatusOK)
-	if l := ts.sessionList(s, "", ""); l.Current != "Graphs" {
-		t.Fatalf("recording after leaving: %q", l.Current)
-	}
-
 	// Renaming the session's folder keeps its workspace.
 	ts.enter(s, "CS451 questions", http.StatusOK)
 	expect(t, ts.do(req{method: "POST", path: "/api/move", session: s, body: map[string]string{"from": "Sessions/CS451 questions", "to": "Sessions/PageRank"}}), http.StatusOK)
@@ -374,42 +366,6 @@ func TestWorkspaceEnterFails(t *testing.T) {
 	}
 	if rec := ts.sessionList(s, "", "").Current; rec != "" {
 		t.Fatalf("recording in %q", rec)
-	}
-}
-
-// Leaving a session while the app picks another to record in: the one picked
-// is kept, whichever runs first.
-func TestWorkspaceLeaveWhileRecording(t *testing.T) {
-	ts := newTestServer(t)
-	s := ts.signIn()
-	ctx := context.Background()
-	for _, title := range []string{"X", "Graphs"} {
-		if _, err := ts.s.learning.Open(ctx, "key:claude", title, "CS451", ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for round := range 10 {
-		ts.enter(s, "X", http.StatusOK)
-		codes := make([]int, 6)
-		var wg sync.WaitGroup
-		for i := range codes {
-			wg.Go(func() {
-				if i == 2 {
-					codes[i] = ts.do(req{method: "POST", path: "/api/sessions/current", session: s, body: map[string]string{"session": "Graphs"}}).Code
-				} else {
-					codes[i] = ts.do(req{method: "POST", path: "/api/workspace/enter", session: s, body: enterRequest{""}}).Code
-				}
-			})
-		}
-		wg.Wait()
-		for i, c := range codes {
-			if c != http.StatusOK {
-				t.Fatalf("round %d, request %d: %d", round, i, c)
-			}
-		}
-		if rec := ts.sessionList(s, "", "").Current; rec != "Graphs" {
-			t.Fatalf("round %d: recording in %q", round, rec)
-		}
 	}
 }
 

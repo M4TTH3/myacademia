@@ -133,9 +133,9 @@ var migrations = []string{
 
 	CREATE TABLE links (
 		src        TEXT    NOT NULL, -- the note the link is in
-		target     TEXT    NOT NULL, -- as written, without #fragment and |alias
+		target     TEXT    NOT NULL, -- as written, without #fragment
 		target_key TEXT    NOT NULL, -- lower-case last segment, .md dropped
-		fragment   TEXT    NOT NULL, -- heading, ^block or page=N, without #
+		fragment   TEXT    NOT NULL, -- heading or page=N, without #
 		embed      INTEGER NOT NULL CHECK (embed IN (0, 1)),
 		seq        INTEGER NOT NULL  -- order within the note
 	) STRICT;

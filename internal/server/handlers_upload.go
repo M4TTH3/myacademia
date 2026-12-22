@@ -8,9 +8,9 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"strings"
 
 	"myacademia/internal/auth"
+	"myacademia/internal/limit"
 	"myacademia/internal/skills"
 	"myacademia/internal/vault"
 )
@@ -29,7 +29,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.PrincipalFrom(r.Context())
-	if p.Upload && !within(folder, p.Folder) {
+	if p.Upload && !vault.Within(folder, p.Folder) {
 		writeError(w, http.StatusForbidden, "this upload key is for another folder")
 		return
 	}
@@ -88,13 +88,13 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		seen[target] = true
 		names = append(names, name)
 		targets = append(targets, target)
-		var note *capped
+		var note *bytes.Buffer
 		if p.Via == auth.ViaKey && vault.KindOf(target) == vault.KindMarkdown {
-			note = &capped{max: maxKeyNote}
+			note = new(bytes.Buffer)
 		}
 		st, err := s.vault.Stage(target, func(w io.Writer) error {
 			if note != nil {
-				w = io.MultiWriter(w, note)
+				w = io.MultiWriter(w, &limit.Writer{W: note, Left: maxKeyNote, Err: errNoteTooLarge})
 			}
 			_, err := io.Copy(w, part)
 			return err
@@ -210,37 +210,11 @@ func fileName(part *multipart.Part) string {
 // Claude's instructions and hidden folders hold app settings and the trash,
 // so a key that leaks cannot plant anything there.
 func uploadKeyMay(p string) bool {
-	if p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") {
-		return false
-	}
-	for seg := range strings.SplitSeq(p, "/") {
-		if strings.HasPrefix(seg, ".") {
-			return false
-		}
-	}
-	return true
-}
-
-// within reports whether folder is scope or below it. "" is the vault root.
-func within(folder, scope string) bool {
-	return scope == "" || folder == scope || strings.HasPrefix(folder, scope+"/")
+	return !vault.Within(p, skills.Dir) && !vault.Hidden(p)
 }
 
 // keyNote is a note a key uploads, at its place in the upload.
 type keyNote struct {
 	at   int
 	text string
-}
-
-// capped keeps what is written to it, and fails past max bytes.
-type capped struct {
-	bytes.Buffer
-	max int
-}
-
-func (c *capped) Write(b []byte) (int, error) {
-	if c.Len()+len(b) > c.max {
-		return 0, errNoteTooLarge
-	}
-	return c.Buffer.Write(b)
 }

@@ -63,30 +63,6 @@ type row struct {
 func (x *Index) Reconcile(ctx context.Context) (Stats, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return x.reconcile(ctx)
-}
-
-// Rebuild throws the index away and builds it again from the files.
-func (x *Index) Rebuild(ctx context.Context) (Stats, error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	tx, err := x.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Stats{}, err
-	}
-	for _, q := range []string{`DELETE FROM files`, `DELETE FROM files_fts`, `DELETE FROM links`} {
-		if _, err := tx.ExecContext(ctx, q); err != nil {
-			tx.Rollback()
-			return Stats{}, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Stats{}, err
-	}
-	return x.reconcile(ctx)
-}
-
-func (x *Index) reconcile(ctx context.Context) (Stats, error) {
 	known := map[string]row{}
 	rows, err := x.db.QueryContext(ctx, `SELECT path, size, mtime, hash, parser FROM files`)
 	if err != nil {

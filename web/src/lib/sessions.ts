@@ -1,9 +1,9 @@
 // The sessions from /api/sessions, shared by the sidebar, the dashboard and the session view.
-// They reload when something under Sessions/ or a folder changes, or the event stream reconnects.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { api, type Session } from "./api.ts";
-import { onVaultEvent, type VaultEvent } from "./events.ts";
+import { onVaultEvent } from "./events.ts";
+import { concerns, live } from "./live.ts";
 
 export interface Sessions {
   sessions: Session[];
@@ -11,57 +11,20 @@ export interface Sessions {
   current: string;
 }
 
-let state: Sessions | null = null;
-let seq = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
-let stopEvents: (() => void) | null = null;
-const subscribers = new Set<() => void>();
+const inSessions = (p: string) => p === "Sessions" || p.startsWith("Sessions/");
 
-function set(s: Sessions) {
-  state = s;
-  for (const fn of subscribers) fn();
-}
+const store = live<Sessions>(
+  () => api.sessions().then((s) => ({ sessions: s.sessions ?? [], current: s.current ?? "" })),
+  inSessions,
+);
+const none: Sessions = { sessions: [], current: "" };
 
-export function reloadSessions() {
-  const id = ++seq;
-  api.sessions().then((s) => {
-    if (id === seq) set({ sessions: s.sessions ?? [], current: s.current ?? "" });
-  }, () => {
-    if (id === seq && !state) set({ sessions: [], current: "" });
-  });
-}
+export const reloadSessions = store.reload;
 
-const inSessions = (p?: string) => !!p && (p === "Sessions" || p.startsWith("Sessions/"));
-
-function changed(e: VaultEvent): boolean {
-  if (e.type === "reconnect") return true;
-  const c = e.change;
-  return c.folder || inSessions(c.path) || inSessions(c.to);
-}
-
-function subscribe(fn: () => void): () => void {
-  subscribers.add(fn);
-  if (!stopEvents) {
-    stopEvents = onVaultEvent((e) => {
-      if (!changed(e)) return;
-      clearTimeout(timer);
-      timer = setTimeout(reloadSessions, 250);
-    });
-    reloadSessions();
-  }
-  return () => {
-    subscribers.delete(fn);
-    if (subscribers.size === 0 && stopEvents) {
-      stopEvents();
-      stopEvents = null;
-      clearTimeout(timer);
-    }
-  };
-}
-
-/** The sessions, most recent first, or null until they have loaded. */
+/** The sessions, most recent first, or null until they have loaded. None if they could not be. */
 export function useSessions(): Sessions | null {
-  return useSyncExternalStore(subscribe, () => state);
+  const failed = store.useFailed();
+  return store.use() ?? (failed ? none : null);
 }
 
 export const sessionUrl = (id: string) => "/sessions/" + encodeURIComponent(id);
@@ -111,7 +74,7 @@ export function useTouching(path: string): Session[] {
     const load = () => api.sessions(path).then((r) => live && setList(r.sessions ?? []), () => live && setList([]));
     load();
     const stop = onVaultEvent((e) => {
-      if (!changed(e)) return;
+      if (!concerns(e, inSessions)) return;
       clearTimeout(t);
       t = setTimeout(load, 400);
     });

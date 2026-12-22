@@ -3,8 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"myacademia/internal/limit"
 	"myacademia/internal/sessions"
 	"myacademia/internal/skills"
 	"myacademia/internal/vault"
@@ -268,7 +267,7 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 		if err != nil {
 			return nil, nil, s.toolError("read_file", err)
 		}
-		meta.Hash, meta.Size = hashOf(data), int64(len(data))
+		meta.Hash, meta.Size = vault.HashBytes(data), int64(len(data))
 	default:
 		e, err := s.vault.Stat(p)
 		if err != nil {
@@ -705,34 +704,14 @@ func (s *Server) hashOnly(p string) (string, error) {
 // readVersion reads a file as it was in a version, up to maxToolText bytes.
 func (s *Server) readVersion(ctx context.Context, id, p string) ([]byte, error) {
 	var buf bytes.Buffer
-	w := &capWriter{w: &buf, left: maxToolText}
+	w := &limit.Writer{W: &buf, Left: maxToolText, Err: errTooBigForTool}
 	if err := s.history.Repo().Show(ctx, id, p, w); err != nil {
-		if w.over {
+		if w.Over {
 			return nil, errTooBigForTool
 		}
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-type capWriter struct {
-	w    io.Writer
-	left int64
-	over bool
-}
-
-func (c *capWriter) Write(p []byte) (int, error) {
-	if int64(len(p)) > c.left {
-		c.over = true
-		return 0, errTooBigForTool
-	}
-	c.left -= int64(len(p))
-	return c.w.Write(p)
-}
-
-func hashOf(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 func textResult(t string) *mcp.CallToolResult {

@@ -63,7 +63,7 @@ func exerciseSessions(h *harness) {
 	call("close_session", map[string]any{"name": pw}, true)
 	call("resume_session", map[string]any{"name": title}, false)
 
-	// The web app reads the sessions, renames a file and attaches its edits.
+	// The web app reads the sessions, and names a file.
 	id := url.PathEscape(opened.Session.ID)
 	h.expect(request{method: "GET", path: "/api/sessions", session: true}, 200)
 	h.expect(request{method: "GET", path: "/api/sessions?file=" + url.QueryEscape(notePath), key: h.reader}, 200)
@@ -76,11 +76,6 @@ func exerciseSessions(h *harness) {
 	h.expect(request{method: "POST", path: "/api/sessions/" + id + "/aliases", session: true, body: aliases(pw + "/../x")}, 400)
 	h.expect(request{method: "POST", path: "/api/sessions/" + id + "/aliases", key: h.reader, body: aliases("Notes/Read")}, 403)
 	h.expect(request{method: "POST", path: "/api/sessions/" + id + "/aliases", session: true, body: aliases("Notes/Graphs, rewritten")}, 200)
-	h.expect(request{method: "POST", path: "/api/sessions/current", session: true, body: map[string]string{"session": pw}}, 404)
-	h.expect(request{method: "POST", path: "/api/sessions/current", key: h.reader, body: map[string]string{"session": opened.Session.ID}}, 403)
-	h.expect(request{method: "POST", path: "/api/sessions/current", session: true, body: map[string]string{"session": opened.Session.ID}}, 200)
-	h.put("Fall 2026/CS451/Attached by the web.md", "# Mine\n", "", "", 201)
-	h.expect(request{method: "POST", path: "/api/sessions/current", session: true, body: map[string]string{"session": ""}}, 200)
 
 	// Tabs and panes, in the default workspace and in the session's. The
 	// canary as a session, a path or a field is refused unechoed.

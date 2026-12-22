@@ -1,6 +1,8 @@
 package vault
 
 import (
+	_ "embed"
+	"encoding/json"
 	"path"
 	"strings"
 )
@@ -26,44 +28,28 @@ type kindInfo struct {
 	contentType string
 }
 
-// kinds is the allowlist of known extensions. Anything else is KindOther.
-var kinds = map[string]kindInfo{
-	".md":       {KindMarkdown, "text/markdown; charset=utf-8"},
-	".markdown": {KindMarkdown, "text/markdown; charset=utf-8"},
-	".html":     {KindHTML, "text/html; charset=utf-8"},
-	".htm":      {KindHTML, "text/html; charset=utf-8"},
-	".svg":      {KindSVG, "image/svg+xml"},
-	".pdf":      {KindPDF, "application/pdf"},
-	".png":      {KindImage, "image/png"},
-	".jpg":      {KindImage, "image/jpeg"},
-	".jpeg":     {KindImage, "image/jpeg"},
-	".gif":      {KindImage, "image/gif"},
-	".webp":     {KindImage, "image/webp"},
-	".avif":     {KindImage, "image/avif"},
-	".mp3":      {KindAudio, "audio/mpeg"},
-	".m4a":      {KindAudio, "audio/mp4"},
-	".wav":      {KindAudio, "audio/wav"},
-	".ogg":      {KindAudio, "audio/ogg"},
-	".mp4":      {KindVideo, "video/mp4"},
-	".webm":     {KindVideo, "video/webm"},
-	".csv":      {KindText, "text/csv; charset=utf-8"},
-	".json":     {KindText, "application/json"},
-}
+// kindsJSON is the allowlist of known extensions, by kind and content type.
+// Anything else is KindOther. The web app reads the same file
+// (web/src/lib/paths.ts).
+//
+//go:embed kinds.json
+var kindsJSON []byte
 
-// textExts are served as text/plain and indexed for search.
-var textExts = []string{
-	".txt", ".tsv", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".log",
-	".tex", ".bib", ".sty", ".cls", ".xml", ".css",
-	".py", ".go", ".js", ".ts", ".java", ".c", ".h", ".cc", ".cpp", ".hpp",
-	".rs", ".sh", ".sql", ".r", ".m", ".jl", ".hs", ".ml", ".scala", ".kt", ".swift",
-	".canvas",
-}
-
-func init() {
-	for _, e := range textExts {
-		kinds[e] = kindInfo{KindText, "text/plain; charset=utf-8"}
+var kinds = func() map[string]kindInfo {
+	var byKind map[Kind]map[string][]string
+	if err := json.Unmarshal(kindsJSON, &byKind); err != nil {
+		panic(err)
 	}
-}
+	out := map[string]kindInfo{}
+	for kind, types := range byKind {
+		for contentType, exts := range types {
+			for _, e := range exts {
+				out["."+e] = kindInfo{kind, contentType}
+			}
+		}
+	}
+	return out
+}()
 
 // KindOf returns the kind of the file at p.
 func KindOf(p string) Kind {

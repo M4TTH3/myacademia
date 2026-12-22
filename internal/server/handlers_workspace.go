@@ -110,9 +110,9 @@ type enterRequest struct {
 }
 
 // enterWorkspace switches to a session's workspace, "" for the default one.
-// Entering a session also records your changes in it. Leaving stops that,
-// if it is still the session they go to. enterMu keeps two windows doing
-// this at once from leaving edits recorded in a session not in use.
+// Entering a session also records your changes in it, and leaving stops
+// that. enterMu keeps two windows doing this at once from leaving edits
+// recorded in a session not in use.
 func (s *Server) enterWorkspace(w http.ResponseWriter, r *http.Request) {
 	var req enterRequest
 	if !decodeJSON(w, r, 4<<10, &req) {
@@ -140,12 +140,7 @@ func (s *Server) enterWorkspace(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, "enter workspace", err)
 		return
 	}
-	if req.Session != "" {
-		err = s.learning.Attach(ctx, actor(r), req.Session)
-	} else if prev != "" {
-		err = s.learning.Detach(ctx, actor(r), s.workspaces.Names(prev)...)
-	}
-	if err != nil {
+	if err := s.learning.Attach(ctx, actor(r), req.Session); err != nil {
 		// Recording did not follow, so neither does the workspace.
 		if undo := s.workspaces.Enter(context.WithoutCancel(ctx), prev); undo != nil {
 			s.log.Error("enter workspace: undo", "err", undo)

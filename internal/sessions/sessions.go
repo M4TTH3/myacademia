@@ -782,22 +782,6 @@ func (s *Store) Attach(ctx context.Context, actor, id string) error {
 	return s.bind(ctx, actor, id)
 }
 
-// Detach stops recording actor's changes in a session, if that is still
-// where they go. ids are its names: a rename reaches the bindings late.
-func (s *Store) Detach(ctx context.Context, actor string, ids ...string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	args := []any{actor}
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM session_bindings WHERE actor = ? AND session IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
-	return err
-}
-
 func (s *Store) bind(ctx context.Context, actor, id string) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO session_bindings (actor, session, used_at) VALUES (?, ?, ?)

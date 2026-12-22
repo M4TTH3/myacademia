@@ -227,8 +227,8 @@ function inlineNodes(nodes: (Node | Token)[], o: RenderOptions): ReactNode[] {
   });
 }
 
-/** The page id a heading fragment links to. Block ids (^abc) are not anchors here. */
-const headingHash = (fragment: string) => (fragment && !fragment.startsWith("^") ? slugify(fragment) : "");
+/** The page id a heading fragment links to. */
+const headingHash = (fragment: string) => (fragment ? slugify(fragment) : "");
 
 function MdLink({ href, o, children }: { href: string; o: RenderOptions; children: ReactNode }) {
   if (external(href)) {

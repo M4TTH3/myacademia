@@ -1,0 +1,26 @@
+{
+  "markdown": {"text/markdown; charset=utf-8": ["md", "markdown"]},
+  "html": {"text/html; charset=utf-8": ["html", "htm"]},
+  "svg": {"image/svg+xml": ["svg"]},
+  "pdf": {"application/pdf": ["pdf"]},
+  "image": {
+    "image/png": ["png"],
+    "image/jpeg": ["jpg", "jpeg"],
+    "image/gif": ["gif"],
+    "image/webp": ["webp"],
+    "image/avif": ["avif"]
+  },
+  "audio": {"audio/mpeg": ["mp3"], "audio/mp4": ["m4a"], "audio/wav": ["wav"], "audio/ogg": ["ogg"]},
+  "video": {"video/mp4": ["mp4"], "video/webm": ["webm"]},
+  "text": {
+    "text/csv; charset=utf-8": ["csv"],
+    "application/json": ["json"],
+    "text/plain; charset=utf-8": [
+      "txt", "tsv", "yaml", "yml", "toml", "ini", "cfg", "log",
+      "tex", "bib", "sty", "cls", "xml", "css",
+      "py", "go", "js", "ts", "java", "c", "h", "cc", "cpp", "hpp",
+      "rs", "sh", "sql", "r", "m", "jl", "hs", "ml", "scala", "kt", "swift",
+      "canvas"
+    ]
+  }
+}

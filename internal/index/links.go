@@ -11,7 +11,7 @@ import (
 // rawLink is a link or embed call as written, from syntax.Doc.Links.
 type rawLink struct {
 	target   string // path or name as written, without the #fragment
-	fragment string // heading, ^block or page=N
+	fragment string // heading or page=N
 	embed    bool
 }
 
@@ -97,8 +97,8 @@ func less(a, b [3]int) bool {
 
 // Link is one {link} or {embed} call in a note.
 type Link struct {
-	Target   string `json:"target"`   // as written, without #fragment and |alias
-	Fragment string `json:"fragment"` // heading, ^block or page=N, "" if none
+	Target   string `json:"target"`   // as written, without #fragment
+	Fragment string `json:"fragment"` // heading or page=N, "" if none
 	Embed    bool   `json:"embed"`
 	Resolved string `json:"resolved"` // the vault path it points to, "" if none
 }

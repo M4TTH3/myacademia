@@ -312,11 +312,6 @@ func TestRenamedNames(t *testing.T) {
 	move := func(from, to string) {
 		s.Apply(ctx, vault.Change{Op: vault.OpMove, Path: from, To: to, Folder: true})
 	}
-	names := func(id string) []string {
-		n := s.Names(id)
-		slices.Sort(n[1:])
-		return n
-	}
 	for _, id := range []string{"X", "A", "B"} {
 		if err := s.Enter(ctx, id); err != nil {
 			t.Fatal(err)
@@ -324,18 +319,18 @@ func TestRenamedNames(t *testing.T) {
 	}
 	move("Sessions/X", "Sessions/Y")
 	move("Sessions/Y", "Sessions/Z")
-	if s.Renamed("X") != "Z" || s.Renamed("Y") != "Z" || !slices.Equal(names("X"), []string{"Z", "X", "Y"}) {
-		t.Fatalf("chain: %q %q %v", s.Renamed("X"), s.Renamed("Y"), names("X"))
+	if s.Renamed("X") != "Z" || s.Renamed("Y") != "Z" {
+		t.Fatalf("chain: %q %q", s.Renamed("X"), s.Renamed("Y"))
 	}
 	// A new session named Y is another session.
 	s.Apply(ctx, vault.Change{Op: vault.OpCreate, Path: "Sessions/Y/session.yaml"})
-	if s.Renamed("Y") != "" || s.Renamed("X") != "Z" || !slices.Equal(names("Z"), []string{"Z", "X"}) {
-		t.Fatalf("new Y: %q %q %v", s.Renamed("Y"), s.Renamed("X"), names("Z"))
+	if s.Renamed("Y") != "" || s.Renamed("X") != "Z" {
+		t.Fatalf("new Y: %q %q", s.Renamed("Y"), s.Renamed("X"))
 	}
 	// So is a folder brought back from the trash as Z.
 	move(".trash/Sessions/Q", "Sessions/Z")
-	if s.Renamed("X") != "" || !slices.Equal(names("Z"), []string{"Z"}) {
-		t.Fatalf("restored Z: %q %v", s.Renamed("X"), names("Z"))
+	if s.Renamed("X") != "" {
+		t.Fatalf("restored Z: %q", s.Renamed("X"))
 	}
 	// And one renamed onto a name another left: A to C, then C deleted, B to C.
 	move("Sessions/A", "Sessions/C")
@@ -345,7 +340,7 @@ func TestRenamedNames(t *testing.T) {
 	}
 	// A move inside a session's folder is not a rename.
 	move("Sessions/C/Notes", "Sessions/C/Old notes")
-	if s.Renamed("C") != "" || len(s.Names("C")) != 2 {
-		t.Fatalf("inside: %v", s.Names("C"))
+	if s.Renamed("C") != "" || s.Renamed("B") != "C" {
+		t.Fatalf("inside: %q %q", s.Renamed("C"), s.Renamed("B"))
 	}
 }

@@ -234,7 +234,6 @@ func exerciseSearch(h *harness) {
 	if !bytes.Contains(links, []byte("Notes on graphs.md")) {
 		h.t.Fatalf("backlinks: %s", links)
 	}
-	h.expect(request{method: "POST", path: "/api/index/rebuild", key: h.agent}, 200)
 }
 
 type versionsResp struct {
@@ -330,7 +329,6 @@ func exerciseReadOnlyVault(h *harness) {
 		{method: "POST", path: vp("folders", "x")},
 		{method: "POST", path: "/api/move", body: map[string]string{"from": notePath, "to": "x.md", "baseHash": base}},
 		{method: "PUT", path: vp("leases", notePath)},
-		{method: "POST", path: "/api/index/rebuild"},
 		{method: "POST", path: "/api/checkpoint", body: map[string]string{"message": "x"}},
 	} {
 		rq.key = r
