@@ -9,11 +9,12 @@ import { Icon } from "../components/Icon.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { requestEdit, takeEditRequest } from "../lib/actions.ts";
 import { api, ApiError, actorName, why, type FileData, type Skill } from "../lib/api.ts";
+import type { Draft } from "../lib/drafts.ts";
 import { affects, useVaultEvents } from "../lib/events.ts";
 import { navigate } from "../lib/router.ts";
 import { parse } from "../markdown/parse.ts";
 import { Markdown, type RenderOptions } from "../markdown/render.tsx";
-import { EditNote } from "./Note.tsx";
+import { DraftNotice, EditNote, useUnsaved } from "./Note.tsx";
 
 const skillPath = (name: string) => `Skills/${name}/SKILL.md`;
 const skillUrl = (name: string) => `/skills/${encodeURIComponent(name)}`;
@@ -60,6 +61,8 @@ function SkillPage({ name, skills, current, listProblem }: {
   const [editing, setEditing] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [refused, setRefused] = useState("");
+  const unsaved = useUnsaved(path, file?.text);
+  const [draft, setDraft] = useState<Draft | null>(null);
 
   const load = useCallback(() => {
     if (!name) return;
@@ -81,10 +84,11 @@ function SkillPage({ name, skills, current, listProblem }: {
     if (affects(e, path)) load();
   });
 
-  const edit = useCallback(async (isNew = false) => {
+  const edit = useCallback(async (from: Draft | null, isNew = false) => {
     setRefused("");
     try {
       await api.lease(path);
+      setDraft(from);
       setFresh(isNew);
       setEditing(true);
     } catch (e) {
@@ -96,17 +100,17 @@ function SkillPage({ name, skills, current, listProblem }: {
 
   // A skill just made here opens in the editor.
   useEffect(() => {
-    if (file && takeEditRequest(path)) edit(true);
+    if (file && takeEditRequest(path)) edit(null, true);
   }, [file, path, edit]);
 
   if (editing && file) {
-    return <EditNote file={file} fresh={fresh} done={() => { setEditing(false); load(); }} />;
+    return <EditNote file={file} fresh={fresh} draft={draft} done={() => { setEditing(false); load(); }} />;
   }
 
   return (
     <>
       <Bar here="Skills">
-        {file && <button className="btn" type="button" onClick={() => edit()}>Edit</button>}
+        {file && <button className="btn" type="button" onClick={() => edit(unsaved)}>Edit</button>}
         <button className="btn" type="button" onClick={createSkill}><Icon name="plus" />New skill</button>
       </Bar>
       <div className="page">
@@ -139,6 +143,7 @@ function SkillPage({ name, skills, current, listProblem }: {
                   <button className="btn" type="button" onClick={() => reset(name, load)}>Reset to default</button>
                 </div>
               )}
+              {file && unsaved && <DraftNotice path={path} draft={unsaved} open={() => edit(unsaved)} />}
               {refused && <div className="notice is-strong" role="alert"><span>{refused}</span></div>}
               {file ? <SkillText file={file} /> : missing ? <p className="muted">This skill has no SKILL.md.</p> : name ? <div className="loading" /> : null}
             </article>

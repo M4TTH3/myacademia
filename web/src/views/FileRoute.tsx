@@ -3,13 +3,15 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { PaneContext } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
-import { api, ApiError, actorName, type FileData, type FolderData } from "../lib/api.ts";
+import { toast } from "../components/Toasts.tsx";
+import { api, ApiError, actorName, why, type FileData, type FolderData } from "../lib/api.ts";
+import { dropDraft, useDraft, type Draft } from "../lib/drafts.ts";
 import { useVaultEvents, parents, touches } from "../lib/events.ts";
 import { fileUrl, kindOf } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { FolderView } from "./Folder.tsx";
-import { NoteView } from "./Note.tsx";
+import { DraftNotice, NoteView } from "./Note.tsx";
 
 type Loaded = { type: "folder"; data: FolderData } | { type: "file"; data: FileData };
 
@@ -59,7 +61,7 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
     if (touches(c, path) || (folder && parents(c).includes(path))) load();
   });
 
-  if (error) return <Missing path={path} status={error.status} why={error.why} />;
+  if (error) return <Missing path={path} status={error.status} why={error.why} reload={load} />;
   if (!loaded) return <><Bar path={path} /><div className="page"><div className="loading" /></div></>;
   if (loaded.type === "folder") return <FolderView folder={loaded.data} reload={load} />;
   if (kindOf(path) === "markdown" && typeof loaded.data.text === "string") {
@@ -68,16 +70,27 @@ export function FileRoute({ path, hash }: { path: string; hash: string }) {
   return <FileViewer file={loaded.data} hash={hash} />;
 }
 
-function Missing({ path, status, why }: { path: string; status: number; why?: string }) {
+function Missing({ path, status, why: reason, reload }: { path: string; status: number; why?: string; reload: () => void }) {
+  const draft = useDraft(path);
+  const putBack = async (d: Draft) => {
+    try {
+      await api.write(path, d.text);
+      dropDraft(path);
+      reload();
+    } catch (e) {
+      toast(why(e));
+    }
+  };
   return (
     <>
       <Bar path={path} />
       <div className="page">
         <div className="page-error">
+          {status === 404 && draft && <DraftNotice path={path} draft={draft} open={() => putBack(draft)} action="Save as a new note" />}
           {status === 404 ? (
             <>
               <h1>Nothing is here</h1>
-              <p>{why ?? "There is no file or folder at this address. It may have been renamed, moved or deleted."}</p>
+              <p>{reason ?? "There is no file or folder at this address. It may have been renamed, moved or deleted."}</p>
             </>
           ) : status === 400 ? (
             <>

@@ -10,11 +10,13 @@ import { PinButton } from "../components/Tabs.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { takeEditRequest } from "../lib/actions.ts";
 import { api, ApiError, actorName, diskFull, upload, why, type Backlink, type FileData } from "../lib/api.ts";
-import { useVaultEvents } from "../lib/events.ts";
+import { dropDraft, keepDraft, useDraft, type Draft } from "../lib/drafts.ts";
+import { touches, useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
 import { editorLocator, noteLocator, usePlace } from "../lib/tabs.ts";
 import { baseName, fileUrl, joinPath, kindOf, parentOf, slugify } from "../lib/paths.ts";
+import { fullTime } from "../lib/time.ts";
 import { parse } from "../markdown/parse.ts";
 import { roleCall } from "../markdown/plugins.ts";
 import { Markdown, type RenderOptions } from "../markdown/render.tsx";
@@ -31,6 +33,7 @@ export function NoteView({ file, hash, reload, onEditing }: {
   // A note just made here opens in the editor, with the cursor after its heading.
   const [fresh] = useState(() => takeEditRequest(file.path));
   const [editing, setEditing] = useState(fresh);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [refused, setRefused] = useState("");
   const path = file.path;
   useEffect(() => {
@@ -38,10 +41,11 @@ export function NoteView({ file, hash, reload, onEditing }: {
     return () => onEditing(false);
   }, [editing]);
 
-  const startEditing = async () => {
+  const startEditing = async (from: Draft | null) => {
     setRefused("");
     try {
       await api.lease(path);
+      setDraft(from);
       setEditing(true);
     } catch (e) {
       setRefused(e instanceof ApiError && e.code === "busy"
@@ -59,18 +63,19 @@ export function NoteView({ file, hash, reload, onEditing }: {
   }, []);
 
   if (editing) {
-    return <EditNote file={file} fresh={fresh} done={() => { setEditing(false); reload(); }} />;
+    return <EditNote file={file} fresh={fresh} draft={draft} done={() => { setEditing(false); reload(); }} />;
   }
   return <ReadNote file={file} hash={hash} reload={reload} edit={startEditing} refused={refused} />;
 }
 
 function ReadNote({ file, hash, reload, edit, refused }: {
-  file: FileData; hash: string; reload: () => void; edit: () => void; refused: string;
+  file: FileData; hash: string; reload: () => void; edit: (from: Draft | null) => void; refused: string;
 }) {
   const app = useApp();
   const scroller = useContext(ScrollRoot);
   const path = file.path;
   const text = file.text ?? "";
+  const draft = useUnsaved(path, file.text);
   const parsed = useMemo(() => parse(text), [text]);
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   // Sessions that used this note, and notes that link here. A session's recap linking here is the same session.
@@ -129,13 +134,14 @@ function ReadNote({ file, hash, reload, edit, refused }: {
     <>
       <Bar path={path}>
         <PinButton path={path} />
-        <button className="btn" type="button" onClick={edit}>Edit</button>
+        <button className="btn" type="button" onClick={() => edit(draft)}>Edit</button>
         <FileMenu path={path} download />
       </Bar>
       <div className="page">
         <div className="read">
-          {(holder || refused || problems.length > 0) && (
+          {(draft || holder || refused || problems.length > 0) && (
             <div className="read-top">
+              {draft && <DraftNotice path={path} draft={draft} open={() => edit(draft)} />}
               {holder && <p className="lease">{holder} is editing this note. It updates here as they save.</p>}
               {refused && <div className="notice is-strong" role="alert"><span>{refused}</span></div>}
               <Problems problems={problems} />
@@ -169,6 +175,30 @@ function ReadNote({ file, hash, reload, edit, refused }: {
   );
 }
 
+/** The text kept for path that its last save missed. text is what the server has: a draft equal to it is let go. */
+export function useUnsaved(path: string, text: string | undefined): Draft | null {
+  const draft = useDraft(path);
+  const same = draft?.text === text;
+  useEffect(() => {
+    if (draft && same) dropDraft(path);
+  }, [path, draft, same]);
+  return same ? null : draft;
+}
+
+export function DraftNotice({ path, draft, open, action = "Open them" }: {
+  path: string; draft: Draft; open: () => void; action?: string;
+}) {
+  return (
+    <div className="notice is-strong" role="status">
+      <span>Your changes from {fullTime(draft.at)} were not saved. They are kept in this browser.</span>
+      <span className="notice-actions">
+        <button className="btn" type="button" onClick={open}>{action}</button>
+        <button className="btn" type="button" onClick={() => dropDraft(path)}>Discard</button>
+      </span>
+    </div>
+  );
+}
+
 /** What the syntax check found, by line, so it can be fixed in the editor. */
 function Problems({ problems }: { problems: Problem[] }) {
   if (problems.length === 0) return null;
@@ -191,12 +221,15 @@ interface Conflict {
   hash?: string;
 }
 
-export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean; done: () => void }) {
+export function EditNote({ file, fresh, draft, done }: {
+  file: FileData; fresh: boolean; draft: Draft | null; done: () => void;
+}) {
   const app = useApp();
   const path = file.path;
+  const at = useRef(path); // follows a rename, until this view closes
   const cm = useModule(editorLib);
   const editor = useRef<EditorHandle | null>(null);
-  const base = useRef(file.hash); // the version the next save replaces
+  const base = useRef(draft?.base ?? file.hash); // the version the next save replaces
   const saved = useRef(file.text ?? "");
   const saving = useRef<Promise<boolean> | null>(null);
   // Versions this editor wrote or accepted. The event for our own save can arrive before the save's
@@ -204,8 +237,11 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
   const known = useRef(new Set([file.hash]));
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [status, setStatus] = useState<Status>("saved");
-  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [conflict, setConflict] = useState<Conflict | null>(() =>
+    draft && draft.base !== file.hash ? { actor: "", hash: file.hash } : null);
   const [problem, setProblem] = useState("");
+  const [lease, setLease] = useState("");
+  const failing = useRef(false);
   const conflictRef = useRef<Conflict | null>(null);
   conflictRef.current = conflict;
   // The editor keeps the place too, so Edit and Done stay on the same lines. A new note starts at its end.
@@ -217,6 +253,12 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     ? "The server's disk is full, so your latest changes were not saved. They are still here in the editor. Free some space on the server, then try again."
     : why(e));
 
+  /** Keeps text the server does not have in the browser. */
+  const keep = () => {
+    const text = editor.current?.value();
+    if (text !== undefined && text !== saved.current) keepDraft(at.current, text, base.current);
+  };
+
   /** Saves the editor's text over base, or over the version over names ("Keep yours"). */
   const save = useCallback(async (over?: string): Promise<boolean> => {
     clearTimeout(timer.current);
@@ -226,6 +268,7 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     const text = ed.value();
     if (over === undefined) {
       if (text === saved.current) {
+        dropDraft(at.current);
         setStatus("saved");
         return true;
       }
@@ -234,16 +277,20 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     setStatus("saving");
     const run = (async () => {
       try {
-        const w = await api.write(path, text, over ?? base.current);
+        const w = await api.write(at.current, text, over ?? base.current);
         known.current.add(w.hash);
         base.current = w.hash;
         saved.current = text;
         conflictRef.current = null;
+        failing.current = false;
         setConflict(null);
         setProblem("");
+        if (ed.value() === text) dropDraft(at.current);
         setStatus(ed.value() === text ? "saved" : "unsaved");
         return true;
       } catch (e) {
+        failing.current = true;
+        keep();
         setStatus("failed");
         if (e instanceof ApiError && e.code === "conflict") setConflict({ actor: "", hash: e.body.currentHash as string | undefined });
         else report(e);
@@ -270,39 +317,60 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     clearTimeout(checkTimer.current);
     checkTimer.current = setTimeout(() => {
       if (editor.current) setProblems(parse(editor.current.value()).env.problems ?? []);
+      if (conflictRef.current || failing.current) keep();
     }, 600);
   };
 
   // Hold the lease while editing, and let it go on leaving.
   useEffect(() => {
     const renew = setInterval(() => {
-      api.lease(path).catch((e) => setProblem(
+      api.lease(at.current).then(() => setLease(""), (e) => setLease(
         e instanceof ApiError && e.code === "busy"
           ? `${actorName(String(e.body.holder))} took over this note. Your changes since the last save are not saved.`
           : "The edit lease could not be renewed. Check your connection.",
       ));
     }, LEASE_RENEW_MS);
-    const leave = () => api.release(path, true).catch(() => {});
+    const leave = () => {
+      keep();
+      api.release(at.current, true).catch(() => {});
+    };
+    // A phone can end a hidden page without another event.
+    const hide = () => {
+      if (document.visibilityState === "hidden") keep();
+    };
     const warn = (e: BeforeUnloadEvent) => {
       if (editor.current && editor.current.value() !== saved.current) e.preventDefault();
     };
     window.addEventListener("pagehide", leave);
     window.addEventListener("beforeunload", warn);
+    document.addEventListener("visibilitychange", hide);
     return () => {
       clearInterval(renew);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("beforeunload", warn);
-      // Leaving inside the app: save what is left, then let the lease go.
-      save().finally(() => api.release(path).catch(() => {}));
+      document.removeEventListener("visibilitychange", hide);
+      // Leaving inside the app: save what is left, then let the lease go. The draft stays if that fails.
+      keep();
+      save().finally(() => api.release(at.current).catch(() => {}));
     };
   }, [path, save]);
 
   // Someone else changed the file: say so, never replace the text in the editor.
   useVaultEvents((e) => {
-    if (e.type !== "change" || e.change.path !== path || !e.change.hash) return;
+    if (e.type === "reconnect") {
+      if (failing.current) save();
+      return;
+    }
     const c = e.change;
+    if (c.op === "move" && c.to && touches({ ...c, to: undefined }, at.current)) {
+      at.current = c.to + at.current.slice(c.path.length);
+      return;
+    }
+    if (c.path !== at.current || !c.hash) return;
     const judge = () => {
-      if (!known.current.has(c.hash!)) setConflict({ actor: c.actor, hash: c.hash });
+      if (known.current.has(c.hash!)) return;
+      setConflict({ actor: c.actor, hash: c.hash });
+      keep();
     };
     if (saving.current) saving.current.then(judge);
     else judge();
@@ -317,6 +385,8 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
       base.current = f.hash;
       saved.current = f.text ?? "";
       conflictRef.current = null;
+      failing.current = false;
+      dropDraft(at.current);
       setConflict(null);
       setProblem("");
       setStatus("saved");
@@ -385,8 +455,14 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
     }
   };
 
+  // Text the last visit could not save is saved like any other change.
+  const opened = () => {
+    setReady(true);
+    if (draft && !conflictRef.current) changed();
+  };
+
   const words: Record<Status, string> = { saved: "Saved", unsaved: "Not saved yet", saving: "Saving…", failed: "Not saved" };
-  const notice = problem || (cm === null ? "The editor could not be loaded. Reload the page, then try again." : "");
+  const notice = problem || lease || (cm === null ? "The editor could not be loaded. Reload the page, then try again." : "");
   return (
     <>
       <Bar path={path}>
@@ -419,8 +495,8 @@ export function EditNote({ file, fresh, done }: { file: FileData; fresh: boolean
           ) : !conflict && <p className="lease">You have this note open for editing. Claude will wait until you are done.</p>}
           {!conflict && <Problems problems={problems} />}
           {cm ? (
-            <cm.Editor handle={editor} initial={file.text ?? ""} atEnd={fresh} onChange={changed} onSave={save} onFiles={onFiles}
-              label="Markdown source" onReady={() => setReady(true)} />
+            <cm.Editor handle={editor} initial={draft?.text ?? file.text ?? ""} atEnd={fresh} onChange={changed} onSave={save} onFiles={onFiles}
+              label="Markdown source" onReady={opened} />
           ) : <div className="editor-host" />}
         </div>
       </div>
