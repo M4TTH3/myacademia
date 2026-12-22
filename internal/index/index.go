@@ -27,9 +27,10 @@ import (
 // maxTextBytes is the largest text file whose content is indexed.
 const maxTextBytes = 4 << 20
 
-// PDFText reads the text of a PDF's pages, a page without text as "".
+// PDFText reads the text of pages from to to of a PDF, a page without text
+// as "", and counts its pages.
 type PDFText interface {
-	Text(ctx context.Context, f *os.File) ([]string, error)
+	Text(ctx context.Context, f *os.File, from, to int) (pages []string, total int, err error)
 }
 
 // Index is the vault index.
@@ -39,11 +40,15 @@ type Index struct {
 	pdf PDFText
 	log *slog.Logger
 	mu  sync.Mutex // one writer at a time
+
+	wake    chan struct{}   // has Run look for unread PDFs
+	reading sync.Mutex      // guards slow, one ReadPDFs at a time
+	slow    map[string]bool // hashes of PDFs that took too long to read
 }
 
 // New returns the index over v, stored in db.
 func New(db *sql.DB, v *vault.Vault, pdf PDFText, log *slog.Logger) *Index {
-	return &Index{db: db, v: v, pdf: pdf, log: log}
+	return &Index{db: db, v: v, pdf: pdf, log: log, wake: make(chan struct{}, 1), slow: map[string]bool{}}
 }
 
 // Stats counts what a reconcile or rebuild did.
@@ -68,9 +73,11 @@ type row struct {
 // Reconcile brings the index in line with the files on disk. A file whose
 // size and mtime match its row is skipped. Otherwise it is re-indexed if
 // its hash differs. A file read by an older parserVersion is re-indexed.
+// The text of PDFs is left to Run.
 func (x *Index) Reconcile(ctx context.Context) (Stats, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	defer x.poke() // also for a PDF that failed before
 	known := map[string]row{}
 	rows, err := x.db.QueryContext(ctx, `SELECT path, size, mtime, hash, parser FROM files`)
 	if err != nil {
@@ -98,7 +105,7 @@ func (x *Index) Reconcile(ctx context.Context) (Stats, error) {
 		}
 		seen[e.Path] = true
 		r, ok := known[e.Path]
-		if r.parser != parserVersion {
+		if r.parser != parserVersion && r.parser != unread {
 			r.hash = "" // read it again
 		} else if ok && r.size == e.Size && r.mtime == e.Modified.UnixNano() {
 			return nil
@@ -177,21 +184,18 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 	var links []rawLink
 	var parts []part
 	title := stem(p)
+	parser := parserVersion
 	switch kind {
 	case vault.KindMarkdown:
 		doc := syntax.Parse(body)
 		links = extractLinks(doc)
-		title = cmp.Or(doc.Title, title)
+		title = cmp.Or(short(doc.Title), title)
 		parts = textParts(doc.Shown, doc.Headings)
 	case vault.KindHTML, vault.KindSVG:
 		parts = textParts(stripTags(body), nil)
 	case vault.KindPDF:
-		pages, err := x.pdf.Text(ctx, f.File)
-		if err != nil {
-			// Still found by its name. An error of poppler's says nothing of the file.
-			x.log.Warn("a PDF's text was not read", "err", err.Error())
-		}
-		parts = pageParts(pages)
+		parser = unread
+		defer x.poke()
 	default:
 		parts = textParts(body, nil)
 	}
@@ -210,29 +214,15 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 		 ON CONFLICT (path) DO UPDATE SET name_key = excluded.name_key, size = excluded.size,
 		   mtime = excluded.mtime, hash = excluded.hash, title = excluded.title, parser = excluded.parser
 		 RETURNING id`,
-		p, nameKey(p), f.Size, f.Modified.UnixNano(), f.Hash, title, parserVersion).Scan(&id)
+		p, nameKey(p), f.Size, f.Modified.UnixNano(), f.Hash, title, parser).Scan(&id)
 	if err != nil {
 		return false, err
 	}
-	for _, q := range []string{
-		`DELETE FROM parts_fts WHERE rowid IN (SELECT id FROM parts WHERE file = ?1)`,
-		`DELETE FROM parts WHERE file = ?1`,
-		`DELETE FROM links WHERE src = ?2`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, id, p); err != nil {
-			return false, err
-		}
+	if err := putParts(ctx, tx, id, p, title, parts); err != nil {
+		return false, err
 	}
-	for _, pt := range parts {
-		var rowid int64
-		if err := tx.QueryRowContext(ctx, `INSERT INTO parts (file, line, last, page) VALUES (?, ?, ?, ?) RETURNING id`,
-			id, pt.line, pt.last, pt.page).Scan(&rowid); err != nil {
-			return false, err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO parts_fts (rowid, path, title, head, body) VALUES (?, ?, ?, ?, ?)`,
-			rowid, p, title, pt.head, pt.text); err != nil {
-			return false, err
-		}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE src = ?`, p); err != nil {
+		return false, err
 	}
 	for i, l := range links {
 		if _, err := tx.ExecContext(ctx,
@@ -242,6 +232,30 @@ func (x *Index) indexFile(ctx context.Context, p, oldHash string) (bool, error) 
 		}
 	}
 	return true, tx.Commit()
+}
+
+// putParts replaces the parts of the file with the given id.
+func putParts(ctx context.Context, tx *sql.Tx, id int64, p, title string, parts []part) error {
+	for _, q := range []string{
+		`DELETE FROM parts_fts WHERE rowid IN (SELECT id FROM parts WHERE file = ?)`,
+		`DELETE FROM parts WHERE file = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	for _, pt := range parts {
+		var rowid int64
+		if err := tx.QueryRowContext(ctx, `INSERT INTO parts (file, line, last, page) VALUES (?, ?, ?, ?) RETURNING id`,
+			id, pt.line, pt.last, pt.page).Scan(&rowid); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO parts_fts (rowid, path, title, head, body) VALUES (?, ?, ?, ?, ?)`,
+			rowid, p, title, pt.head, pt.text); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // remove drops p and everything under it from the index.

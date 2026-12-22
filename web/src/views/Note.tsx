@@ -11,7 +11,7 @@ import { PinButton } from "../components/Tabs.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { takeEditRequest } from "../lib/actions.ts";
 import { api, ApiError, actorName, diskFull, upload, why, type Backlink, type FileData } from "../lib/api.ts";
-import { dropDraft, keepDraft, useDraft, type Draft } from "../lib/drafts.ts";
+import { draftOf, dropDraft, keepDraft, lasts, useDraft, type Draft } from "../lib/drafts.ts";
 import { touches, useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
@@ -34,8 +34,12 @@ export function NoteView({ file, hash, reload, onEditing }: {
   // A note just made here opens in the editor, with the cursor after its heading.
   const [fresh] = useState(() => takeEditRequest(file.path));
   const [editing, setEditing] = useState(fresh);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(() => {
+    const d = fresh ? draftOf(file.path) : null;
+    return d?.text === file.text ? null : d;
+  });
   const [refused, setRefused] = useState("");
+  const [spent, setSpent] = useState(""); // the hash from before editing: Done goes back to where the reader was
   const path = file.path;
   useEffect(() => {
     onEditing(editing);
@@ -47,6 +51,7 @@ export function NoteView({ file, hash, reload, onEditing }: {
     try {
       await api.lease(path);
       setDraft(from);
+      setSpent(hash);
       setEditing(true);
     } catch (e) {
       setRefused(e instanceof ApiError && e.code === "busy"
@@ -66,7 +71,7 @@ export function NoteView({ file, hash, reload, onEditing }: {
   if (editing) {
     return <EditNote file={file} fresh={fresh} draft={draft} done={() => { setEditing(false); reload(); }} />;
   }
-  return <ReadNote file={file} hash={hash} reload={reload} edit={startEditing} refused={refused} />;
+  return <ReadNote file={file} hash={hash === spent ? "" : hash} reload={reload} edit={startEditing} refused={refused} />;
 }
 
 function ReadNote({ file, hash, reload, edit, refused }: {
@@ -196,7 +201,7 @@ export function DraftNotice({ path, draft, open, action = "Open them" }: {
 }) {
   return (
     <div className="notice is-strong" role="status">
-      <span>Your changes from {fullTime(draft.at)} were not saved. They are kept in this browser.</span>
+      <span>Your changes from {fullTime(draft.at)} were not saved. {lasts(path) ? "They are kept in this browser." : "This browser cannot store them, so they are kept only while this page is open."}</span>
       <span className="notice-actions">
         <button className="btn" type="button" onClick={open}>{action}</button>
         <button className="btn" type="button" onClick={() => dropDraft(path)}>Discard</button>
@@ -230,6 +235,7 @@ interface Conflict {
 interface Versions {
   mine: string;
   theirs: string;
+  hash: string; // of theirs
 }
 
 export function EditNote({ file, fresh, draft, done }: {
@@ -242,6 +248,7 @@ export function EditNote({ file, fresh, draft, done }: {
   const editor = useRef<EditorHandle | null>(null);
   const base = useRef(draft?.base ?? file.hash); // the version the next save replaces
   const saved = useRef(file.text ?? "");
+  const kept = useRef(draft?.text); // what this editor's draft holds
   const saving = useRef<Promise<boolean> | null>(null);
   // Versions this editor wrote or accepted. The event for our own save can arrive before the save's
   // answer, so events are judged after the save in flight.
@@ -269,7 +276,14 @@ export function EditNote({ file, fresh, draft, done }: {
   /** Keeps text the server does not have in the browser. */
   const keep = () => {
     const text = editor.current?.value();
-    if (text !== undefined && text !== saved.current) keepDraft(at.current, text, base.current);
+    if (text === undefined || text === saved.current) return;
+    kept.current = text;
+    keepDraft(at.current, text, base.current);
+  };
+
+  /** Lets this editor's draft go, not one another window kept. */
+  const letGo = () => {
+    if (draftOf(at.current)?.text === kept.current) dropDraft(at.current);
   };
 
   /** Saves the editor's text over base, or over the version over names ("Keep yours"). */
@@ -281,7 +295,7 @@ export function EditNote({ file, fresh, draft, done }: {
     const text = ed.value();
     if (over === undefined) {
       if (text === saved.current) {
-        dropDraft(at.current);
+        letGo();
         setStatus("saved");
         return true;
       }
@@ -298,7 +312,7 @@ export function EditNote({ file, fresh, draft, done }: {
         failing.current = false;
         setConflict(null);
         setProblem("");
-        if (ed.value() === text) dropDraft(at.current);
+        if (ed.value() === text) letGo();
         setStatus(ed.value() === text ? "saved" : "unsaved");
         return true;
       } catch (e) {
@@ -393,7 +407,7 @@ export function EditNote({ file, fresh, draft, done }: {
     if (compared) return setCompared(null);
     try {
       const f = (await api.get(at.current)) as FileData;
-      setCompared({ mine: editor.current?.value() ?? "", theirs: f.text ?? "" });
+      setCompared({ mine: editor.current?.value() ?? "", theirs: f.text ?? "", hash: f.hash });
     } catch (e) {
       report(e);
     }
@@ -401,7 +415,7 @@ export function EditNote({ file, fresh, draft, done }: {
 
   const reloadTheirs = async () => {
     try {
-      const f = (await api.get(path)) as FileData;
+      const f = (await api.get(at.current)) as FileData;
       editor.current?.reset(f.text ?? "");
       setProblems(parse(f.text ?? "").env.problems ?? []);
       known.current.add(f.hash);
@@ -409,7 +423,7 @@ export function EditNote({ file, fresh, draft, done }: {
       saved.current = f.text ?? "";
       conflictRef.current = null;
       failing.current = false;
-      dropDraft(at.current);
+      letGo();
       setConflict(null);
       setProblem("");
       setStatus("saved");
@@ -420,7 +434,8 @@ export function EditNote({ file, fresh, draft, done }: {
 
   const keepMine = async () => {
     try {
-      await save(conflict?.hash ?? (await api.hashOf(path)));
+      // Over the version the differences show, so a newer one asks again.
+      await save(compared?.hash ?? conflict?.hash ?? (await api.hashOf(at.current)));
     } catch (e) {
       report(e);
     }

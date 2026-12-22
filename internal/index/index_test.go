@@ -43,6 +43,7 @@ func newIndex(t *testing.T, sample bool) (*Index, *vault.Vault, string) {
 	if _, err := x.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
+	x.ReadPDFs(ctx)
 	return x, v, data.Vault
 }
 
@@ -278,7 +279,7 @@ func TestReconcileNewParser(t *testing.T) {
 	var files, stale, old int
 	x.db.QueryRow(`SELECT count(*) FROM files`).Scan(&files)
 	x.db.QueryRow(`SELECT count(*) FROM links WHERE target = 'Old'`).Scan(&stale)
-	x.db.QueryRow(`SELECT count(*) FROM files WHERE parser != ?`, parserVersion).Scan(&old)
+	x.db.QueryRow(`SELECT count(*) FROM files WHERE parser NOT IN (?, ?)`, parserVersion, unread).Scan(&old)
 	if stale != 0 || old != 0 || st.Files != files {
 		t.Fatalf("after reconcile: %d stale links, %d files on an old parser, %+v", stale, old, st)
 	}

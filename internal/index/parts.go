@@ -8,10 +8,14 @@ import (
 )
 
 // A part of a text file holds about maxPart bytes. A section's end shorter
-// than minPart stays with what is before it.
+// than minPart stays with what is before it. After maxFileParts parts, a
+// text file is cut only by size and the pages of a PDF are left out. Every
+// part repeats its headings and the title, so each is cut to maxHead bytes.
 const (
-	maxPart = 1500
-	minPart = 400
+	maxPart      = 1500
+	minPart      = 400
+	maxFileParts = 5000
+	maxHead      = 200
 )
 
 // part is a piece of a file that search finds by itself: lines of a text
@@ -29,9 +33,11 @@ type part struct {
 func textParts(text string, headings []syntax.Heading) []part {
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	at := map[int]syntax.Heading{}
-	for i, h := range headings {
-		if h.Level == 1 && !slices.ContainsFunc(headings[:i], func(b syntax.Heading) bool { return b.Level == 1 }) {
-			h.Text = "" // the title
+	titled := false
+	for _, h := range headings {
+		h.Text = short(h.Text)
+		if h.Level == 1 && !titled {
+			titled, h.Text = true, "" // the title
 		}
 		at[h.Line-1] = h
 	}
@@ -68,7 +74,7 @@ func textParts(text string, headings []syntax.Heading) []part {
 	for i, l := range lines {
 		blank := strings.TrimSpace(l) == ""
 		if h, ok := at[i]; ok {
-			if body {
+			if body && len(out) < maxFileParts {
 				flush(i)
 			}
 			above = append(slices.DeleteFunc(above, func(a syntax.Heading) bool { return a.Level >= h.Level }), h)
@@ -88,9 +94,17 @@ func textParts(text string, headings []syntax.Heading) []part {
 func pageParts(pages []string) []part {
 	var out []part
 	for i, t := range pages {
-		if t != "" {
+		if t != "" && len(out) < maxFileParts {
 			out = append(out, part{page: i + 1, text: t})
 		}
 	}
 	return out
+}
+
+// short cuts a heading or title to maxHead bytes.
+func short(s string) string {
+	if len(s) <= maxHead {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxHead], "")
 }

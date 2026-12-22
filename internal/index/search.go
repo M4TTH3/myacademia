@@ -29,13 +29,12 @@ type Place struct {
 	Head       string // the headings it is under
 	Snippet    string // the text around the match
 	id         int64
-	expr       string // the query it matched
 }
 
 // Found is a file that matched, with its best places first.
 type Found struct {
 	Path, Title string
-	Places      []Place
+	Places      []Place // none if only its name matched
 }
 
 const (
@@ -43,6 +42,7 @@ const (
 	filePlaces = 3
 	fewFiles   = 5    // with fewer than this, places with only some of the words are added
 	maxParts   = 2000 // the most parts looked at, best first
+	maxMisses  = 50   // the parts of a file looked at that match by its name alone
 )
 
 const (
@@ -122,8 +122,12 @@ func (x *Index) Search(ctx context.Context, q string, limit int) ([]Hit, error) 
 	found, _, err := x.find(ctx, terms(q), "", limit)
 	hits := []Hit{}
 	for _, f := range found {
-		p := f.Places[0]
-		hits = append(hits, Hit{Path: f.Path, Title: f.Title, Snippet: p.Snippet, Line: p.Match, Page: p.Page})
+		h := Hit{Path: f.Path, Title: f.Title}
+		if len(f.Places) > 0 {
+			p := f.Places[0]
+			h.Snippet, h.Line, h.Page = p.Snippet, p.Match, p.Page
+		}
+		hits = append(hits, h)
 	}
 	return hits, err
 }
@@ -145,18 +149,51 @@ func (x *Index) find(ctx context.Context, words []string, under string, limit in
 			return nil, false, err
 		}
 	}
-	for _, f := range found {
-		for i := range f.Places {
-			if err := x.snippet(ctx, &f.Places[i]); err != nil {
-				return nil, false, err
-			}
-		}
-	}
 	return found, some && len(found) > 0, nil
 }
 
 // collect adds the places that match expr to found.
 func (x *Index) collect(ctx context.Context, found []Found, expr, under string, limit int) ([]Found, error) {
+	parts, err := x.matches(ctx, expr, under)
+	if err != nil {
+		return nil, err
+	}
+	misses := map[string]int{}
+	for _, f := range parts {
+		p := f.Places[0]
+		i := slices.IndexFunc(found, func(g Found) bool { return g.Path == f.Path })
+		if i < 0 {
+			if len(found) == limit {
+				continue
+			}
+			i, found = len(found), append(found, Found{Path: f.Path, Title: f.Title})
+		}
+		most := 1
+		switch {
+		case f.Path == under:
+			most = limit // the only file searched
+		case i < topFiles:
+			most = filePlaces
+		}
+		if len(found[i].Places) == most || misses[f.Path] == maxMisses || slices.ContainsFunc(found[i].Places, func(g Place) bool { return g.id == p.id }) {
+			continue
+		}
+		ok, err := x.snippet(ctx, expr, &p)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			misses[f.Path]++
+			continue
+		}
+		found[i].Places = append(found[i].Places, p)
+	}
+	return found, nil
+}
+
+// matches lists the parts that match expr, best first, each as its file with
+// the one place.
+func (x *Index) matches(ctx context.Context, expr, under string) ([]Found, error) {
 	rows, err := x.db.QueryContext(ctx,
 		`SELECT p.id, f.path, f.title, p.line, p.last, p.page, parts_fts.head
 		 FROM parts_fts JOIN parts p ON p.id = parts_fts.rowid JOIN files f ON f.id = p.file
@@ -169,57 +206,49 @@ func (x *Index) collect(ctx context.Context, found []Found, expr, under string, 
 		return nil, err
 	}
 	defer rows.Close()
+	var out []Found
 	for rows.Next() {
 		var f Found
-		p := Place{expr: expr}
+		var p Place
 		if err := rows.Scan(&p.id, &f.Path, &f.Title, &p.Line, &p.Last, &p.Page, &p.Head); err != nil {
 			return nil, err
 		}
-		i := slices.IndexFunc(found, func(g Found) bool { return g.Path == f.Path })
-		if i < 0 {
-			if len(found) < limit {
-				f.Places = []Place{p}
-				found = append(found, f)
-			}
-			continue
-		}
-		most := 1
-		switch {
-		case f.Path == under:
-			most = limit // the only file searched
-		case i < topFiles:
-			most = filePlaces
-		}
-		if len(found[i].Places) < most && !slices.ContainsFunc(found[i].Places, func(g Place) bool { return g.id == p.id }) {
-			found[i].Places = append(found[i].Places, p)
-		}
+		f.Places = []Place{p}
+		out = append(out, f)
 	}
-	return found, rows.Err()
+	return out, rows.Err()
 }
 
-// snippet fills in the text around p's match, and its line.
-func (x *Index) snippet(ctx context.Context, p *Place) error {
-	const mark = "\x01"
-	var around, body string
+// snippet fills in the text around p's match for expr, and its line. It
+// reports false if only the file's path or title matched, which every part
+// of the file has.
+func (x *Index) snippet(ctx context.Context, expr string, p *Place) (bool, error) {
+	const mark = "\x01" // goes before each word that matched
+	var head, around, body string
 	err := x.db.QueryRowContext(ctx,
-		`SELECT snippet(parts_fts, 3, ?1, '', '…', 32), body FROM parts_fts WHERE parts_fts MATCH ?2 AND rowid = ?3`,
-		mark, p.expr, p.id).Scan(&around, &body)
+		`SELECT snippet(parts_fts, 2, ?1, '', '', 32), snippet(parts_fts, 3, ?1, '', '…', 32), body
+		 FROM parts_fts WHERE parts_fts MATCH ?2 AND rowid = ?3`,
+		mark, expr, p.id).Scan(&head, &around, &body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // written over since
+		return false, nil // written over since
 	}
 	if err != nil {
-		return err
+		return false, err
+	}
+	before, _, inBody := strings.Cut(around, mark)
+	if !inBody && !strings.Contains(head, mark) {
+		return false, nil
 	}
 	if p.Line > 0 {
 		p.Match = p.Line
-		if before, _, ok := strings.Cut(around, mark); ok {
+		if inBody {
 			text := strings.TrimSuffix(strings.TrimPrefix(strings.ReplaceAll(around, mark, ""), "…"), "…")
 			at := max(strings.Index(body, text), 0) + len(strings.TrimPrefix(before, "…"))
 			p.Match += strings.Count(body[:min(at, len(body))], "\n")
 		}
 	}
 	p.Snippet = strings.Join(strings.Fields(strings.ReplaceAll(around, mark, "")), " ")
-	return nil
+	return true, nil
 }
 
 // FindNames is the quick switcher: files whose path contains every word of

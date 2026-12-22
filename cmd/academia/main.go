@@ -94,7 +94,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		log.Warn("the slides tool cannot read PDFs", "err", err.Error())
 	}
-	idx := index.New(data.DB, v, poppler, log)
+	idx := index.New(data.DB, v, poppler.Apart(), log)
 	hist := history.New(repo, data.DB, v, log)
 	if cfg.Repo.URL != "" {
 		mirror, err := newMirror(cfg, data, repo, maxUpload, log)
@@ -211,6 +211,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	syncCtx, stopSync := context.WithCancel(context.Background())
 	syncDone := make(chan struct{})
 	pushDone := make(chan struct{})
+	textDone := make(chan struct{})
+	go func() { idx.Run(syncCtx); close(textDone) }()
 	if m := hist.Mirror(); m != nil {
 		// The first push checks the whole history.
 		m.Kick()
@@ -248,6 +250,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	stopSync()
 	<-syncDone
 	<-pushDone
+	<-textDone
 	// Commit what changed since the last tick. The signal context is done,
 	// so this gets its own.
 	finalCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

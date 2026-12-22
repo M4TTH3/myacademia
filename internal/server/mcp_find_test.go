@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"myacademia/internal/pdf/pdftest"
 	"myacademia/internal/vault"
@@ -17,6 +18,7 @@ func TestMCPSearch(t *testing.T) {
 	ts.put(s, "", "CS486/Walks.md", "# Walks\n\nA surfer walks.\n", "", http.StatusCreated)
 	deck := pdftest.Build([]string{"BT /F1 24 Tf 72 600 Td (Title page) Tj ET", "BT /F1 24 Tf 72 600 Td (Damping factor) Tj ET", "0 0 m 700 700 l S"}, nil, 0, 0)
 	ts.put(s, "", "CS451/Slides/05 - Graphs.pdf", string(deck), "", http.StatusCreated)
+	ts.s.index.ReadPDFs(t.Context()) // as Run does
 	key, _ := ts.createKey(s, "claude", false)
 	cs := connectMCP(t, ts, key)
 	search := func(args map[string]any) string { return ok(t, cs, "search", args, nil)[0] }
@@ -167,6 +169,8 @@ func TestMCPEdits(t *testing.T) {
 	fails(t, cs, "edit_file", edit(full, oneEdit{"one", "1", false}, oneEdit{"one", "I", false}), "not_found:")
 	fails(t, cs, "edit_file", edit(full), "bad_request:")
 	fails(t, cs, "edit_file", edit(full, make([]oneEdit, maxEdits+1)...), "bad_request:")
+	// Refused before the text is built.
+	fails(t, cs, "edit_file", edit(full, oneEdit{"one", strings.Repeat("x", maxKeyNote-20), false}, oneEdit{"x", "xx", true}), "too_large:")
 	fails(t, cs, "edit_file", edit(full[:15], oneEdit{"one", "1", false}), "conflict:")
 	if got := ts.fileHash(note); got != full {
 		t.Fatal("a refused edit changed the file")
@@ -190,4 +194,14 @@ func TestMCPEdits(t *testing.T) {
 	// The start of a hash is a base over HTTP too, but not for an old version.
 	ts.put(nil, key, note, "new\n", w.Hash, http.StatusOK)
 	ts.put(nil, key, note, "newer\n", w.Hash, http.StatusConflict)
+}
+
+func TestPageText(t *testing.T) {
+	long := strings.Repeat("é", maxPageBytes)
+	if text, last := pageText([]string{long, "next"}, 4); last != 4 || !strings.Contains(text, "too long to show") || !utf8.ValidString(text) || len(text) > maxPageBytes+200 {
+		t.Errorf("a long page: up to %d, %d bytes", last, len(text))
+	}
+	if text, last := pageText([]string{"a", "", strings.Repeat("b", maxPageBytes-50), "c"}, 1); last != 2 || !strings.Contains(text, "--- page 2 ---\n(no text") {
+		t.Errorf("pages that do not fit: up to %d", last)
+	}
 }

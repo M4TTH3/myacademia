@@ -61,7 +61,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
       setItems(next);
       setSel(0);
     }, 120);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      seq.current++; // closed: an Enter still waiting is off
+    };
   }, [q]);
 
   useEffect(() => {

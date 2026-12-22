@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useSyncExt
 import { PaneContext, ScrollRoot } from "../app/context.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { api, ApiError, why } from "./api.ts";
+import { moveDrafts } from "./drafts.ts";
 import { onVaultEvent } from "./events.ts";
 import { decodePath, fileUrl } from "./paths.ts";
 import { navigate } from "./router.ts";
@@ -34,11 +35,14 @@ export const workspace = new WorkspaceStore({
 
 const SESSIONS = "Sessions/";
 
-// Registered first, so the workspace has followed a move before any view reacts to it.
+// Registered first, so the workspace and drafts have followed a move before any view reacts to it.
 onVaultEvent((e) => {
   if (e.type === "reconnect") return void refresh();
   const c = e.change;
-  if (c.op === "move" && c.to) workspace.follow(c.path, c.to);
+  if (c.op === "move" && c.to) {
+    workspace.follow(c.path, c.to);
+    moveDrafts(c.path, c.to);
+  }
   // The session in use went away: the server says where to go.
   const s = workspace.get().session;
   const folder = SESSIONS + s;

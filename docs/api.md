@@ -385,7 +385,9 @@ leaving. If the tab dies, the lease expires on its own.
 
 The index is a cache of the files in SQLite. Changes through the API update
 it at once. Changes made on disk outside the server are picked up at
-startup and on every sync tick.
+startup and on every sync tick. The text of a PDF follows a moment later,
+read in the background: until then the PDF is found by its name. One that
+could not be read is tried again on the next tick.
 
 #### `GET /api/search?q={text}&kind={text|name}&limit={n}`
 
@@ -395,8 +397,9 @@ startup and on every sync tick.
   Text is searched as a reader sees it: a link by its shown text, not where
   it goes. Files with every word in one part come first, each as a word
   prefix (`graph` finds "graphs"). With few of those, files with some of the
-  words follow. Common words (`the`, `what`) are ignored next to others, FTS
-  operators are taken literally, and `Skills/` is left out.
+  words follow. A PDF is searched up to 5,000 pages and 4 MB of text. Common
+  words (`the`, `what`) are ignored next to others, FTS operators are taken
+  literally, and `Skills/` is left out.
 - `kind=name`: the quick switcher. Files whose path contains every word
   (ignoring case). Matches in the file name come first, then shorter paths.
 
@@ -409,7 +412,8 @@ startup and on every sync tick.
 
 `title` is a note's first `# heading`, or the file name without extension.
 `snippet` is plain text, and `line` or, in a PDF, `page` is where it is.
-Name search has none of the three.
+Name search has none of the three, nor has a file whose path or title alone
+matched.
 
 #### `GET /api/links/{path}`
 
@@ -931,7 +935,7 @@ characters, and results leave out what is empty or what Claude sent.
 | Tool | Read-only key | |
 |---|---|---|
 | `list_folder` | yes | each folder's path on a line ending in `/`, then its files with size and date. `recursive` lists everything under it (not `.trash`), with more than 20 images in a folder as a count. Cut off at 40 KB |
-| `read_file` | yes | two blocks: JSON (`hash`, `lines` such as `71-86 of 358`, `nextOffset`, `note`, `lease`), then the text. `offset` and `limit` pick the lines, at most 2,000 and 40 KB: pass `nextOffset` as `offset` to go on. A PDF gives the text of its pages, which `offset` and `limit` then count, and `pages` in place of `lines`. `version` reads an old version. PNG, JPEG, GIF and WebP up to 4 MiB come back as images. Anything else gives only the hash, and a note to use the HTTP door |
+| `read_file` | yes | two blocks: JSON (`hash`, `lines` such as `71-86 of 358`, `nextOffset`, `note`, `lease`), then the text. `offset` and `limit` pick the lines, at most 2,000 and 40 KB: pass `nextOffset` as `offset` to go on. A PDF gives the text of its pages, which `offset` and `limit` then count (at most 200), and `pages` in place of `lines`. A page over 40 KB of text is cut, and says so. `version` reads an old version. PNG, JPEG, GIF and WebP up to 4 MiB come back as images. Anything else gives only the hash, and a note to use the HTTP door |
 | `search` | yes | places with the words of `query`, best first, grouped by file (`limit`, 8 or up to 50) and in one folder or file with `path`. See Search below |
 | `get_links` | yes | the files a note links to, each once with the headings or pages, and the notes that link to it |
 | `file_history` | yes | a file's versions, newest first, up to 100, with who made each |

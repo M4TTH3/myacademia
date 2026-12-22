@@ -9,7 +9,9 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -72,23 +74,40 @@ func TestPage(t *testing.T) {
 
 func TestText(t *testing.T) {
 	p := look(t)
-	pages, err := p.Text(context.Background(), open(t, sample))
+	pages, total, err := p.Text(context.Background(), open(t, sample), 1, 99)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pages) != 6 || !strings.HasPrefix(pages[2], "Breadth-first search") || strings.Contains(pages[2], "PageRank") {
+	if len(pages) != 6 || total != 6 || !strings.HasPrefix(pages[2], "Breadth-first search") || strings.Contains(pages[2], "PageRank") {
 		t.Fatalf("%d pages: %q", len(pages), pages)
 	}
 
+	// Some of the pages, and none past the end.
+	pages, total, err = p.Text(context.Background(), open(t, sample), 3, 4)
+	if err != nil || len(pages) != 2 || total != 6 || !strings.HasPrefix(pages[0], "Breadth-first search") {
+		t.Fatalf("pages 3 and 4 of %d: %q %v", total, pages, err)
+	}
+	var bp *BadPageError
+	if _, _, err := p.Text(context.Background(), open(t, sample), 7, 9); !errors.As(err, &bp) || bp.Pages != 6 {
+		t.Fatalf("page 7: %v", err)
+	}
+
+	// Over 4 MB of text the pages left are fewer, never cut short.
+	long := "BT /F1 1 Tf 10 700 Td " + strings.Repeat("("+strings.Repeat("words ", 200)+") Tj 0 -1 Td ", 100) + "ET"
+	pages, total, err = p.Text(context.Background(), file(t, pdftest.Build(slices.Repeat([]string{long}, 120), nil, 0, 0)), 1, 120)
+	if err != nil || total != 120 || len(pages) < 60 || len(pages) > 100 || pages[len(pages)-1] != pages[0] {
+		t.Fatalf("long: %d of %d pages, %d bytes each, %v", len(pages), total, len(pages[0]), err)
+	}
+
 	// A scan or a drawing has pages and no text.
-	pages, err = p.Text(context.Background(), file(t, pdftest.Build([]string{"0 0 m 700 700 l S"}, nil, 0, 0)))
+	pages, _, err = p.Text(context.Background(), file(t, pdftest.Build([]string{"0 0 m 700 700 l S"}, nil, 0, 0)), 1, 1)
 	if err != nil || len(pages) != 1 || pages[0] != "" {
 		t.Fatalf("scan: %q %v", pages, err)
 	}
-	if _, err := p.Text(context.Background(), file(t, []byte("not a PDF"))); !errors.Is(err, ErrNotPDF) {
+	if _, _, err := p.Text(context.Background(), file(t, []byte("not a PDF")), 1, 1); !errors.Is(err, ErrNotPDF) {
 		t.Fatalf("not a PDF: %v", err)
 	}
-	if _, err := (&Poppler{}).Text(context.Background(), open(t, sample)); !errors.Is(err, ErrMissing) {
+	if _, _, err := (&Poppler{}).Apart().Text(context.Background(), open(t, sample), 1, 1); !errors.Is(err, ErrMissing) {
 		t.Fatalf("no poppler: %v", err)
 	}
 }
@@ -156,6 +175,21 @@ func TestTimeoutAndMissing(t *testing.T) {
 	}
 	if _, err := (&Poppler{}).Page(context.Background(), open(t, sample), 1); !errors.Is(err, ErrMissing) {
 		t.Fatalf("missing: %v", err)
+	}
+}
+
+// A tool that was killed says nothing of the PDF, unlike one that gave up.
+func TestKilled(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	p := &Poppler{}
+	if _, _, err := p.run(context.Background(), open(t, sample), 10, sh, "-c", "exit 1"); !errors.Is(err, ErrNotPDF) {
+		t.Errorf("exit 1: %v", err)
+	}
+	if _, _, err := p.run(context.Background(), open(t, sample), 10, sh, "-c", "kill -9 $$"); err == nil || errors.Is(err, ErrNotPDF) {
+		t.Errorf("killed: %v", err)
 	}
 }
 

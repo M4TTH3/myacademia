@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"myacademia/internal/limit"
+	"myacademia/internal/pdf"
 	"myacademia/internal/sessions"
 	"myacademia/internal/skills"
 	"myacademia/internal/vault"
@@ -27,6 +29,7 @@ const maxPageBytes = 40_000
 
 const (
 	maxPageLines = 2000
+	maxPagesRead = 200 // of a PDF
 	maxEdits     = 100
 	maxToolText  = 16 << 20 // largest text file read_file and edit_file take
 	maxToolImage = 4 << 20  // largest image read_file returns
@@ -179,6 +182,7 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 	var meta readMeta
 	var data []byte
 	var pages []string
+	var total int // the PDF's pages
 	if in.Version != "" {
 		data, err = s.readVersion(ctx, in.Version, p)
 		if err != nil {
@@ -202,7 +206,10 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 		case img && e.Size <= maxToolImage:
 			data, meta.Hash, err = s.readAll(p, maxToolImage)
 		case kind == vault.KindPDF:
-			pages, meta.Hash, err = s.readPDF(ctx, p)
+			pages, total, meta.Hash, err = s.readPDF(ctx, p, in.Offset, in.Limit)
+			if bp, ok := errors.AsType[*pdf.BadPageError](err); ok {
+				return nil, nil, fmt.Errorf("bad_offset: the PDF has %d pages", bp.Pages)
+			}
 			if err != nil && meta.Hash != "" {
 				// Its hash is still wanted, to move or replace it.
 				meta.Note, err = s.pdfError("read_file", err).Error(), nil
@@ -240,16 +247,14 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 	case data != nil && img && int64(len(data)) <= maxToolImage:
 		return out(&mcp.ImageContent{Data: data, MIMEType: mimeOf(p)})
 	case pages != nil:
-		if !slices.ContainsFunc(pages, func(t string) bool { return t != "" }) {
-			meta.Note = fmt.Sprintf("none of its %d pages has text, as in a scan. See them with read_slide", len(pages))
+		if len(pages) == total && !slices.ContainsFunc(pages, func(t string) bool { return t != "" }) {
+			meta.Note = fmt.Sprintf("none of its %d pages has text, as in a scan. See them with read_slide", total)
 			return out()
 		}
-		text, first, last, err := pageText(pages, in.Offset, in.Limit)
-		if err != nil {
-			return nil, nil, err
-		}
-		meta.Pages = fmt.Sprintf("%d-%d of %d", first, last, len(pages))
-		if last < len(pages) {
+		first := max(in.Offset, 1)
+		text, last := pageText(pages, first)
+		meta.Pages = fmt.Sprintf("%d-%d of %d", first, last, total)
+		if last < total {
 			meta.NextOffset = last + 1
 		}
 		return out(&mcp.TextContent{Text: text})
@@ -258,38 +263,40 @@ func (s *Server) toolRead(ctx context.Context, req *mcp.CallToolRequest, in read
 	return out()
 }
 
-// readPDF reads the text of a PDF's pages, with its hash.
-func (s *Server) readPDF(ctx context.Context, p string) ([]string, string, error) {
+// readPDF reads the text of a PDF's pages from offset on, at most limit of
+// them, and gives its page count and hash.
+func (s *Server) readPDF(ctx context.Context, p string, offset, limit int) (pages []string, total int, hash string, err error) {
 	f, err := s.vault.Read(p)
 	if err != nil {
-		return nil, "", err
+		return nil, 0, "", err
 	}
 	defer f.Close()
-	pages, err := s.pdf.Text(ctx, f.File)
-	return pages, f.Hash, err
+	if limit < 1 || limit > maxPagesRead {
+		limit = maxPagesRead
+	}
+	offset = min(max(offset, 1), math.MaxInt32)
+	pages, total, err = s.pdf.Text(ctx, f.File, offset, offset+limit-1)
+	return pages, total, f.Hash, err
 }
 
-// pageText is the text of a PDF's pages from offset on, at most limit of
-// them (all if under 1) and about maxPageBytes.
-func pageText(pages []string, offset, limit int) (text string, first, last int, err error) {
-	first = max(offset, 1)
-	if first > len(pages) {
-		return "", 0, 0, fmt.Errorf("bad_offset: the PDF has %d pages", len(pages))
-	}
-	end := len(pages)
-	if limit > 0 {
-		end = min(end, first-1+min(limit, end))
-	}
+// pageText puts pages together, about maxPageBytes of them. The first has
+// the number first, and last is the last one that fit.
+func pageText(pages []string, first int) (text string, last int) {
 	var b strings.Builder
-	for last = first - 1; last < end; last++ {
-		t := cmp.Or(pages[last], "(no text. See it with read_slide)")
-		t = fmt.Sprintf("--- page %d ---\n%s\n", last+1, cutUTF8(t, min(len(t), maxPageBytes)))
+	last = first - 1
+	for _, t := range pages {
+		t = cmp.Or(t, "(no text. See it with read_slide)")
+		if len(t) > maxPageBytes {
+			t = cutUTF8(t, maxPageBytes) + "\n(the rest of this page is too long to show. See it with read_slide)"
+		}
+		t = fmt.Sprintf("--- page %d ---\n%s\n", last+1, t)
 		if b.Len() > 0 && b.Len()+len(t) > maxPageBytes {
 			break
 		}
 		b.WriteString(t)
+		last++
 	}
-	return b.String(), first, last, nil
+	return b.String(), last
 }
 
 // page returns lines offset.. of text, at most limit lines and maxPageBytes
@@ -329,7 +336,7 @@ func page(text string, offset, limit int) (out string, first, last, total int, e
 }
 
 func cutUTF8(s string, n int) string {
-	for n > 0 && n < len(s) && !utf8.RuneStart(s[n]) {
+	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
 	return s[:n]
@@ -463,13 +470,16 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 		return nil, nil, s.toolError("edit_file", &vault.ConflictError{Current: hash, Reason: reason})
 	}
 	note := vault.KindOf(p) == vault.KindMarkdown
-	most := s.vault.MaxFileSize()
+	most, tooLarge := maxToolText, error(errTooBigForTool)
+	if note {
+		most, tooLarge = maxKeyNote, errNoteTooLarge
+	}
 	text, replaced := string(data), 0
 	for i, e := range in.Edits {
 		var n int
 		text, n, err = replace(text, e, most)
 		if errors.Is(err, vault.ErrTooLarge) {
-			return nil, nil, s.toolError("edit_file", err)
+			return nil, nil, s.toolNoteError("edit_file", tooLarge)
 		}
 		if err != nil {
 			if len(in.Edits) > 1 {
@@ -478,9 +488,6 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 			return nil, nil, err
 		}
 		replaced += n
-		if note && len(text) > maxKeyNote {
-			return nil, nil, errNoteTooLarge
-		}
 	}
 	if note {
 		if err := checkSyntax(string(data), text); err != nil {
@@ -498,7 +505,7 @@ func (s *Server) toolEdit(ctx context.Context, req *mcp.CallToolRequest, in edit
 
 // replace makes one edit in text, which may grow to most bytes, and counts
 // the replacements.
-func replace(text string, e oneEdit, most int64) (string, int, error) {
+func replace(text string, e oneEdit, most int) (string, int, error) {
 	if e.OldText == "" {
 		return "", 0, errors.New("bad_request: oldText is empty. Use write_file to replace the whole file")
 	}
@@ -517,7 +524,7 @@ func replace(text string, e oneEdit, most int64) (string, int, error) {
 	}
 	// The new size is checked before the text is built: a short oldText
 	// replaced often by a long newText could ask for terabytes.
-	if size := int64(len(text)) + int64(n)*(int64(len(e.NewText))-int64(len(e.OldText))); size > most {
+	if size := len(text) + n*(len(e.NewText)-len(e.OldText)); size > most {
 		return "", 0, vault.ErrTooLarge
 	}
 	return strings.ReplaceAll(text, e.OldText, e.NewText), n, nil

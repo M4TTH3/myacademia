@@ -44,7 +44,7 @@ export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label, text }: P
   const words = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(guess);
   const [near, setNear] = useState(false);
-  const printing = usePrinting();
+  const printing = usePrinting() && !text; // only slides in a note are printed
   const [problem, setProblem] = useState("");
 
   useEffect(() => {

@@ -217,6 +217,7 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .is-found{animation:found 2.4s ease-out;border-radius:4px}
 @keyframes found{from,40%{background:var(--hover);box-shadow:0 0 0 .4rem var(--hover)}}
 .page-note{margin:0 0 .9rem;font-size:.875rem;color:var(--ink-2)}
+.page-note code{white-space:nowrap}
 .rail{max-height:calc(100dvh - 7rem);overflow-y:auto;scrollbar-width:thin}
 .rail h2{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:0 0 .45rem}
 .rail ul{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}

@@ -100,7 +100,7 @@ function SkillPage({ name, skills, current, listProblem }: {
 
   // A skill just made here opens in the editor.
   useEffect(() => {
-    if (file && takeEditRequest(path)) edit(null, true);
+    if (file && takeEditRequest(path)) edit(unsaved, true);
   }, [file, path, edit]);
 
   if (editing && file) {

@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	// Timeout bounds the runs that read one page.
+	// Timeout bounds the runs of one Page or Text.
 	Timeout = 30 * time.Second
 	// LongEdge is the image's longest side in pixels. It is the most a
 	// standard-resolution Claude model keeps, so a slide costs about 1,600
@@ -107,25 +107,63 @@ func (p *Poppler) start(ctx context.Context) (_ context.Context, done func(), er
 	}
 }
 
-// Text reads the text of each page of the PDF open in f, "" for a page
-// without any, such as a scan. Pages after the first 4 MB of text are left
-// out. It seeks f.
-func (p *Poppler) Text(ctx context.Context, f *os.File) ([]string, error) {
+// Apart is p with a slot of its own, for work that should not wait for the
+// tools or hold them up.
+func (p *Poppler) Apart() *Poppler {
+	q := *p
+	if q.slots != nil {
+		q.slots = make(chan struct{}, 1)
+	}
+	return &q
+}
+
+// Text reads the text of pages from to to of the PDF open in f, "" for a
+// page without any, such as a scan, and counts the PDF's pages. After 4 MB
+// of text it gives fewer pages than asked. It seeks f.
+func (p *Poppler) Text(ctx context.Context, f *os.File, from, to int) (pages []string, total int, err error) {
 	ctx, done, err := p.start(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer done()
-	out, _, err := p.run(ctx, f, maxText, p.text, "-enc", "UTF-8", input, "-")
+	if total, err = p.count(ctx, f); err != nil {
+		return nil, 0, err
+	}
+	if from < 1 || from > total {
+		return nil, total, &BadPageError{Pages: total}
+	}
+	to = min(to, total)
+	out, over, err := p.run(ctx, f, maxText, p.text, "-f", strconv.Itoa(from), "-l", strconv.Itoa(to), "-enc", "UTF-8", input, "-")
 	if err != nil {
-		return nil, err
+		return nil, total, err
 	}
 	// Each page ends with a form feed.
-	pages := strings.Split(strings.TrimSuffix(strings.ToValidUTF8(string(out), ""), "\f"), "\f")
+	pages = strings.Split(strings.TrimSuffix(strings.ToValidUTF8(string(out), ""), "\f"), "\f")
+	if over && len(pages) > 1 {
+		pages = pages[:len(pages)-1] // the last one is cut
+	}
+	pages = pages[:min(len(pages), to-from+1)]
 	for i, t := range pages {
 		pages[i] = strings.TrimSpace(t)
 	}
-	return pages, nil
+	return pages, total, nil
+}
+
+// count reads how many pages the PDF has.
+func (p *Poppler) count(ctx context.Context, f *os.File) (int, error) {
+	info, _, err := p.run(ctx, f, maxInfo, p.info, input)
+	if err != nil {
+		return 0, err
+	}
+	m := pagesLine.FindSubmatch(info)
+	if m == nil {
+		return 0, ErrNotPDF
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	if err != nil || n < 1 {
+		return 0, ErrNotPDF
+	}
+	return n, nil
 }
 
 // Page reads page n (from 1) of the PDF open in f. It seeks f.
@@ -136,17 +174,9 @@ func (p *Poppler) Page(ctx context.Context, f *os.File, n int) (Page, error) {
 	}
 	defer done()
 
-	info, _, err := p.run(ctx, f, maxInfo, p.info, input)
-	if err != nil {
-		return Page{}, err
-	}
-	m := pagesLine.FindSubmatch(info)
-	if m == nil {
-		return Page{}, ErrNotPDF
-	}
 	var pg Page
-	if pg.Pages, err = strconv.Atoi(string(m[1])); err != nil || pg.Pages < 1 {
-		return Page{}, ErrNotPDF
+	if pg.Pages, err = p.count(ctx, f); err != nil {
+		return Page{}, err
 	}
 	if n < 1 || n > pg.Pages {
 		return pg, &BadPageError{Pages: pg.Pages}
@@ -207,8 +237,9 @@ func (p *Poppler) run(ctx context.Context, f *os.File, most int, bin string, arg
 		return nil, false, ErrTimeout
 	case err != nil:
 		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			// Exit 1 is poppler's "could not open the PDF".
+		if errors.As(err, &ee) && ee.Exited() {
+			// Exit 1 is poppler's "could not open the PDF". One that was
+			// killed, as when memory runs out, says nothing of the PDF.
 			return nil, false, ErrNotPDF
 		}
 		return nil, false, fmt.Errorf("run %s: %w", filepath.Base(bin), err)

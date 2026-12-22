@@ -97,7 +97,8 @@ func TestFindManyPlaces(t *testing.T) {
 	}
 }
 
-// The web app opens a note at the line that matched, not where its part starts.
+// The web app opens a note at the line that matched, not where its part
+// starts. One found by its name has no line.
 func TestSearchLine(t *testing.T) {
 	long := "# T\n\n" + strings.Repeat("filler words here\n", 30) + "\nthe zebra crossing\nand more\n"
 	x := notes(t, map[string]string{"a.md": long, "Zebra.md": "# Stripes\n\nNothing.\n", "b.html": "<style>\na\n</style>\n<p>a\n<b>gnu</b></p>"})
@@ -107,7 +108,7 @@ func TestSearchLine(t *testing.T) {
 			line[h.Path] = h.Line
 		}
 	}
-	if line["a.md"] != 34 || line["Zebra.md"] != 1 || line["b.html"] != 5 {
+	if line["a.md"] != 34 || line["Zebra.md"] != 0 || line["b.html"] != 5 {
 		t.Errorf("lines: %v", line)
 	}
 	// Half a word, as it is typed.

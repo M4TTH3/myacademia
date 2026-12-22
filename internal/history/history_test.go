@@ -413,7 +413,7 @@ func TestVersionsFollowRenames(t *testing.T) {
 	if vs, _ := f.repo.Versions(ctx, "new \"q\".md", 3); len(vs) != 3 || vs[2].ID != v2 {
 		t.Errorf("limited: %+v", vs)
 	}
-	for id, want := range map[string]string{v1: "A to B/old.md", v4: "new \"q\".md", strings.Repeat("e", 40): "new \"q\".md"} {
+	for id, want := range map[string]string{v1: "A to B/old.md", v2[:12]: "C/old.md", v4: "new \"q\".md", strings.Repeat("e", 40): "new \"q\".md"} {
 		if p, err := f.repo.PathIn(ctx, id, "new \"q\".md", 10); err != nil || p != want {
 			t.Errorf("path in %.12s: %q %v", id, p, err)
 		}

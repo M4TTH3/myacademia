@@ -399,7 +399,7 @@ func (r *Repo) PathIn(ctx context.Context, id, p string, limit int) (string, err
 		return "", err
 	}
 	for _, v := range vs {
-		if v.ID == id {
+		if strings.HasPrefix(v.ID, id) {
 			return v.Path, nil
 		}
 	}

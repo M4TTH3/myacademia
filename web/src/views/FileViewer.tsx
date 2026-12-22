@@ -32,8 +32,8 @@ export function FileViewer({ file, hash }: { file: FileData; hash: string }) {
   const firstPage = () => (hash ? pageOf(hash) : savedSpot(pane, path)?.page ?? 1);
   const [start, setStart] = useState(() => (hash || loaded ? firstPage() : 0));
   useEffect(() => {
-    if (!start && loaded) setStart(firstPage());
-  }, [loaded]);
+    if (hash || (!start && loaded)) setStart(firstPage());
+  }, [loaded, hash]);
   usePlace(path, kind === "pdf" ? null : byFraction, !!hash);
   // The hash in the address makes the browser fetch a changed file again.
   const src = `${rawUrl(path)}?v=${file.hash.slice(0, 16)}`;
