@@ -43,8 +43,8 @@ Claude makes the key and shows the setup. Read-only keys get only the read
 tools. The tools are in [api.md](api.md#mcp-endpoint).
 
 Skills live in `Skills/`, a folder with a `SKILL.md` each, and are edited
-on the Skills page. `session-recap` is built in: it can be edited or reset,
-not deleted.
+on the Skills page. `session-recap` and `session-notes` are built in: they
+can be edited or reset, not deleted.
 
 | Skill | |
 |---|---|
@@ -54,6 +54,7 @@ not deleted.
 | `schedule-and-calendar` | update `Schedule.md` and sync your calendar |
 | `vault-over-http` | binary files and bulk changes a program made, with curl and keys from `upload_key`. Notes Claude writes go through MCP |
 | `session-recap` | learning sessions and their recap |
+| `session-notes` | a session's notes: questions, diagrams, steps and demos |
 
 ## Schedule
 
@@ -72,14 +73,36 @@ connector, so the server holds no calendar credentials. The API is in
 ## Sessions
 
 When a conversation turns into learning something, ask Claude to open a
-session, or to resume one by name. Claude keeps a short recap: your
-question, the answer, what made it click, and a link to the slide.
+session, or to resume one by name. Claude keeps two files:
 
-A session is a folder in `Sessions/` with `session.yaml`, `Recap.md` and
+- `Notes.md` has every question in full, with its answer in boxes of one
+  idea each. A box can hold a diagram you step through, or a demo with
+  something to drag ([syntax.md](syntax.md#questions)). Questions are
+  numbered, so you can say "add a diagram to question 2". Click a title or a
+  box to select it, and Claude knows which one you mean.
+- `Recap.md` is for skimming later: a line or two on each point, with a link
+  to its question.
+
+A session is a folder in `Sessions/` with these, `session.yaml` and
 Claude's working files. While it is open, every file Claude reads or
 changes is recorded in it. Sessions are in the sidebar and on the
 dashboard, and each has Copy resume prompt. The API is in
 [api.md](api.md#sessions).
+
+## Show me
+
+Ask "show me" and Claude opens a slide, or a place in a note, in your
+browser with the spot highlighted. It opens in the second page if there is
+room, so what you are reading stays. A button above it, such as **Back to
+slide 25**, takes you back to where you were, and then offers to return.
+
+Claude can also see what you have open, so "I don't get this slide" is
+enough. That is kept in memory only: the last file, slide or lines each
+window showed, and what you selected.
+
+If the app is open but out of sight, it opens when you look at it, for up
+to 10 minutes. A page with the editor open is never moved: you get a button
+instead. Read-only keys can see what is open but not show anything.
 
 ## Tabs and split view
 

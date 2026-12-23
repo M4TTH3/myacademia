@@ -39,7 +39,7 @@ func (s *Server) addSessionTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "open_session",
 		Title:       "Open session",
-		Description: "Learning session: start one when the conversation becomes a learning thread or the user asks. Creates its folder with a recap and a notes file, and from then on records every file you read or change in it. Load the session-recap skill first.",
+		Description: "Learning session: start one when the conversation becomes a learning thread or the user asks. Creates its folder with a recap and a notes file, and from then on records every file you read or change in it. Load the session-recap and session-notes skills first.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 	}, s.toolOpenSession)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -158,7 +158,7 @@ func (s *Server) toolOpenSession(ctx context.Context, req *mcp.CallToolRequest, 
 		jsonContent(map[string]any{"folder": sess.Folder, "recap": sess.Recap, "recapHash": vault.ShortHash(recapHash),
 			"notes": sess.Notes, "notesHash": vault.ShortHash(notesHash)}),
 		&mcp.TextContent{Text: "The session is open. Files you read or change are recorded in it from now on. " +
-			"As the conversation goes, write each question in full in the notes and a line or two on it in the recap. Follow the session-recap skill."},
+			"As the conversation goes, write each question in full in the notes and a line or two on it in the recap. Follow the session-notes and session-recap skills."},
 	}}, nil, nil
 }
 

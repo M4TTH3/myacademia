@@ -107,6 +107,7 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | 409 | `is_folder` | a file operation on a folder |
 | 409 | `not_folder` | a folder on the way is a file |
 | 409 | `broken` | a session's `session.yaml` cannot be read, so it cannot be changed until it is fixed |
+| 409 | `claimed` | another window opened what Claude asked to show, or a newer request replaced it |
 | 400 | `bad_syntax` | a note written with a key has syntax problems it did not have. See [syntax.md](syntax.md) |
 | 413 | `too_large` | a file over the upload limit (`maxBytes`), or a note written with a key over 1 MiB |
 | 415 | | wrong `Content-Type` (JSON or multipart expected) |
@@ -150,6 +151,7 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `POST /api/move` | signed in | rename or move |
 | `GET /api/tree` | signed in | every file and folder |
 | `GET /api/raw/{path}` | signed in | a file's bytes (Range, ETag) |
+| `GET /api/demo/{path}` | session only | an HTML file to run as a demo in a note |
 | `GET /api/download/{path}` | signed in | a file as an attachment, a folder as a zip |
 | `GET /api/backup` | signed in | the whole vault as a zip |
 | `POST /api/upload/{folder}` | signed in | upload several files |
@@ -173,6 +175,8 @@ Errors are JSON. Messages are fixed strings and never echo request input.
 | `GET /api/workspace` | session only | the tabs and panes in use |
 | `PUT /api/workspace` | session only | save a workspace |
 | `POST /api/workspace/enter` | session only | switch to a session's workspace, or back |
+| `POST /api/show/{id}/claim` | session only | open what Claude asks to show |
+| `PUT /api/viewing` | session only | report what a window shows |
 | `POST /mcp` | key only | the MCP endpoint for Claude |
 
 ### Sign-in and API keys
@@ -304,6 +308,16 @@ The file's bytes, with:
 
 `` {embed}`deck.pdf#page=3` `` resolves (via `/api/links/`) to the PDF's
 path. The page number is the link's `fragment`.
+
+#### `GET /api/demo/{path}`
+
+An HTML file of at most 1 MiB, to run in a note's frame (`{demo}` in
+[syntax.md](syntax.md#demos)). The app's colours, font and form controls come
+before it, in the `theme` asked for (`light` or `dark`). It is served with
+`Content-Security-Policy: sandbox allow-scripts; default-src 'none'; …` and
+`Connection-Allowlist: ()`, so it has an origin of its own and no network.
+Only a frame may load it: a browser asking for it as a page gets 403. 400 for
+a file that is not HTML, 413 for one that is too large.
 
 #### `GET /api/download/{path}`
 
@@ -562,6 +576,36 @@ sent (the index notices them at the next sync tick).
 curl -N -H "Authorization: Bearer $KEY" https://academia.example.com/api/events
 ```
 
+A signed-in browser also gets a `show` event when Claude calls the `show`
+tool, with only an id and the path: `data: {"id":"FFODG4…","path":"Fall 2026/CS451/Q&A.md"}`.
+One that connects within 10 minutes gets it too, unless a window has
+claimed it.
+
+#### `POST /api/show/{id}/claim`
+
+`{"offered": false}` claims what Claude asked to show, so that one window
+opens it. `true` says the window offers a button in place of opening it.
+Response: the place as it is now, `{"path": "…", "line": 42, "label":
+"question 2"}` or `{"path": "…", "page": 7}`. 409 when another window has it
+or a newer one replaced it.
+
+#### `PUT /api/viewing`
+
+What a window shows, for the `viewing` tool:
+
+```json
+{"window": "k3x9", "visible": true,
+ "main": {"path": "Fall 2026/CS451/Slides/05 - Graphs.pdf", "page": 7},
+ "side": {"path": "Sessions/CS451 questions/Notes.md", "line": 12, "to": 40},
+ "panel": null,
+ "selected": {"path": "Sessions/CS451 questions/Notes.md", "question": 2, "box": 1}}
+```
+
+`window` is any id of the window. `line` to `to` are the lines in view, and
+`panel` is the slide panel. A page that is not a file has a `name` in place
+of a path, such as `dashboard`. The last 8 windows are kept, in memory only.
+Response: 204.
+
 ### Skills
 
 #### `GET /api/skills`
@@ -592,9 +636,10 @@ starter skills (`how-i-learn`, `using-the-vault`, `slide-notes`,
 as "Starter skills". They are ordinary files after that: edit or delete them.
 
 **Built-in skills.** `session-recap` (how to keep a learning session and
-its recap, see Sessions) is built in. At every start the server writes it
-if it is missing or blank, whether or not the starter skills were written,
-and commits it. It can be edited freely, but its `SKILL.md` cannot be
+its recap, see Sessions) and `session-notes` (how to write its notes) are
+built in. At every start the server writes one that is missing or blank,
+whether or not the starter skills were written, and commits it. Each can be
+edited freely, but its `SKILL.md` cannot be
 deleted, moved or saved empty (whitespace only), and neither can a folder
 holding it: those give 403 `protected` on every route and tool.
 
@@ -725,17 +770,19 @@ past the latest change or bad events are refused as `bad_request`.
 ### Sessions
 
 A **learning session** is one thread of learning with Claude: the files it
-used and a short recap to skim later. Sessions are plain files in the
+used, notes with each question in full, and a short recap to skim later. Sessions are plain files in the
 vault, one folder each under `Sessions/`:
 
 ```text
 Sessions/
   CS451 questions/
     session.yaml            what the session touched, kept by the server
-    Recap.md                the recap, written by Claude with the file tools
-    pagerank-four-nodes.svg a diagram the recap embeds
+    Notes.md                each question in full, written by Claude with the file tools
+    Recap.md                the recap, the same way
+    damping.html            a demo the notes run
   Slide rewriting/
     session.yaml            parent: CS451 questions
+    Notes.md
     Recap.md
 ```
 
@@ -758,8 +805,11 @@ and the session cannot be changed (409 `broken`) until it is fixed or
 restored from its history.
 
 The recap is an ordinary note, `Recap.md`. Its `###` headings are the
-**points** it keeps. A session is **active** when its `session.yaml` or
-its recap last changed. Diagrams and working files saved in the session's
+**points** it keeps. The notes are too, `Notes.md`, with a
+`:::{question}` block for each question ([syntax.md](syntax.md#questions)).
+A session from before notes has none until one is written. A session is
+**active** when its `session.yaml`, notes or recap last changed. Demos and
+working files saved in the session's
 folder are listed with its files.
 
 **Aliases** show a session's files under other names and folders, such as
@@ -782,7 +832,7 @@ are recorded in it:
 
 Listings, searches, links, history, skills, schedule queries, deletes, and
 everything a read-only key does are not recorded, nor are a session's own
-`session.yaml` and `Recap.md`. A session records at most 1,000 files:
+`session.yaml`, `Notes.md` and `Recap.md`. A session records at most 1,000 files:
 after that, files it already lists still get their stronger touch, and new
 ones are left out. A move made through the app is followed by
 every session that lists the file, and renaming a session's folder within
@@ -796,7 +846,7 @@ longer there.
 {"id": "CS451 questions", "title": "CS451 questions", "course": "CS451", "parent": "",
  "status": "open", "started": "2026-10-28T14:05:00Z", "lastActive": "2026-10-28T16:40:12Z",
  "points": 12, "fileCount": 5, "folder": "Sessions/CS451 questions",
- "recap": "Sessions/CS451 questions/Recap.md"}
+ "recap": "Sessions/CS451 questions/Recap.md", "notes": "Sessions/CS451 questions/Notes.md"}
 ```
 
 `parent` is `""` when there is none or it no longer exists. `problem` is
@@ -912,8 +962,8 @@ write tools also check the key themselves.
 
 **Instructions** tell Claude what the vault is, to search first and read
 only the places found, the note syntax, how `baseHash` and conflicts work,
-which skills to load (`how-i-learn`, `using-the-vault`, `session-recap`),
-and what `status` is for. For a read-write key they can end with two notes.
+which skills to load (`how-i-learn`, `using-the-vault`, `session-recap`,
+`session-notes`), and what `viewing`, `show` and `status` are for. For a read-write key they can end with two notes.
 When a sync target is behind the schedule, one names it and how many items
 changed, and asks Claude to load `schedule-and-calendar` and offer the user
 a sync. When a session is open for the key, the other names it and when it
@@ -942,6 +992,8 @@ characters, and results leave out what is empty or what Claude sent.
 | `get_skill` | yes | no `name`: every skill, with any problem. A `name`: that skill's `SKILL.md` and the names of its other files. For clients that do not load served skills |
 | `read_slide` | yes | one page of a PDF (`path`, `page` from 1) as two blocks: JSON (`path`, `page`, `pages`), then the page as an image. See Slides below |
 | `status` | yes | what changed since the key was last here, the open session and the calendar. See Status below |
+| `viewing` | yes | what the user has open: the file, slide or lines in each pane, the slide panel, and the question or box they selected, with how old the report is |
+| `show` | no | open a file (`path`) in the user's browser at a `page`, a `heading` (or a question's title) or a `line`. Waits up to 2 seconds and says what happened: shown, offered as a button because the editor is open, waiting for a window out of sight, or no browser has the app open |
 | `write_file` | no | create a file (no `baseHash`) or replace it (`baseHash` from your last read). Text only. A note with new syntax problems is refused, see below |
 | `edit_file` | no | make `edits`, a list of `oldText`, `newText` and `replaceAll`, in order: up to 100, all or none. Each `oldText` must occur once, unless `replaceAll` is set. Needs `baseHash`. A note with new syntax problems is refused, see below |
 | `move` | no | rename or move a file (`baseHash`) or a folder. A file renamed to `.md` is checked as a new note, see below |
@@ -954,8 +1006,8 @@ characters, and results leave out what is empty or what Claude sent.
 | `update_schedule_item` | no | `POST /api/schedule/items/{id}`. Gives the item and the schedule's new hash |
 | `record_schedule_sync` | no | record that a `target` has seen the changes up to `cursor`. See Calendar sync |
 | `list_sessions` | yes | sessions most recent first (`course`, `status` `open`, `closed` or `all`, `limit` up to 100): title, course, parent, last day used, points and recap path, and which one is open for the key |
-| `open_session` | no | start a session (`title`, optional `course` and `parent`): makes its folder, `session.yaml` and `Recap.md`, and opens it for the key |
-| `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its recap, the recap's hash and up to 100 of its files. An unknown name lists similar titles |
+| `open_session` | no | start a session (`title`, optional `course` and `parent`): makes its folder, `session.yaml`, `Notes.md` and `Recap.md`, and opens it for the key |
+| `resume_session` | no | open an existing session for the key by `name` (its title or id, case and spacing ignored). Gives its recap, the questions in its notes with their numbers and lines, both hashes and up to 100 of its files. An unknown name lists similar titles |
 | `close_session` | no | close the session open for the key, or one by `name` |
 | `set_aliases` | no | name the session's files (`aliases`: `path` and `alias` pairs), in the open session or one named by `session` |
 

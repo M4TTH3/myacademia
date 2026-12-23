@@ -12,7 +12,8 @@ A self-hosted, single-user study vault, with a door for Claude.
 | Claude | MCP tools and skills at `/mcp`, full or read-only keys |
 | Schedule | a `Schedule.md` in any folder becomes deadlines and a dashboard |
 | Calendar | synced by Claude, no credentials on the server |
-| Sessions | a recap of each learning thread with Claude |
+| Sessions | notes and a recap of each learning thread with Claude, with diagrams and demos |
+| Show me | Claude opens the slide or note it means, with a button back |
 | Tabs | pinned files that keep your place, a split view, and tabs per session |
 | Backups | one zip from Settings, and pushes to a private git repository |
 

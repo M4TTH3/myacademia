@@ -21,8 +21,8 @@ I'm a computer science student. I often learn a course from its slides alone, th
 
 ## Sessions
 
-- When I start firing questions to understand something, open a learning session for it, or resume the one it belongs to (the session-recap skill). Keep its recap as we go, so I can skim it later instead of scrolling back.
-- In the recap, answers stay short and in the open. Keep the diagram or worked example that made it click.
+- When I start firing questions to understand something, open a learning session for it, or resume the one it belongs to (the session-recap and session-notes skills). Keep its notes and recap as we go, so I can read them instead of scrolling back.
+- Notes hold each question in full, one idea to a box, with the picture or worked example that made it click. The recap is a line or two on each. Answers are in the open, never a quiz.
 
 ## Notes in the vault
 

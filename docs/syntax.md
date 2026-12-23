@@ -55,9 +55,14 @@ A node's distance after round {math}`k` is its smallest neighbour's plus one.
 |---|---|---|
 | `` {link}`Note` `` | inline | a link by file name. `Note#Heading` goes to a heading, `#Heading` to one in this note, and `shown text <Note#Heading>` shows other words |
 | `` {embed}`deck.pdf#page=7` `` | inline | shows a file: a slide, an image, a note or a web page. `width=` and `height=` set its size in pixels, and `alt text <diagram.png>` gives an image alt text |
+| `` {demo}`damping.html` `` | inline | runs an HTML file with its scripts, sealed off. See [Demos](#demos) |
 | `` {math}`x^2` `` | inline | LaTeX in the line. `{math:display}` shows it as a display |
 | ` ```{math} ` | block | a standalone equation |
 | `:::{callout:kind} Title` | container | a callout. Any word names its kind, such as `note`, `tip`, `warning` or `insight`. `fold=closed` starts it collapsed, `fold=open` makes it collapsible |
+| `:::{question} Title` | container | a numbered question with its answer in boxes. See [Questions](#questions) |
+| `:::{box}` | container | one idea of a question's answer |
+| ` ```{diagram} Label ` | block | a drawing in the app's colours. See [Diagrams](#diagrams) |
+| `:::{steps}` | container | a diagram the reader steps through, with a `:::{step} Title` for each step. See [Steps](#steps) |
 | `` {due}`2026-10-26` `` | inline | a task's due date. `{start}` and `{done}` take a date too |
 | `` {time}`16:00` `` | inline | a task's time, on a 24-hour clock |
 | ` ```{schedule:list} ` | block | deadlines from the schedules, ticked like on the dashboard |
@@ -114,9 +119,116 @@ The checks on courses need the calls around them:
 - A `{weight}` goes on a deadline's first line in a course, at most one per
   deadline, and names one of its course's weight rows exactly.
 
+## Questions
+
+A session's `Notes.md` holds questions, though any note can. A question
+goes at the top level of the note and has a title. Its number is its place
+in the note, so it is never written.
+
+```markdown
+:::{question} Why does page D drop to zero?
+Source: {link}`06 - PageRank, slide 26 <06 - PageRank.pdf#page=26>`
+
+:::{box}
+Nobody links to D, so nothing ever arrives.
+:::
+
+:::{box}
+{math:display}`PR(D) = 0`
+:::
+:::
+```
+
+A `{box}` goes directly inside a question, as many as the answer needs.
+Clicking a title or a box selects it, and Claude can see which one is. A
+question's title works like a heading: it is in the outline, and
+`` {link}`Notes#Why does page D drop to zero?` `` goes to it.
+
+## Diagrams
+
+A ` ```{diagram} ` block holds one `<svg>`, in a small part of SVG. The text
+after the braces is its label, which a screen reader says, and is needed.
+The colours, font and dark mode are the app's.
+
+````markdown
+```{diagram} A page passes its rank to another
+<svg viewBox="0 0 300 80">
+  <circle cx="40" cy="40" r="30"/>
+  <line class="arrow" x1="74" y1="40" x2="226" y2="40"/>
+  <circle class="teal" cx="260" cy="40" r="30"/>
+</svg>
+```
+````
+
+- **Elements**: `g`, `path`, `circle`, `ellipse`, `rect`, `line`,
+  `polyline`, `polygon`, `text` and `tspan`, with their own shape and
+  position attributes. Any of them takes `class`, `transform` and
+  `opacity`. `text`, and a `g` around it, take `text-anchor` and
+  `dominant-baseline`. There are no styles, links, images, scripts or
+  comments, and anything else is a problem that names what is allowed.
+- **Classes**: `blue`, `teal`, `amber`, `red` and `purple` colour a shape or
+  its text, and without one it is grey. `arrow` puts a head at a line's end
+  and `both` at both ends. `dashed` and `area` (a fill with no outline) are
+  for shapes, and `small`, `bold`, `mono` and `faint` for text.
+- `viewBox` is needed. The diagram is drawn at that size, shrinks to two
+  thirds of it on a narrow page, and scrolls sideways past that.
+
+## Steps
+
+A `:::{steps}` block holds one diagram and 1 to 12 steps. The picture stays
+while the reader goes through the steps with the buttons under it or the
+arrow keys. Printed, every step is drawn.
+
+````markdown
+:::{steps}
+```{diagram} A circle that grows as rank arrives
+<svg viewBox="0 0 300 120">
+  <circle class="teal" cx="150" cy="60" r="20|45"/>
+  <text x="150" y="60" text-anchor="middle" data-step="2">0.625</text>
+</svg>
+```
+:::{step} Start small
+The page holds 0.25.
+:::
+:::{step} Add up arrivals
+Now it holds 0.625.
+:::
+:::
+````
+
+Inside steps a diagram's parts can change:
+
+- A number, such as `r` or `x1`, takes a value for each step, split by `|`,
+  and moves from one to the next. One value holds for them all.
+- `data-step` shows a part only at some steps: `2`, `2-3`, or `2-` from step
+  2 on.
+- `data-hot` picks a part out in blue at some steps.
+
+## Demos
+
+`` {demo}`damping.html` `` runs an HTML file from the vault, such as a slider
+that moves a curve, and `` {demo}`Drag the damping <damping.html>` `` names
+it. `{embed}` of the same file shows it with its scripts off.
+
+A demo is sealed off. It has no cookies or storage, cannot reach the app,
+your notes or the network, and cannot open windows, send forms or move the
+page around it. Everything it needs is in its one file, up to 1 MiB. It
+starts with the app's font, form controls and colours, such as `var(--ink)`,
+`var(--line)` and `var(--teal)`, light and dark, and is as tall as its
+content, up to 1,200 pixels.
+
+One gap is the browser's: Firefox, and possibly Safari, which was not
+tested, let a page's script open a WebRTC connection whatever its
+headers say. A hostile demo could use that to tell a
+server your network address and what you did in the demo. Chrome blocks it.
+Demos come from your vault, so only you and Claude write them.
+
+## Limits
+
 A note draws its first 20 note embeds and 20 schedule lists. Past those,
 an embed is a link. A note embedded in another draws its own embeds as
-links. This keeps a page quick whatever a note holds.
+links. It runs its first 8 demos, and none from a note embedded in it.
+This keeps a page quick whatever a note holds.
 
 ## Problems
 

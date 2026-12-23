@@ -334,7 +334,7 @@ export function why(e: unknown): string {
     case "not_found": return "It is no longer there.";
     case "bad_path": return "That name cannot be used. Leave out a leading dot and the characters \\ : * ? \" < > |.";
     case "forbidden": return "That cannot be done to the top folder.";
-    case "protected": return "The session-recap skill is built in. It can be edited or reset, but not deleted, moved or saved empty.";
+    case "protected": return "This skill is built in. It can be edited or reset, but not deleted, moved or saved empty.";
     case "not_folder": return "A folder on the way is a file.";
     default: return e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
   }

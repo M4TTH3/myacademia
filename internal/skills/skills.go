@@ -488,8 +488,10 @@ func UpdateDefaults(ctx context.Context, v *vault.Vault, actor string) ([]string
 var oldDefaults = map[string]string{
 	"90cd467e6e2af07f2ada0448998fbec00db621b4f1e005cd40fb66c5024dce97": "session-recap/SKILL.md",
 	"4bc2a48097b33cd65b1e1e5d4ac2cd51dc086728c0416ac77bec0550df592e98": "session-recap/SKILL.md",
+	"0044657eb15d76c6bf7b8a0a5b824bf2b28649ba297cd314772085838627d684": "session-recap/SKILL.md",
 	"88d273047412e84afcea5c2c073630ef827bfa680253ea54af2e19ce427d4e56": "how-i-learn/SKILL.md",
 	"b116dad5dc8a8f18296e2dc92906951756e57dd52d60636d08cb9d7bda302862": "how-i-learn/SKILL.md",
+	"e19175163d954e1a96e22d4b6a8ce13f626dd88abaee30369b20b15bd2a1d393": "how-i-learn/SKILL.md",
 	"6cb6a35fbccea2fbd9dde3d57fd02778f0acd7c72a0bc268288408f9af3a28b8": "schedule-and-calendar/SKILL.md",
 	"ea5a08d943e65e2ce74e7aa5ce9718a3949271e60c9904e723c2817e0c4e81bb": "schedule-and-calendar/SKILL.md",
 	"cb8d838917af476494dd1b46ee91846c3a5a5a9296866fd27cc55d1c745ce36e": "schedule-and-calendar/SKILL.md",
@@ -502,6 +504,7 @@ var oldDefaults = map[string]string{
 	"b1f65ee24b6d4d3e5e2058726f17949cedbc961fdb1df810b03e88f7d12c82bb": "using-the-vault/SKILL.md",
 	"8d0277a09edea718b9e58efdb3e5b511d2f81e2a5d2e8085800fdccbb9a2c952": "using-the-vault/SKILL.md",
 	"b563d40f62199cee5aea14238db798ed8601dff46be490ae4dde74b15973c954": "using-the-vault/SKILL.md",
+	"26ee350a00b6e35d4f348b4af60c9453d0c21a3053215fe432c54412e0970958": "using-the-vault/SKILL.md",
 	"4f1dc079b732441b4cc9c6d647078aa72c5cf84cf631a521eab307cbb2eea561": "vault-over-http/SKILL.md",
 	"994387eea56596b0b2472ee3ef5bac7552918eccc474e6f3cb2f264b9576810e": "vault-over-http/SKILL.md",
 	"9e3adf9a0f7a7f91d66544c190318cc1b634025c37b71256e12b653e317acf2f": "vault-over-http/SKILL.md",

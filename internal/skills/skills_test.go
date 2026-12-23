@@ -6,12 +6,14 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"myacademia/internal/lease"
+	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
 )
 
@@ -74,13 +76,13 @@ func TestBuiltInSkill(t *testing.T) {
 	}
 	defer v.Close()
 	const p = "Skills/session-recap/SKILL.md"
-	if !slices.Equal(Protected(), []string{p}) || !IsBuiltIn("session-recap") || IsBuiltIn("how-i-learn") || IsBuiltIn("../x") {
+	if !slices.Equal(Protected(), []string{"Skills/session-notes/SKILL.md", p}) || !IsBuiltIn("session-recap") || IsBuiltIn("how-i-learn") || IsBuiltIn("../x") {
 		t.Fatalf("built-in set: %v", Protected())
 	}
 
 	// Created when missing, even with no starter skills, and loadable.
 	wrote, err := EnsureBuiltIn(ctx, v, "server")
-	if err != nil || !slices.Equal(wrote, []string{"session-recap"}) {
+	if err != nil || !slices.Equal(wrote, []string{"session-notes", "session-recap"}) {
 		t.Fatalf("ensure: %v %v", wrote, err)
 	}
 	sk, err := Get(v, "session-recap")
@@ -122,6 +124,51 @@ func TestBuiltInSkill(t *testing.T) {
 	if problem := check(&s); problem != "" {
 		t.Fatal(problem)
 	}
+}
+
+// Claude copies the examples, so each must pass the check on what it writes.
+func TestExamplesParse(t *testing.T) {
+	examples := 0
+	for _, fsys := range []fs.FS{starter, builtin} {
+		fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil || path.Base(p) != MainFile {
+				return err
+			}
+			b, _ := fs.ReadFile(fsys, p)
+			for _, problem := range syntax.Parse(string(b)).Problems {
+				t.Errorf("%s: %+v", p, problem)
+			}
+			for _, example := range markdownFences(string(b)) {
+				examples++
+				for _, problem := range syntax.Parse(example).Problems {
+					t.Errorf("%s, an example: %+v", p, problem)
+				}
+			}
+			return nil
+		})
+	}
+	if examples < 4 {
+		t.Errorf("only %d examples found", examples)
+	}
+}
+
+// markdownFences are the bodies of the fenced markdown blocks at the start of a line.
+func markdownFences(s string) []string {
+	var out []string
+	fence, body := "", ""
+	for line := range strings.Lines(s) {
+		line = strings.TrimSuffix(line, "\n")
+		switch ticks := strings.TrimSuffix(line, "markdown"); {
+		case fence == "" && ticks != line && strings.HasPrefix(ticks, "```") && strings.Trim(ticks, "`") == "":
+			fence = ticks
+		case fence != "" && line == fence:
+			out = append(out, body)
+			fence, body = "", ""
+		case fence != "":
+			body += line + "\n"
+		}
+	}
+	return out
 }
 
 // busyLeases is the web editor holding a lease on one path.
@@ -198,11 +245,12 @@ func TestUpdateDefaults(t *testing.T) {
 // had to oldDefaults, so a vault still at it gets the new default, then
 // pin the new hash here.
 var currentDefaults = map[string]string{
-	"session-recap/SKILL.md":         "0044657eb15d76c6bf7b8a0a5b824bf2b28649ba297cd314772085838627d684",
-	"how-i-learn/SKILL.md":           "e19175163d954e1a96e22d4b6a8ce13f626dd88abaee30369b20b15bd2a1d393",
+	"session-notes/SKILL.md":         "ffb87aeca5d2c994a2ae706c67fca725f93fde18342233fd9529130b52e79037",
+	"session-recap/SKILL.md":         "2954b023f773748cf6d9fcb3ad497dfc5f3103d27ae4d92204c127701f4deed6",
+	"how-i-learn/SKILL.md":           "7973a3a396526dff1d78478449294a85fabf6b47fe649c6a314b2a97a67ac934",
 	"schedule-and-calendar/SKILL.md": "e6f6d4c7354d0d5da4c39686ceb6bc3fafb1393fe6c811e8057058303377e3f8",
 	"slide-notes/SKILL.md":           "fe0d05d4b8abe9a11497cd0dcc1b8a106e8d40bcb2e256edcde00c250cf43819",
-	"using-the-vault/SKILL.md":       "26ee350a00b6e35d4f348b4af60c9453d0c21a3053215fe432c54412e0970958",
+	"using-the-vault/SKILL.md":       "25cb19140780f2dbf88cc8ef21c474900e1414bee380705becc7c01409597519",
 	"vault-over-http/SKILL.md":       "e8be0302dd2bad28345e46bcfeebf43568d597abea520dc7a3240b1923ae2a20",
 }
 
