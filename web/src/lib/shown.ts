@@ -18,7 +18,7 @@ export interface Stop {
   path: string | null; // null for a page that is no file, and for a second pane that was closed
   url: string; // the main pane's address
   spot: Spot;
-  panel: { path: string; page: number } | null; // the slide panel, when it was open
+  panel: { path: string; page: number; at?: { page: number; off: number } } | null; // the slide panel, when it was open
   name: string;
 }
 
@@ -67,8 +67,8 @@ export function nameOf(p: { path: string | null; page?: number; url?: string; la
 
 /** name after "You are back": on slide 25, in Lectures. */
 export function backAt(from: Stop): string {
-  const page = !from.path || /^(slide|page) \d+$/.test(from.name);
-  return (page && !/^your |^the session$|^settings$/.test(from.name) ? "on " : "in ") + from.name;
+  const on = /^(slide|page) \d+$|^the (?!session$)/.test(from.name);
+  return (on ? "on " : "in ") + from.name;
 }
 
 /** The notice after a file or folder moved. */

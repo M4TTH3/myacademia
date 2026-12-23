@@ -167,7 +167,7 @@ export function recordSpot(pane: Pane, path: string, spot: Spot) {
   if (workspace.get().loaded) workspace.do({ op: "spot", pane, path, spot });
 }
 
-/** A spot to the pixel: off is how far past the top of its line the view starts. Only kept here. */
+/** A spot to the pixel: off is how far past the top of its line or page the view starts. Only kept here. */
 export interface Exact extends Spot {
   off?: number;
 }
@@ -192,6 +192,15 @@ let onReaders = () => {};
 /** Calls fn when a pane's page is ready to say where the reader is. */
 export const watchReaders = (fn: () => void) => void (onReaders = fn);
 let returning: { pane: Pane; path: string; spot: Exact } | null = null;
+
+/** Lets a page of its own kind, such as a PDF, say where the reader is in path. */
+export function readFrom(pane: Pane, path: string, read: () => Exact | null): () => void {
+  const mine: Reader = { path, read, lines: () => null };
+  readers.set(pane, mine);
+  return () => {
+    if (readers.get(pane) === mine) readers.delete(pane);
+  };
+}
 
 /** Where the reader is in path now. */
 export function spotNow(pane: Pane, path: string): Exact {

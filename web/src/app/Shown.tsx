@@ -71,6 +71,9 @@ export function useShown(shell: Shell): Actions & { turn: number } {
     s.setSource(null);
     if (pane === "side") s.openSide(target.path, hashOf(target));
     else {
+      // The page the keyboard was in goes away, so it goes to the button that leads back.
+      const at = document.activeElement;
+      if (s.main?.contains(at) && at?.matches(":focus-visible")) lostFocus = Date.now();
       navigate(fileUrl(target.path, hashOf(target)));
       setTurn((t) => t + 1);
     }
@@ -94,7 +97,7 @@ export function useShown(shell: Shell): Actions & { turn: number } {
     // Opening another page closes the slide panel, so there it opens again after.
     if (from.pane === "main") setScroll({ url: from.path ? fileUrl(from.path) : from.url, frac: from.path ? 0 : from.spot.frac ?? 0, panel: from.panel });
     else s.setSource(from.panel);
-    setNotice({ ...n, kind: "back", pane, here: pane === "side" ? from.path! : hereOf(from.path ?? s.file, from.url) });
+    setNotice({ ...n, kind: "back", pane, here: pane === "side" ? from.path! : hereOf(from.pane === "side" ? s.file : from.path, from.url) });
   }, []);
 
   useEffect(() => watchShows(
@@ -136,18 +139,18 @@ export function useShown(shell: Shell): Actions & { turn: number } {
   return useMemo(() => ({ notice, act, dismiss, turn }), [notice, act, dismiss, turn]);
 }
 
-// When the notice's button was last pressed by keyboard. It opens a page, so the button is drawn anew
-// and has to be given the focus back.
-let pressed = 0;
-const PRESS_MS = 3000;
+// When the focus was last lost with a page the keyboard was in, or with the notice's button on it. The
+// new button then takes it.
+let lostFocus = 0;
+const LOST_MS = 3000;
 
-/** The line under a pane's bar while it shows something of Claude's, or just did. */
-export function ShownNotice() {
+/** The line under a pane's bar while it shows something of Claude's, or just did. A copy of it lies over the first. */
+export function ShownNotice({ copy }: { copy?: boolean }) {
   const { notice: n, act, dismiss } = useContext(ShownContext);
   const pane = useContext(PaneContext);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (Date.now() - pressed < PRESS_MS && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+    if (Date.now() - lostFocus < LOST_MS && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
   }, [n, pane]);
   if (!n || n.pane !== pane) return null;
   const what = nameOf(n.target);
@@ -155,14 +158,14 @@ export function ShownNotice() {
   // In the same file, its name says nothing.
   const same = from && from.path === n.target.path && !n.target.page && !from.panel;
   return (
-    <div className="shown" role="status">
+    <div className="shown" role={copy ? undefined : "status"}>
       <span className="shown-what">
         {n.kind === "shown" ? "Claude opened this for you"
           : n.kind === "offer" ? `Claude has something to show you: ${what}`
           : <>You are back{from && !same && " " + backAt(from)}<span className="hide-sm">{from && !same ? ", where you left it" : " where you were"}</span></>}
       </span>
       <button ref={button} className="btn" type="button" onClick={(e) => {
-        pressed = e.detail === 0 ? Date.now() : 0; // a mouse click has a count
+        lostFocus = e.detail === 0 ? Date.now() : 0; // a mouse click has a count
         act();
       }}>
         <span>{n.kind === "shown" ? (same ? "Back to where you were" : `Back to ${from?.name}`) : n.kind === "offer" ? "Open it" : `Return to ${what}`}</span>

@@ -64,6 +64,7 @@ test("a question shows its number, title and source, with its boxes under it", (
   const html = draw(src, { cells: true });
   assert.match(html, /<div class="cell question-head" data-line="1" role="group" tabindex="0" aria-label="Question 1"><span class="question-n num">1<\/span><h2 id="why-d">/);
   assert.match(html, /<p class="question-src">.*?<span><a href="[^"]*Graphs\.pdf#page=2">slide 2<\/a><\/span><\/p>/);
+  assert.equal(html.match(/slide 2/g)?.length, 1);
   assert.match(html, /<div class="cell box" data-line="4" role="group" tabindex="0" aria-label="Question 1, box 1"><div class="box-in"><p data-line="5">One\.<\/p>/);
   assert.match(html, /<h2 id="then">Then\?<\/h2><\/div><p data-line="10">Source code is not a source\.<\/p>/);
   // Only a note's own view has parts to pick.
@@ -75,7 +76,7 @@ const stepped = `:::{steps}
 <svg viewBox="0 0 450 220">
   <line class="arrow" x1="1" y1="2" x2="30|40" y2="4" data-hot="2"/>
   <g class="teal"><path class="both dashed" d="M0 0L1 1"/></g>
-  <circle r="31|47" cx="5" cy="5"/>
+  <circle r="31|47" cx="5" cy="5" data-hot="1-"/>
   <text x="1" y="2" data-step="2" text-anchor="middle">A &amp; B &lt;c></text>
 </svg>
 \`\`\`
@@ -93,7 +94,7 @@ test("steps share a picture, drawn at the first one", () => {
   assert.match(html, /<div class="steps" data-line="1"><div class="diagram" data-line="2"><svg viewBox="0 0 450 220" role="img" aria-label="Rank &amp; links"/);
   assert.match(html, /<line x1="1" y1="2" y2="4" x2="30" class="arrow" marker-end="url\(#(arrow\w+)-plain\)"><\/line>/);
   assert.match(html, /<g class="teal"><path d="M0 0L1 1" class="both dashed" marker-end="url\(#(arrow\w+)-teal\)" marker-start="url\(#\1-teal\)"><\/path><\/g>/);
-  assert.match(html, /<circle cx="5" cy="5" r="31"><\/circle>/);
+  assert.match(html, /<circle cx="5" cy="5" r="31" class="hot"><\/circle>/);
   assert.match(html, /<text x="1" y="2" text-anchor="middle" class="is-off">A &amp; B &lt;c&gt;<\/text>/);
   // A tab for each, the first picked, and its text.
   const tabs = [...html.matchAll(/<button type="button" role="tab" id="([^"]*)" aria-controls="([^"]*)" aria-selected="(\w+)" tabindex="(-?\d)">/g)];

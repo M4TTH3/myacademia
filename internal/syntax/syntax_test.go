@@ -6,6 +6,8 @@ import (
 	"flag"
 	"os"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -181,5 +183,47 @@ func TestReadInfo(t *testing.T) {
 	}
 	if err != "" || !reflect.DeepEqual(in, want) {
 		t.Errorf("%+v %q", in, err)
+	}
+}
+
+// The table is all that keeps a drawing harmless: no attribute loads, links, styles or runs
+// something, and no pattern takes its value with more around it.
+func TestDiagramTable(t *testing.T) {
+	risky := regexp.MustCompile(`(?i)^on|href|src|style|fill|stroke|filter|mask|clip|marker|cursor|^id$`)
+	for name, el := range drawing.Elements {
+		for _, key := range attrNames(name, el) {
+			if risky.MatchString(key) {
+				t.Errorf("<%s> takes %s", name, key)
+			}
+		}
+	}
+	for kind, v := range drawing.Values {
+		like := v.Like
+		if kind == "steps" {
+			like = "2-3"
+		}
+		if !v.Pattern.MatchString(like) {
+			t.Errorf("%s refuses %q", kind, like)
+		}
+		for _, bad := range []string{like + " url(#x)", "url(#x) " + like, "", "x"} {
+			if v.Pattern.MatchString(bad) {
+				t.Errorf("%s takes %q", kind, bad)
+			}
+		}
+	}
+}
+
+// The web app has the same test. The cases are too small for it.
+func TestDiagramSize(t *testing.T) {
+	drawn := func(n int) string {
+		const around = `<svg viewBox="0 0 9 9"><text></text></svg>`
+		_, msg := readDiagram(strings.Replace(around, "</text>", strings.Repeat("😀", n-len(around))+"</text>", 1))
+		return msg
+	}
+	if msg := drawn(maxDiagram); msg != "" {
+		t.Error(msg)
+	}
+	if msg := drawn(maxDiagram + 1); msg != "a diagram takes at most 65536 characters" {
+		t.Error(msg)
 	}
 }

@@ -46,6 +46,7 @@ export interface Diagram {
   err: string;
 }
 
+const maxSize = 64 << 10; // characters
 const maxDepth = 20;
 const msg = {
   root: `a diagram is one <svg viewBox="0 0 640 260"> element with nothing around it`,
@@ -63,6 +64,8 @@ const attrNames = (name: string, el: Element) => [...Object.keys(el.attrs ?? {})
 /** Reads a drawing. err is "" when it is fine. */
 export function readDiagram(src: string): Diagram {
   const d: Diagram = { svg: null, uses: [], err: "" };
+  // An emoji is two of what length counts.
+  if (src.length > maxSize && [...src].length > maxSize) return { ...d, err: `a diagram takes at most ${maxSize} characters` };
   const open: Part[] = [];
   let line = 1;
   let done = false;

@@ -210,6 +210,7 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
    which hangs in the margin so the text keeps the page's edge. */
 .question{margin:0 0 3.5rem}
 .question:last-child{margin-bottom:0}
+.prose>:not(h1)+.question{margin-top:3.5rem}
 .cell{position:relative;margin-left:-1rem;padding-left:1rem;border-radius:4px;scroll-margin-top:calc(4rem + var(--shown))}
 .cell::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;border-radius:2px}
 .cell.is-on::before{background:var(--mark)}
@@ -267,7 +268,7 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 
 .prose .questions{list-style:none;padding:0}
 .prose .questions li+li{margin-top:.35rem}
-.questions a{display:grid;grid-template-columns:1.5rem minmax(0,1fr);text-decoration:none}
+.questions a{display:grid;grid-template-columns:2rem minmax(0,1fr);text-decoration:none}
 .questions a:hover{text-decoration:underline}
 .rail .is-question a{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.45rem}
 .rail .is-question .num{color:var(--mark)}
@@ -318,7 +319,8 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .page-text[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
 .page-text[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
 .slide-embed{display:block;margin:1.9em 0 1.1em}
-.prose h1+.para>.slide-embed:first-child{margin-top:0}
+.prose h1+.para>.slide-embed:first-child,.box-in>.para:first-child>.slide-embed:first-child{margin-top:0}
+.box-in>.para:last-child>.slide-embed:last-child{margin-bottom:0}
 .para:has(>.slide-embed:only-child){margin:0}
 
 /* embeds of other notes, web pages and files */
@@ -695,7 +697,8 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
   .viewer-frame{height:calc(100dvh - 5rem)}
   .page:has(>.viewer-frame){padding:.5rem}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* The spot Claude shows still fades: that is colour, not motion. */
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.is-found{animation:found 2.4s ease-out!important}}
 
 /* Touch screens: rows and small controls get a finger-sized target, about 40px. The look stays. */
 @media (pointer:coarse){

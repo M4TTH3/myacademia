@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { PageTop } from "../components/Pdf.tsx";
 import type { Entry } from "../lib/api.ts";
 import type { LinkIndex } from "../lib/links.ts";
 import type { Pane } from "../lib/workspace.ts";
@@ -6,6 +7,7 @@ import type { Pane } from "../lib/workspace.ts";
 export interface SourceRef {
   path: string;
   page: number;
+  at?: PageTop; // opens it exactly here, on the way back
 }
 
 export interface AppState {

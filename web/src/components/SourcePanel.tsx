@@ -1,19 +1,22 @@
 // The PDF a slide comes from, open at its page (prototype #source). Full screen on a phone.
 
-import { useEffect, useRef, useState } from "react";
-import { ScrollRoot, type SourceRef } from "../app/context.tsx";
+import { useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { PaneContext, ScrollRoot, type SourceRef } from "../app/context.tsx";
+import { ShownContext, ShownNotice } from "../app/Shown.tsx";
 import { affects, useVaultEvents } from "../lib/events.ts";
 import { baseName, fileUrl } from "../lib/paths.ts";
 import { Icon } from "./Icon.tsx";
 import { PdfPages, type PdfPagesHandle } from "./Pdf.tsx";
 
 /** onPage hears the page being read. */
-export function SourcePanel({ source, onClose, onPage }: { source: SourceRef; onClose: () => void; onPage: (n: number) => void }) {
+export function SourcePanel({ source, pages, onClose, onPage }: {
+  source: SourceRef; pages: RefObject<PdfPagesHandle | null>; onClose: () => void; onPage: (n: number) => void;
+}) {
+  const { notice } = useContext(ShownContext);
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(source.page);
   const [total, setTotal] = useState(0);
   const [version, setVersion] = useState(0);
-  const pages = useRef<PdfPagesHandle>(null);
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => close.current?.focus(), []);
@@ -39,9 +42,11 @@ export function SourcePanel({ source, onClose, onPage }: { source: SourceRef; on
           <button className="btn icon-btn" type="button" aria-label="Close" ref={close} onClick={onClose}><Icon name="close" /></button>
         </div>
       </div>
+      {/* The panel lies over the pane that has the notice. */}
+      {notice && <PaneContext.Provider value={notice.pane}><ShownNotice copy /></PaneContext.Provider>}
       <div className="source-body" ref={setBody}>
         <ScrollRoot.Provider value={body}>
-          {body && <PdfPages ref={pages} path={source.path} version={version} page={source.page}
+          {body && <PdfPages ref={pages} path={source.path} version={version} page={source.at?.page ?? source.page} off={source.at?.off}
             onPage={(n, t) => { setPage(n); setTotal(t); onPage(n); }} />}
         </ScrollRoot.Provider>
       </div>

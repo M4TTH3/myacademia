@@ -312,6 +312,13 @@ func TestNestingAndOrder(t *testing.T) {
 		t.Fatalf("points %d, last active %v", all[0].Points, all[0].LastActive)
 	}
 
+	// So does writing its notes.
+	f.at = f.at.Add(time.Hour)
+	os.Chtimes(filepath.Join(f.dir, filepath.FromSlash(deck.Notes)), f.at, f.at)
+	if all, _ := f.s.List(ctx); all[0].ID != deck.ID || !all[0].LastActive.Equal(f.at) {
+		t.Fatalf("after its notes changed: %s, %v", all[0].ID, all[0].LastActive)
+	}
+
 	// A missing parent or a loop leaves a session at the top.
 	f.write(deck.Folder+"/session.yaml", "title: Graphs deck\nparent: Nowhere\nstatus: open\n")
 	f.write(q.Folder+"/session.yaml", "title: CS451 questions\nparent: Loop\n")

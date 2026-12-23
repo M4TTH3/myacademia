@@ -754,6 +754,7 @@ function number(tokens: Token[]): void {
   let question = 0;
   let box = 0;
   for (const t of tokens) {
+    if (t.type === "call_close" && t.level === 0) question = 0;
     if (t.type !== "call_open") continue;
     const cm = meta<CallMeta>(t);
     if (t.level === 0) [question, box] = [cm.question ?? 0, 0];

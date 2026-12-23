@@ -5,10 +5,10 @@ import { moved, type Pane } from "./workspace.ts";
 
 test("the focused window claims first, then the one used last", () => {
   const hour = 3600_000;
-  const order = [claimDelay(true, hour), claimDelay(false, 5_000), claimDelay(false, 60_000), claimDelay(false, hour)];
+  const order = [claimDelay(true, hour), claimDelay(false, 0), claimDelay(false, 5_000), claimDelay(false, 60_000), claimDelay(false, hour)];
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.equal(new Set(order).size, 4);
-  assert.ok(order[3] < 1500, "well inside the 2 seconds the tool waits");
+  assert.equal(new Set(order).size, 5);
+  assert.ok(order[4] < 1500, "well inside the 2 seconds the tool waits");
 });
 
 test("Claude opens things in the second pane, and never in place of the page being read", () => {
@@ -20,6 +20,7 @@ test("Claude opens things in the second pane, and never in place of the page bei
   assert.equal(pickPane("Notes.md", at({ split: true, side: "Notes.md", main: "Notes.md" })), "side");
   assert.equal(pickPane("Notes.md", at({ split: true, side: "x.md", main: "Notes.md", editing: new Set(["main"]) })), "side");
   assert.equal(pickPane("Notes.md", at({ room: false })), "main", "no room for two");
+  assert.equal(pickPane("Notes.md", at({ split: true, side: "x.md", room: false })), "side", "split already, though narrow");
 });
 
 test("places are called what a reader calls them", () => {
@@ -39,6 +40,8 @@ test("the way back reads as a sentence", () => {
   assert.equal(backAt(stop({ path: "Lectures.md", name: "Lectures" })), "in Lectures");
   assert.equal(backAt(stop({ name: "the dashboard" })), "on the dashboard");
   assert.equal(backAt(stop({ name: "the session" })), "in the session");
+  assert.equal(backAt(stop({ name: "your files" })), "in your files");
+  assert.equal(backAt(stop({ pane: "side", name: "Longer note" })), "in Longer note", "beside a second pane that was closed");
 });
 
 test("the way back follows a rename", () => {

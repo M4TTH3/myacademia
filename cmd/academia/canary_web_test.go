@@ -69,7 +69,7 @@ func exerciseEvents(h *harness) {
 		h.t.Fatalf("[%s] a heading that is not there: %v", h.step, res.Content)
 	}
 	view := func(name string) map[string]any {
-		return map[string]any{"window": "w", "visible": true, "main": map[string]any{"path": notePath, "line": 1, "name": name}}
+		return map[string]any{"window": pw, "visible": true, "main": map[string]any{"path": notePath, "line": 1, "name": name}}
 	}
 	h.expect(request{method: "PUT", path: "/api/viewing", session: true, body: view(pw)}, 400)
 	h.expect(request{method: "PUT", path: "/api/viewing", session: true, body: view("")}, 204)
@@ -90,7 +90,7 @@ func (h *harness) stream(fn func(next func() string), r request) {
 	h.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", h.base+"/api/events?token="+url.QueryEscape(h.password), nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", h.base+"/api/events?window="+url.QueryEscape(h.password), nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}

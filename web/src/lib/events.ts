@@ -43,8 +43,19 @@ function emit(e: VaultEvent) {
 /** This window, for as long as its page lives. */
 export const windowId = Math.random().toString(36).slice(2);
 
+// The browser may keep a page that was left, for the way back. Its stream would hold one of the few
+// connections it allows, and pass for an open window.
+function pause() {
+  clearTimeout(retry);
+  source?.close();
+  source = null;
+  dropped = true;
+}
+
 export function connectEvents() {
   if (source) return;
+  window.addEventListener("pagehide", pause);
+  window.addEventListener("pageshow", connectEvents);
   const es = new EventSource("/api/events?window=" + windowId);
   source = es;
   es.addEventListener("open", () => {
@@ -80,9 +91,9 @@ export function connectEvents() {
 }
 
 export function disconnectEvents() {
-  clearTimeout(retry);
-  source?.close();
-  source = null;
+  window.removeEventListener("pagehide", pause);
+  window.removeEventListener("pageshow", connectEvents);
+  pause();
   dropped = false;
   latest = null;
 }

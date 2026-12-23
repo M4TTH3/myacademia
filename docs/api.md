@@ -315,9 +315,10 @@ An HTML file of at most 1 MiB, to run in a note's frame (`{demo}` in
 [syntax.md](syntax.md#demos)). The app's colours, font and form controls come
 before it, in the `theme` asked for (`light` or `dark`). It is served with
 `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; …` and
-`Connection-Allowlist: ()`, so it has an origin of its own and no network.
-Only a frame may load it: a browser asking for it as a page gets 403. 400 for
-a file that is not HTML, 413 for one that is too large.
+`Connection-Allowlist: ()`, so it has an origin of its own and no network,
+but for [a gap in some browsers](syntax.md#demos). Only a frame may load it:
+a request whose `Sec-Fetch-Dest` says it is for anything else gets 403. 400
+for a file that is not HTML, 413 for one that is too large.
 
 #### `GET /api/download/{path}`
 

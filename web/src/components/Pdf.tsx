@@ -7,6 +7,12 @@ import { drawPage, layText, openPdf, pageRatio } from "../lib/pdf.ts";
 import { usePrinting } from "../lib/print.ts";
 import { onWidth, viewTop } from "../lib/view.ts";
 
+/** A place in a deck: the page at the top of the view, and how much of it is past. */
+export interface PageTop {
+  page: number;
+  off: number;
+}
+
 const PRINT_WIDTH = 1200; // pixels, about 160 to the inch on paper
 
 /** The deck at path. A new version reopens it. */
@@ -115,11 +121,20 @@ export function PdfPage({ doc, n, ratio: guess = 16 / 9, error, label, text }: P
 
 export interface PdfPagesHandle {
   goTo: (page: number, smooth?: boolean) => void;
+  top: () => PageTop | null; // null until the pages are there
+}
+
+interface PagesProps {
+  path: string;
+  version?: number;
+  page: number;
+  off?: number; // opens it this far past the top of page
+  onPage?: (n: number, total: number) => void;
 }
 
 /** Every page of a deck, one under another, opening at page. */
-export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: number; page: number; onPage?: (n: number, total: number) => void }>(
-  function PdfPages({ path, version, page, onPage }, ref) {
+export const PdfPages = forwardRef<PdfPagesHandle, PagesProps>(
+  function PdfPages({ path, version, page, off, onPage }, ref) {
     const { doc, error } = usePdf(path, version);
     const root = useContext(ScrollRoot);
     const list = useRef<HTMLDivElement>(null);
@@ -130,7 +145,18 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
       const el = list.current?.children[n - 1] as HTMLElement | undefined;
       el?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
     };
-    useImperativeHandle(ref, () => ({ goTo }));
+    const top = (): PageTop | null => {
+      if (!root || !list.current) return null;
+      const y = viewTop(root);
+      const boxes = [...list.current.children].map((k) => k.getBoundingClientRect());
+      const i = boxes.findIndex((r) => r.bottom > y);
+      return i < 0 ? null : { page: i + 1, off: (y - boxes[i].top) / boxes[i].height };
+    };
+    const goToTop = (t: PageTop) => {
+      const r = list.current?.children[t.page - 1]?.getBoundingClientRect();
+      if (r && root) root.scrollTop += r.top + t.off * r.height - viewTop(root);
+    };
+    useImperativeHandle(ref, () => ({ goTo, top }));
 
     useEffect(() => {
       setReady(false);
@@ -151,7 +177,8 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
     const opened = useRef(false);
     useEffect(() => {
       if (!ready) return;
-      if (opened.current || page > 1) requestAnimationFrame(() => goTo(page));
+      if (!opened.current && off !== undefined) requestAnimationFrame(() => goToTop({ page, off }));
+      else if (opened.current || page > 1) requestAnimationFrame(() => goTo(page));
       opened.current = true;
     }, [ready, page]);
 
@@ -185,21 +212,12 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
 
     // Narrower or wider, as when a second pane opens, the pages change height: keep the same one in view.
     useEffect(() => {
-      const box = list.current;
-      if (!ready || !box || !root) return;
-      let seen: { page: HTMLElement; frac: number } | null = null;
+      if (!ready || !root) return;
+      let seen: PageTop | null = null;
       let width = root.clientWidth;
       const look = () => {
         // The browser scrolls as the width changes, before the pages are put right below.
-        if (root.clientWidth !== width) return;
-        const y = viewTop(root);
-        seen = null;
-        for (const k of box.children as Iterable<HTMLElement>) {
-          const r = k.getBoundingClientRect();
-          if (r.bottom <= y) continue;
-          if (root.scrollTop >= 4) seen = { page: k, frac: (y - r.top) / r.height };
-          return;
-        }
+        if (root.clientWidth === width) seen = root.scrollTop < 4 ? null : top();
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
       const onScroll = () => {
@@ -210,16 +228,14 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
       };
       look();
       root.addEventListener("scroll", onScroll, { passive: true });
-      const off = onWidth(root, () => {
+      const stop = onWidth(root, () => {
         width = root.clientWidth;
-        if (!seen) return;
-        const r = seen.page.getBoundingClientRect();
-        root.scrollTop += r.top + seen.frac * r.height - viewTop(root);
+        if (seen) goToTop(seen);
       });
       return () => {
         clearTimeout(timer);
         root.removeEventListener("scroll", onScroll);
-        off();
+        stop();
       };
     }, [ready, root]);
 

@@ -64,7 +64,7 @@ export function Diagram({ body, label, line }: { body: string; label: string; li
   const width = Number(viewBox.split(" ")[2]);
   return (
     <div className="diagram" data-line={line}>
-      <svg viewBox={viewBox} role="img" aria-label={label} style={{ maxWidth: width, minWidth: Math.min(width, 640) * 0.66 }}>
+      <svg viewBox={viewBox} role="img" aria-label={label} style={{ maxWidth: width, minWidth: width * 0.66 }}>
         <defs>
           {[...heads].map((c) => (
             <marker key={c} id={`${id}-${c}`} className={c} viewBox="0 0 10 10" refX="8" refY="5"

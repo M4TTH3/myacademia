@@ -97,8 +97,8 @@ room, so what you are reading stays. A button above it, such as **Back to
 slide 25**, takes you back to where you were, and then offers to return.
 
 Claude can also see what you have open, so "I don't get this slide" is
-enough. That is kept in memory only: the last file, slide or lines each
-window showed, and what you selected.
+enough. What it sees is kept in memory only: the last file, slide or lines
+each window showed, and what you selected. Your tabs are saved separately.
 
 If the app is open but out of sight, it opens when you look at it, for up
 to 10 minutes. A page with the editor open is never moved: you get a button

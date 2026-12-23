@@ -14,6 +14,7 @@ func TestDemo(t *testing.T) {
 	s := ts.signIn()
 	ts.put(s, "", "d.html", "\uFEFF<p id=x>{{theme}} hi</p><script>1</script>", "", http.StatusCreated)
 	ts.put(s, "", "n.md", "# N\n", "", http.StatusCreated)
+	ts.put(s, "", "p.svg", "<svg/>", "", http.StatusCreated)
 	ts.put(s, "", "big.html", strings.Repeat("x", maxDemo+1), "", http.StatusCreated)
 	get := func(p string, header map[string]string) *http.Response {
 		return ts.do(req{method: "GET", path: api("demo", p), session: s, header: header}).Result()
@@ -25,6 +26,7 @@ func TestDemo(t *testing.T) {
 	for k, want := range map[string]string{
 		"Content-Security-Policy": DemoCSP, "Connection-Allowlist": "()", "X-Frame-Options": "SAMEORIGIN",
 		"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+		"X-DNS-Prefetch-Control": "off",
 	} {
 		if h.Get(k) != want {
 			t.Errorf("%s: %q", k, h.Get(k))
@@ -41,12 +43,12 @@ func TestDemo(t *testing.T) {
 	}
 
 	// It runs in a frame only, and nothing but a page is one.
-	for _, dest := range []string{"document", "object", "embed", "empty", "script"} {
+	for _, dest := range []string{"document", "frame", "object", "embed", "empty", "script"} {
 		if r := get("d.html", map[string]string{"Sec-Fetch-Dest": dest}); r.StatusCode != http.StatusForbidden || r.Header.Get("Content-Security-Policy") != appCSP {
 			t.Errorf("%s: %d", dest, r.StatusCode)
 		}
 	}
-	for p, want := range map[string]int{"n.md": 400, "none.html": 404, "big.html": 413} {
+	for p, want := range map[string]int{"n.md": 400, "p.svg": 400, "none.html": 404, "big.html": 413} {
 		if r := get(p, nil); r.StatusCode != want {
 			t.Errorf("%s: %d", p, r.StatusCode)
 		}
@@ -63,12 +65,12 @@ func TestDemoSeal(t *testing.T) {
 	if sandbox != "sandbox allow-scripts" {
 		t.Errorf("sandbox: %q", sandbox)
 	}
-	for _, d := range []string{"default-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'"} {
+	for _, d := range []string{"default-src 'none'", "webrtc 'block'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'"} {
 		if !strings.Contains(rest, " "+d+";") && !strings.HasSuffix(rest, d) {
 			t.Errorf("lacks %s", d)
 		}
 	}
-	if regexp.MustCompile(`https?:|\*|blob:|unsafe-eval|(script|connect|frame|worker|child)-src[^;]*(self|data:)`).MatchString(rest) {
+	if regexp.MustCompile(`https?:|\*|blob:|unsafe-eval|-src[^;]*'self'|(script|connect|frame|worker|child)-src[^;]*data:`).MatchString(rest) {
 		t.Errorf("lets something in: %s", rest)
 	}
 	if !strings.Contains(appCSP, "frame-src 'self';") {

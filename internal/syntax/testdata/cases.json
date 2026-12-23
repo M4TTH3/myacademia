@@ -4488,5 +4488,273 @@
         "message": "{demo} takes no width. Use {demo}`damping.html` or {demo}`what it shows <damping.html>`"
       }
     ]
+  },
+  {
+    "name": "a diagram refuses what one parser could miss",
+    "src": "```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<rect x=\"1|url(x)\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<rect class=\"blue\" class=\"red\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<rect class=\"Blue\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<g></g class=\"blue\">\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<g></g/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<rect x=\"<\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<g transform=\"scale(2) url(#x)\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<path d=\"M0 0 url(#x)\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<polygon points=\"0,0 url(#x)\"/>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<text text-anchor=\"middle;x\">a</text>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<text dominant-baseline=\"x\">a</text>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<text href=\"#a\">a</text>\n</svg>\n```\n\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<text>a &amp b</text>\n</svg>\n```\n",
+    "nodes": [
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<rect x=\"1|url(x)\"/>\n</svg>",
+        "line": 1,
+        "err": "line 2 of the diagram: x=\"1|url(x)\" is not allowed. Write it like 24"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<rect class=\"blue\" class=\"red\"/>\n</svg>",
+        "line": 7,
+        "err": "line 2 of the diagram: <rect> has two class"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<rect class=\"Blue\"/>\n</svg>",
+        "line": 13,
+        "err": "line 2 of the diagram: there is no class Blue. The classes are blue, teal, amber, red, purple, arrow, both, dashed, area, small, bold, mono, faint"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<g></g class=\"blue\">\n</svg>",
+        "line": 19,
+        "err": "line 2 of the diagram: </g> closes nothing"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<g></g/>\n</svg>",
+        "line": 25,
+        "err": "line 2 of the diagram: </g> closes nothing"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<rect x=\"<\"/>\n</svg>",
+        "line": 31,
+        "err": "line 2 of the diagram: tags are written <name attr=\"value\">, with no comments"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<g transform=\"scale(2) url(#x)\"/>\n</svg>",
+        "line": 37,
+        "err": "line 2 of the diagram: transform=\"scale(2) url(#x)\" is not allowed. Write it like translate(40 20)"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<path d=\"M0 0 url(#x)\"/>\n</svg>",
+        "line": 43,
+        "err": "line 2 of the diagram: d=\"M0 0 url(#x)\" is not allowed. Write it like M10 20L90 20"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<polygon points=\"0,0 url(#x)\"/>\n</svg>",
+        "line": 49,
+        "err": "line 2 of the diagram: points=\"0,0 url(#x)\" is not allowed. Write it like 0,0 40,20 80,0"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<text text-anchor=\"middle;x\">a</text>\n</svg>",
+        "line": 55,
+        "err": "line 2 of the diagram: text-anchor=\"middle;x\" is not allowed. Write it like middle"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<text dominant-baseline=\"x\">a</text>\n</svg>",
+        "line": 61,
+        "err": "line 2 of the diagram: dominant-baseline=\"x\" is not allowed. Write it like central"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<text href=\"#a\">a</text>\n</svg>",
+        "line": 67,
+        "err": "line 2 of the diagram: <text> takes no href. It takes dominant-baseline, dx, dy, text-anchor, x, y, class, data-hot, data-step, opacity, transform. Colours, arrows and kinds of text are classes: blue, teal, amber, red, purple, arrow, both, dashed, area, small, bold, mono, faint"
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<text>a &amp b</text>\n</svg>",
+        "line": 73,
+        "err": "line 2 of the diagram: write & as &amp;, < as &lt; and other characters as they are"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: x=\"1|url(x)\" is not allowed. Write it like 24"
+      },
+      {
+        "line": 7,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: <rect> has two class"
+      },
+      {
+        "line": 13,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: there is no class Blue. The classes are blue, teal, amber, red, purple, arrow, both, dashed, area, small, bold, mono, faint"
+      },
+      {
+        "line": 19,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: </g> closes nothing"
+      },
+      {
+        "line": 25,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: </g> closes nothing"
+      },
+      {
+        "line": 31,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: tags are written <name attr=\"value\">, with no comments"
+      },
+      {
+        "line": 37,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: transform=\"scale(2) url(#x)\" is not allowed. Write it like translate(40 20)"
+      },
+      {
+        "line": 43,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: d=\"M0 0 url(#x)\" is not allowed. Write it like M10 20L90 20"
+      },
+      {
+        "line": 49,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: points=\"0,0 url(#x)\" is not allowed. Write it like 0,0 40,20 80,0"
+      },
+      {
+        "line": 55,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: text-anchor=\"middle;x\" is not allowed. Write it like middle"
+      },
+      {
+        "line": 61,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: dominant-baseline=\"x\" is not allowed. Write it like central"
+      },
+      {
+        "line": 67,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: <text> takes no href. It takes dominant-baseline, dx, dy, text-anchor, x, y, class, data-hot, data-step, opacity, transform. Colours, arrows and kinds of text are classes: blue, teal, amber, red, purple, arrow, both, dashed, area, small, bold, mono, faint"
+      },
+      {
+        "line": 73,
+        "text": "```{diagram} D",
+        "message": "line 2 of the diagram: write & as &amp;, < as &lt; and other characters as they are"
+      }
+    ]
+  },
+  {
+    "name": "twelve steps, and ranges with no end",
+    "src": ":::{steps}\n```{diagram} D\n<svg viewBox=\"0 0 640 260\">\n<g data-step=\"2-\" data-hot=\"12-\"/>\n</svg>\n```\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::{step} S\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "steps",
+        "line": 1
+      },
+      {
+        "form": "fence",
+        "name": "diagram",
+        "arg": "D",
+        "body": "<svg viewBox=\"0 0 640 260\">\n<g data-step=\"2-\" data-hot=\"12-\"/>\n</svg>",
+        "line": 2
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 7
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 9
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 11
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 13
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 15
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 17
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 19
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 21
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 23
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 25
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 27
+      },
+      {
+        "form": "container",
+        "name": "step",
+        "arg": "S",
+        "line": 29
+      }
+    ],
+    "problems": []
   }
 ]

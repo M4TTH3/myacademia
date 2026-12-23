@@ -106,7 +106,7 @@ func (r *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // appCSP is the policy for the app itself. frame-src 'self' lets it show
-// vault HTML, which is served with SandboxCSP.
+// vault HTML, which is served with SandboxCSP or DemoCSP.
 const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
 	"font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; " +
 	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"

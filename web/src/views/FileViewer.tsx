@@ -1,18 +1,18 @@
 // Files that are not notes. SVG shows as an image so its scripts never run. HTML goes in a sandboxed
 // iframe, and /api/raw/ serves it with a sandbox CSP too.
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { PaneContext } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import { Code } from "../components/Code.tsx";
 import { Icon, kindIcon } from "../components/Icon.tsx";
 import { FileMenu } from "../components/Menu.tsx";
 import { PinButton } from "../components/Tabs.tsx";
-import { PdfPages } from "../components/Pdf.tsx";
+import { PdfPages, type PdfPagesHandle } from "../components/Pdf.tsx";
 import type { FileData } from "../lib/api.ts";
 import { downloadUrl, ext, kindOf, pageOf, rawUrl } from "../lib/paths.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
-import { byFraction, recordSpot, savedSpot, usePlace, useWs } from "../lib/tabs.ts";
+import { byFraction, readFrom, recordSpot, savedSpot, usePlace, useWs } from "../lib/tabs.ts";
 
 function size(n: number): string {
   if (n < 1024) return `${n} bytes`;
@@ -34,6 +34,12 @@ export function FileViewer({ file, hash }: { file: FileData; hash: string }) {
   useEffect(() => {
     if (hash || (!start && loaded)) setStart(firstPage());
   }, [loaded, hash]);
+  // The way back from what Claude showed is exact, which the saved page is not.
+  const [off] = useState(() => (hash ? undefined : savedSpot(pane, path)?.off));
+  const pages = useRef<PdfPagesHandle>(null);
+  useEffect(() => {
+    if (kind === "pdf") return readFrom(pane, path, () => pages.current?.top() ?? { page: start || 1 });
+  }, [kind, pane, path, start]);
   usePlace(path, kind === "pdf" ? null : byFraction, !!hash);
   // The hash in the address makes the browser fetch a changed file again.
   const src = `${rawUrl(path)}?v=${file.hash.slice(0, 16)}`;
@@ -41,7 +47,7 @@ export function FileViewer({ file, hash }: { file: FileData; hash: string }) {
   let body;
   switch (kind) {
     case "pdf":
-      body = <PdfPages path={path} key={file.hash} page={start || 1} onPage={(n, total) => {
+      body = <PdfPages ref={pages} path={path} key={file.hash} page={start || 1} off={off} onPage={(n, total) => {
         setAt({ n, total });
         recordSpot(pane, path, n > 1 ? { page: n } : {});
       }} />;

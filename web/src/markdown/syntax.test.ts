@@ -136,19 +136,21 @@ test("front matter is kept out of the page", () => {
 });
 
 test("headings get unique ids for the outline", () => {
-  const { env } = parse("# Graphs\n## PageRank\n## PageRank\n### Why {math}`d`?\n### See {link}`the notes <Graphs>`");
+  const { env } = parse("# Graphs\n## PageRank\n## PageRank\n### Why {math}`d`?\n### See {link}`the notes <Graphs>`\n### {demo}`Drag it <a.html>`");
   assert.deepEqual(env.headings, [
     { level: 1, text: "Graphs", id: "graphs" },
     { level: 2, text: "PageRank", id: "pagerank" },
     { level: 2, text: "PageRank", id: "pagerank-1" },
     { level: 3, text: "Why d?", id: "why-d" },
     { level: 3, text: "See the notes", id: "see-the-notes" },
+    { level: 3, text: "Drag it", id: "drag-it" },
   ]);
 });
 
 const asked = [
   "# Notes", "## Why", "Before.", ":::{question} Why {math}`d`?", "Source: {link}`slide 2 <a.pdf#page=2>`", ":::{box}", "One.", ":::", "### Inside", ":::{box}", "Two.", ":::", ":::",
-  ":::{question}", ":::{box}", "In none.", ":::", ":::", ":::{question} Why {math}`d`?", ":::{box}", "Three.", ":::", ":::", "## After",
+  "> :::{question} Quoted", "> :::{box}", "> In none.", "> :::", "> :::",
+  ":::{question}", ":::{box}", "In none.", ":::", ":::", ":::{question} Why {math}`d`?", ":::{box} Titled", ":::", ":::{box}", "Three.", ":::", ":::", "## After",
 ].join("\n");
 
 test("a question is a numbered heading, and its boxes are numbered too", () => {
@@ -162,7 +164,7 @@ test("a question is a numbered heading, and its boxes are numbered too", () => {
     { level: 2, text: "After", id: "after" },
   ]);
   const boxes = tokens.filter((t) => t.type === "call_open" && meta<CallMeta>(t).call.name === "box").map((t) => [meta<CallMeta>(t).question, meta<CallMeta>(t).box]);
-  assert.deepEqual(boxes, [[1, 1], [1, 2], [undefined, undefined], [2, 1]]);
+  assert.deepEqual(boxes, [[1, 1], [1, 2], [undefined, undefined], [undefined, undefined], [undefined, undefined], [2, 1]]);
 });
 
 test("a question can be embedded, and ends the section before it", () => {

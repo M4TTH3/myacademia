@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // A ```{diagram} block is a drawing in a small part of SVG. It is read here
@@ -54,6 +55,7 @@ type diagram struct {
 }
 
 const (
+	maxDiagram      = 64 << 10 // characters
 	maxDiagramDepth = 20
 	msgDiagramRoot  = `a diagram is one <svg viewBox="0 0 640 260"> element with nothing around it`
 	msgDiagramTag   = `tags are written <name attr="value">, with no comments`
@@ -72,6 +74,9 @@ func readDiagram(src string) (diagram, string) {
 	var words strings.Builder
 	var open []string
 	line, done := 1, false
+	if utf8.RuneCountInString(src) > maxDiagram {
+		return d, fmt.Sprintf("a diagram takes at most %d characters", maxDiagram)
+	}
 	bad := func(msg string) (diagram, string) {
 		return d, fmt.Sprintf("line %d of the diagram: %s", line, msg)
 	}

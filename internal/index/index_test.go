@@ -171,13 +171,14 @@ func TestLinksAndBacklinks(t *testing.T) {
 }
 
 func TestExtractLinks(t *testing.T) {
-	src := "{embed}`05 - Graphs.pdf#page=3` {embed width=400}`frontier.png`\n" +
+	src := "{embed}`05 - Graphs.pdf#page=3` {embed width=400}`frontier.png` {demo}`Drag it <d.html>`\n" +
 		"{link}`alias <Note#Heading>` {link}`#heading` {link}`  spaced  `\n" +
 		"`` {link}`in code` `` [[Old]]\n" +
 		"```\n{link}`fenced`\n```\n"
 	want := []rawLink{
 		{target: "05 - Graphs.pdf", fragment: "page=3", embed: true},
 		{target: "frontier.png", embed: true},
+		{target: "d.html", embed: true},
 		{target: "Note", fragment: "Heading"},
 		{target: "spaced"},
 	}

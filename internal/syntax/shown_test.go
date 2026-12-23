@@ -12,7 +12,7 @@ func TestShown(t *testing.T) {
 	src := strings.Join([]string{
 		"# Graphs in {math}`O(n)`",
 		"See {link}`the slides <Fall 2026/CS451/Slides/05 - Graphs.pdf#page=3>` and {link}`Page ranks#Damping`.",
-		"{embed}`05 - Graphs.pdf#page=3` {embed}`a frontier <frontier.png>`",
+		"{embed}`05 - Graphs.pdf#page=3` {embed}`a frontier <frontier.png>` {demo}`Drag it <d.html>`",
 		":::{callout:tip fold=closed} Remember {math}`x`",
 		"## In {link}`a box <B>` ##",
 		"```{math}",
@@ -34,7 +34,7 @@ func TestShown(t *testing.T) {
 	want := strings.Join([]string{
 		"# Graphs in O(n)",
 		"See the slides and Page ranks#Damping.",
-		" a frontier",
+		" a frontier Drag it",
 		" Remember x",
 		"## In a box ##",
 		"",
@@ -95,6 +95,9 @@ func TestQuestions(t *testing.T) {
 		"> :::",
 		"",
 		":::{question} Why {math}`d` *less* 1?", // 21, not closed
+		":::{box} Titled",
+		"Refused.",
+		":::",
 		":::{box}",
 		"Three.",
 		":::",
@@ -113,7 +116,7 @@ func TestQuestions(t *testing.T) {
 			boxes = append(boxes, b.Line)
 		}
 	}
-	if !reflect.DeepEqual(got, []at{{1, 3, 12}, {2, 21, 0}}) || !reflect.DeepEqual(boxes, []int{5, 9, 22}) {
+	if !reflect.DeepEqual(got, []at{{1, 3, 12}, {2, 21, 0}}) || !reflect.DeepEqual(boxes, []int{5, 9, 25}) {
 		t.Errorf("questions %v, boxes %v", got, boxes)
 	}
 	if !strings.Contains(d.Shown, "\n Why d *less* 1?\nSource: slide 2\n") {

@@ -6,6 +6,7 @@ import { DialogHost } from "../components/Dialog.tsx";
 import { Palette } from "../components/Palette.tsx";
 import { Shortcuts } from "../components/Shortcuts.tsx";
 import { Sidebar } from "../components/Sidebar.tsx";
+import type { PdfPagesHandle } from "../components/Pdf.tsx";
 import { SourcePanel } from "../components/SourcePanel.tsx";
 import { TabStrip } from "../components/Tabs.tsx";
 import { Toasts } from "../components/Toasts.tsx";
@@ -60,6 +61,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const [sideOpen, setSideOpen] = useState(false); // on a phone
   const [source, setSource] = useState<SourceRef | null>(null);
   const sourcePage = useRef(1); // the page of it being read
+  const sourcePages = useRef<PdfPagesHandle>(null);
   // What the second pane was asked to open. turn grows with each time Claude shows something in it.
   const [target, setTarget] = useState({ path: "", hash: "", turn: 0 });
   const [palette, setPalette] = useState(false);
@@ -175,7 +177,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
     openIn("side", path);
   }, []);
   const shown = useShown({
-    file, url: p, side: sidePath, split, main, panel: () => source && { ...source, page: sourcePage.current }, setSource, openSide,
+    file, url: p, side: sidePath, split, main, panel: () => source && { path: source.path, page: sourcePage.current, at: sourcePages.current?.top() ?? source.at }, setSource, openSide,
   });
 
   // The main pane's place follows the address. Not before the workspace loads, or its saved place would go.
@@ -265,7 +267,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
               {split && <SidePane path={sidePath} target={target} setTarget={setTarget} focused={pane === "side"} onFocus={() => setFocus("side")} />}
             </div>
           </div>
-          {source && <SourcePanel source={source} onClose={() => setSource(null)} onPage={(n) => seeSource(source.path, n)} />}
+          {source && <SourcePanel source={source} pages={sourcePages} onClose={() => setSource(null)} onPage={(n) => seeSource(source.path, n)} />}
         </div>
         {palette && <Palette onClose={() => setPalette(false)} />}
         {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}

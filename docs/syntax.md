@@ -172,6 +172,7 @@ The colours, font and dark mode are the app's.
   for shapes, and `small`, `bold`, `mono` and `faint` for text.
 - `viewBox` is needed. The diagram is drawn at that size, shrinks to two
   thirds of it on a narrow page, and scrolls sideways past that.
+- A diagram takes at most 65,536 characters.
 
 ## Steps
 
@@ -217,11 +218,11 @@ starts with the app's font, form controls and colours, such as `var(--ink)`,
 `var(--line)` and `var(--teal)`, light and dark, and is as tall as its
 content, up to 1,200 pixels.
 
-One gap is the browser's: Firefox, and possibly Safari, which was not
-tested, let a page's script open a WebRTC connection whatever its
-headers say. A hostile demo could use that to tell a
-server your network address and what you did in the demo. Chrome blocks it.
-Demos come from your vault, so only you and Claude write them.
+One gap is the browser's: Firefox lets a page's script open a WebRTC or an
+early connection whatever its headers say. A hostile demo could use that to
+tell a server your network address and what you did in the demo. A current
+Chrome blocks both, and Safari was not tested. Demos come from your vault,
+so only you and Claude write them.
 
 ## Limits
 

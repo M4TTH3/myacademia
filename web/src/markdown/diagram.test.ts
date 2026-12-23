@@ -35,3 +35,13 @@ test("what a drawing says of steps must fit them", () => {
   assert.match(fit(d, 2), /has 3 values for 2 steps/);
   assert.match(fit(d, 0), /only in a diagram its steps share/);
 });
+
+// Go has the same test. The shared cases are too small for it.
+test("a drawing has a size limit, in characters", () => {
+  const drawn = (n: number) => {
+    const around = '<svg viewBox="0 0 9 9"><text></text></svg>';
+    return readDiagram(around.replace("</text>", "😀".repeat(n - around.length) + "</text>")).err;
+  };
+  assert.equal(drawn(65536), "");
+  assert.equal(drawn(65537), "a diagram takes at most 65536 characters");
+});
