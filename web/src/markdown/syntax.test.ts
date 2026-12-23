@@ -146,6 +146,33 @@ test("headings get unique ids for the outline", () => {
   ]);
 });
 
+const asked = [
+  "# Notes", "## Why", "Before.", ":::{question} Why {math}`d`?", "Source: {link}`slide 2 <a.pdf#page=2>`", ":::{box}", "One.", ":::", "### Inside", ":::{box}", "Two.", ":::", ":::",
+  ":::{question}", ":::{box}", "In none.", ":::", ":::", ":::{question} Why {math}`d`?", ":::{box}", "Three.", ":::", ":::", "## After",
+].join("\n");
+
+test("a question is a numbered heading, and its boxes are numbered too", () => {
+  const { tokens, env } = parse(asked);
+  assert.deepEqual(env.headings, [
+    { level: 1, text: "Notes", id: "notes" },
+    { level: 2, text: "Why", id: "why" },
+    { level: 2, text: "Why d?", id: "why-d", question: 1 },
+    { level: 3, text: "Inside", id: "inside" },
+    { level: 2, text: "Why d?", id: "why-d-1", question: 2 },
+    { level: 2, text: "After", id: "after" },
+  ]);
+  const boxes = tokens.filter((t) => t.type === "call_open" && meta<CallMeta>(t).call.name === "box").map((t) => [meta<CallMeta>(t).question, meta<CallMeta>(t).box]);
+  assert.deepEqual(boxes, [[1, 1], [1, 2], [undefined, undefined], [2, 1]]);
+});
+
+test("a question can be embedded, and ends the section before it", () => {
+  const { tokens } = parse(asked);
+  const texts = (frag: string) => section(tokens, frag).filter((t) => t.type === "inline").map((t) => t.content);
+  assert.deepEqual(texts("Why d?"), ["Why {math}`d`?", "Source: {link}`slide 2 <a.pdf#page=2>`", "One.", "Inside", "Two."]);
+  assert.deepEqual(texts("Why"), ["Why", "Before."]);
+  assert.equal(section(tokens, "Why d?").at(-1)?.type, "call_close");
+});
+
 test("raw HTML is text, except <br>", () => {
   const toks = flat(parse('<script>alert(1)</script> a<br>b <img src=x onerror=alert(1)>').tokens);
   assert.ok(!toks.some((t) => t.type === "html_inline" || t.type === "html_block"));

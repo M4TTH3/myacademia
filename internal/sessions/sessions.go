@@ -3,7 +3,9 @@
 //
 //   - session.yaml, kept by the server: the title, course, parent, status,
 //     times, and the files the session touched with their aliases
-//   - Recap.md, the recap the agent writes with the ordinary file tools
+//   - Notes.md, every question in full, which the agent writes with the
+//     ordinary file tools. Sessions from before it have none
+//   - Recap.md, a line or two on each point, written the same way
 //   - any diagrams and working files saved beside them
 //
 // The files are the truth. Parsed files are cached by their hash. Which
@@ -39,6 +41,8 @@ const (
 	MetaFile = "session.yaml"
 	// RecapFile is the session's recap note.
 	RecapFile = "Recap.md"
+	// NotesFile is the session's notes, with its questions in full.
+	NotesFile = "Notes.md"
 
 	// IdleTimeout ends a caller's open session after this long unused.
 	IdleTimeout = 12 * time.Hour
@@ -99,11 +103,12 @@ type Session struct {
 	Parent     string    `json:"parent"` // "" for none, or when it is missing
 	Status     string    `json:"status"`
 	Started    time.Time `json:"started"`
-	LastActive time.Time `json:"lastActive"` // the last change to session.yaml or the recap
+	LastActive time.Time `json:"lastActive"` // the last change to session.yaml, the notes or the recap
 	Points     int       `json:"points"`     // entries (### headings) in the recap
 	FileCount  int       `json:"fileCount"`
 	Folder     string    `json:"folder"`
 	Recap      string    `json:"recap"`
+	Notes      string    `json:"notes"`             // "" when there are none
 	Problem    string    `json:"problem,omitempty"` // why session.yaml could not be read
 
 	files     []File
@@ -342,6 +347,12 @@ func (s *Store) load(id string) (Session, bool, error) {
 			sess.LastActive = rf.Modified
 		}
 	}
+	if e, err := s.v.Stat(folder + "/" + NotesFile); err == nil && !e.IsFolder() {
+		sess.Notes = e.Path
+		if e.Modified.After(sess.LastActive) {
+			sess.LastActive = e.Modified
+		}
+	}
 	s.cmu.Lock()
 	s.cache[id] = c
 	s.cmu.Unlock()
@@ -404,7 +415,8 @@ func parse(b []byte) (Meta, error) {
 func format(m Meta) []byte {
 	var b bytes.Buffer
 	b.WriteString("# A learning session. The server keeps this file: what the session touched\n" +
-		"# and the names it shows them under. The recap is Recap.md beside it.\n")
+		"# and the names it shows them under. The notes are Notes.md and the\n" +
+		"# recap is Recap.md, beside it.\n")
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
 	if err := enc.Encode(m); err != nil {
@@ -481,6 +493,9 @@ func (s *Store) Open(ctx context.Context, actor, title, course, parent string) (
 		return Session{}, err
 	}
 	if _, err := s.v.Write(ctx, actor, folder+"/"+RecapFile, strings.NewReader("# "+title+"\n"), ""); err != nil {
+		return Session{}, err
+	}
+	if _, err := s.v.Write(ctx, actor, folder+"/"+NotesFile, strings.NewReader("# "+title+": notes\n"), ""); err != nil {
 		return Session{}, err
 	}
 	if err := s.bind(ctx, actor, id); err != nil {
@@ -605,8 +620,8 @@ func (s *Store) touch(ctx context.Context, actor, p string, kind Touch) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE session_bindings SET used_at = ? WHERE actor = ?`, s.now().UnixMilli(), actor); err != nil {
 		return err
 	}
-	// The session's own record and recap are not among its files.
-	if IsMeta(p) || p == folderOf(id)+"/"+RecapFile {
+	// The session's own record, recap and notes are not among its files.
+	if IsMeta(p) || p == folderOf(id)+"/"+RecapFile || p == folderOf(id)+"/"+NotesFile {
 		return nil
 	}
 	now := s.now().UTC().Truncate(time.Second)

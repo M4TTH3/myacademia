@@ -237,6 +237,8 @@ type walker struct {
 	within bool   // inside a task's list item
 	cuts   []cut
 	heads  [][2]int // where each heading's text is
+
+	questions int // how many so far
 }
 
 // site is where a node is, for the checks made after the walk.
@@ -245,8 +247,24 @@ type site struct {
 	text   string // the source problems quote
 	course int    // the node of the course it is in, -1 if none
 	top    bool   // a block at the top level of the note
+	in     string // the plugin whose block it is directly in, "note" at the top level
 	task   bool   // an inline call on a task's first line, not in an image
 	below  bool   // an inline call further down in a task's list item, not in an image
+}
+
+// inNote is where a block at the top level of a note is.
+const inNote = "note"
+
+// inOf is the plugin whose block n is directly in, inNote at the top level,
+// "" elsewhere.
+func inOf(n ast.Node) string {
+	switch p := n.Parent().(type) {
+	case *ast.Document:
+		return inNote
+	case *containerNode:
+		return p.call.Name
+	}
+	return ""
 }
 
 func (w *walker) problem(off int, text, msg string) {
@@ -277,8 +295,13 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 		if n.closed {
 			w.cutLine(n.end, "")
 		}
-		top := n.Parent().Kind() == ast.KindDocument
-		w.add(n.call, site{off: n.Pos(), text: n.text, top: top})
+		in := inOf(n)
+		top := in == inNote
+		if title, ok := n.FirstChild().(*titleNode); ok && top && isQuestion(n.call) {
+			w.questions++
+			w.heading(title.Lines(), Heading{Level: 2, Question: w.questions})
+		}
+		w.add(n.call, site{off: n.Pos(), text: n.text, top: top, in: in})
 		if !n.closed {
 			w.problem(n.Pos(), n.text, "{"+callName(n.call)+"} is not closed. End it with a line of "+strings.Repeat(":", n.colons))
 		}
@@ -322,9 +345,7 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 			w.d.Title = trim(string(n.Lines().Value(w.t.src)))
 		}
 		if l := n.Lines(); l.Len() > 0 {
-			from, to := l.At(0).Start, l.At(l.Len()-1).Stop
-			w.d.Headings = append(w.d.Headings, Heading{Level: n.Level, Line: w.t.lineOf(from) + 1})
-			w.heads = append(w.heads, [2]int{from, to})
+			w.heading(l, Heading{Level: n.Level})
 		}
 	case *callNode:
 		n.call.Line = w.t.lineOf(n.start) + 1
@@ -392,7 +413,7 @@ func (w *walker) fence(n *ast.FencedCodeBlock) {
 		} else if nd.Err == "" {
 			nd.Err = "the ```{" + callName(nd) + "} block is not closed"
 		}
-		w.add(nd, site{off: n.Pos(), text: text})
+		w.add(nd, site{off: n.Pos(), text: text, in: inOf(n)})
 	case firstWord(info) == "tasks":
 		w.problem(n.Pos(), text, msgTasks)
 	}

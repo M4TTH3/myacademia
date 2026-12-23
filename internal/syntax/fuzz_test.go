@@ -40,9 +40,11 @@ var (
 		"- [ ] t {due}`2026-01-01` {time}`9:00`", ":::{schedule:course code=CS451} Name", ":::{schedule:course code=cs451}",
 		"::::{schedule:course code=X1}", ":::{schedule:course}", "```{schedule:info}", "weight: A | 50%", "weight: A | 5%",
 		"weightW:WAW|W5%", "link: L | https://x.com", "link: L | javascript:x", "- [ ] A1 {weight}`A`", "- [ ] t {weight}`B` {weight}`A`",
-		"```{schedule:info}\nweight: A | 50%\nlink: L | https://x.com\n```", "```{schedule:info}\nweight: B | 5%\n```"}
-	// A note is put in a course this often, so calls meet one.
-	fuzzCourses = []string{":::{schedule:course code=CS451} Name", ":::{schedule:course code=CS480}"}
+		"```{schedule:info}\nweight: A | 50%\nlink: L | https://x.com\n```", "```{schedule:info}\nweight: B | 5%\n```",
+		":::{question} Why {math}`d`?", ":::{question}", ":::{questionW}W", "::::{question}WQ", ":::{box}", ":::{box}", ":::{box} T", "::::{box}",
+		":::{box}\nword\n:::"}
+	// A note is put in one of these this often, so calls meet one.
+	fuzzAround = []string{":::{schedule:course code=CS451} Name", ":::{schedule:course code=CS480}", ":::{question} Q", "::::{question} Q"}
 	// Whitespace the two languages could treat apart: W in a piece becomes one.
 	fuzzSpaces = []string{"\u00a0", "\u0085", "\ufeff", "\u2028", "\u3000", "\u2003", "\v", "\f", "\u200b", " ", "\t"}
 )
@@ -73,7 +75,7 @@ func fuzzNote(r *rand.Rand) string {
 		lines = append(lines, pick(fuzzStarts)+strings.Join(words, " "))
 	}
 	if r.Float64() < 0.3 {
-		lines = append(append([]string{pick(fuzzCourses)}, lines...), ":::")
+		lines = append(append([]string{pick(fuzzAround)}, lines...), "::::")
 	}
 	src := strings.Join(lines, "\n") + pick([]string{"\n", "", "\n\n", "W\n"})
 	if r.Float64() < 0.1 {

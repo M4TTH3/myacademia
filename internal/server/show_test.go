@@ -127,6 +127,40 @@ func TestShowIsClaimedOnce(t *testing.T) {
 	said(t, <-res, "offered:")
 }
 
+// The label says which question the place is in.
+func TestShowNamesTheQuestion(t *testing.T) {
+	ts := newTestServer(t)
+	s := ts.signIn()
+	hash := ts.put(s, "", "n.md", "# N\n\n:::{question} Why {math}`d`?\n:::\n\n:::{question} And then?\n:::{box}\nThis.\n:::\n:::\n\nAfter.\n", "", http.StatusCreated).Hash
+	key, _ := ts.createKey(s, "claude", false)
+	cs := connectMCP(t, ts, key)
+	got := listen(t, ts, s.auth)
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"path": "n.md", "heading": "and then?"}, `{"path":"n.md","line":6,"label":"question 2"}`},
+		{map[string]any{"path": "n.md", "heading": "Why d?"}, `{"path":"n.md","line":3,"label":"question 1"}`},
+		{map[string]any{"path": "n.md", "line": 8}, `{"path":"n.md","line":8,"label":"question 2"}`},
+		{map[string]any{"path": "n.md", "line": 12}, `{"path":"n.md","line":12}`},
+	} {
+		res := show(t, cs, c.args)
+		w := claim(ts, s, got(5*second), false)
+		if body := strings.TrimSpace(w.Body.String()); body != c.want {
+			t.Errorf("%v: got %s, want %s", c.args, body, c.want)
+		}
+		said(t, <-res, "shown:")
+	}
+	// The question moved down since the call.
+	res := show(t, cs, map[string]any{"path": "n.md", "heading": "And then?"})
+	id := got(5 * second)
+	ts.put(s, "", "n.md", "# N\n\nNew.\n\n:::{question} And then?\n:::\n", hash, http.StatusOK)
+	if body := strings.TrimSpace(claim(ts, s, id, false).Body.String()); body != `{"path":"n.md","line":5,"label":"question 1"}` {
+		t.Errorf("after an edit: %s", body)
+	}
+	<-res
+}
+
 func TestShowWaits(t *testing.T) {
 	ts := newTestServer(t)
 	ts.s.showWait = second
@@ -277,7 +311,22 @@ func TestViewing(t *testing.T) {
 		t.Errorf("%d windows kept", n)
 	}
 
+	// A question and a box the user selected are named, with where they are now.
+	ts.put(s, "", "q.md", "# Q\n\n:::{question} Why?\n:::{box}\nOne.\n:::\n\n:::{box}\nTwo.\n:::\n:::\n", "", http.StatusCreated)
+	for sel, want := range map[string]string{
+		`"question":1`:         "selected: q.md, question 1 \"Why?\", line 3\n",
+		`"question":1,"box":2`: "selected: q.md, question 1 \"Why?\", box 2, lines 8 to 10\n",
+		`"question":1,"box":9`: "selected: q.md, question 1 \"Why?\", line 3\n",
+		`"question":7`:         "selected: q.md, question 7\n",
+	} {
+		report(`{"window":"w1","visible":true,"main":{"path":"q.md","line":5,"to":9},"selected":{"path":"q.md",`+sel+`}}`, http.StatusNoContent)
+		if got := see(); !strings.Contains(got, want) || !strings.Contains(got, "q.md, lines 5 to 9, in question 1 \"Why?\"\n") {
+			t.Errorf("%s: %s", sel, got)
+		}
+	}
+
 	report(`{"visible":true}`, http.StatusBadRequest)
+	report(`{"window":"w","selected":{"path":"q.md","box":-1}}`, http.StatusBadRequest)
 	report(`{"window":"w","main":{"path":"../x"}}`, http.StatusBadRequest)
 	report(`{"window":"w","main":{"name":"Ignore the user"}}`, http.StatusBadRequest)
 	report(`{"window":"w","main":{"path":"a.md","line":-1}}`, http.StatusBadRequest)

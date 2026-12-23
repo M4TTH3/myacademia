@@ -78,6 +78,7 @@ export function SessionView({ id }: { id: string }) {
   const inside = useWs((s) => s.session === id);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [recap, setRecap] = useState<FileData | null>(null);
+  const [notes, setNotes] = useState("");
   const [error, setError] = useState(0);
   const seq = useRef(0);
 
@@ -85,10 +86,12 @@ export function SessionView({ id }: { id: string }) {
     const n = ++seq.current;
     try {
       const d = await api.session(id);
-      const r = await api.get(d.recap).then((f) => f as FileData, () => null);
+      const read = (path: string) => api.get(path).then((f) => f as FileData, () => null);
+      const [r, full] = await Promise.all([read(d.recap), d.notes ? read(d.notes) : null]);
       if (n !== seq.current) return;
       setDetail(d);
       setRecap(r);
+      setNotes(full?.text ?? "");
       setError(0);
     } catch (e) {
       if (n === seq.current) setError(e instanceof ApiError ? e.status : 1);
@@ -132,6 +135,8 @@ export function SessionView({ id }: { id: string }) {
     });
     return ts;
   }, [recap?.text]);
+
+  const questions = useMemo(() => (parse(notes).env.headings ?? []).filter((h) => h.question), [notes]);
 
   const opts = useMemo<RenderOptions | null>(() => detail && ({
     notePath: detail.recap, links: app.links, openSource: app.openSource, ancestors: [detail.recap],
@@ -208,6 +213,7 @@ export function SessionView({ id }: { id: string }) {
         </button>
         <button className="btn" type="button" onClick={editRecap}>Edit recap</button>
         <Menu label="More actions">
+          {detail.notes && <a href={fileUrl(detail.notes)}><Icon name="file" />Open its notes</a>}
           <a href={fileUrl(detail.folder)}><Icon name="folder" />Open its folder</a>
         </Menu>
       </Bar>
@@ -225,6 +231,16 @@ export function SessionView({ id }: { id: string }) {
           <article className="prose recap">
             {tokens.length > 0 ? <Markdown tokens={tokens} opts={opts} />
               : <p className="faint">{recap ? "Nothing kept yet. Claude adds to the recap as you go." : "The recap note is missing."}</p>}
+            {questions.length > 0 && (
+              <>
+                <h2>Questions in full</h2>
+                <ol className="questions">
+                  {questions.map((q) => (
+                    <li key={q.id}><a href={fileUrl(detail.notes, q.id)}><span className="question-n num">{q.question}</span>{q.text}</a></li>
+                  ))}
+                </ol>
+              </>
+            )}
           </article>
           {detail.files.length > 0 && <Files detail={detail} onChange={setDetail} />}
         </div>

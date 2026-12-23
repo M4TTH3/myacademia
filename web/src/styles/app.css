@@ -14,6 +14,7 @@
   --hover:rgb(25 25 28 / .05); --active:rgb(25 25 28 / .08);
   --accent:#19191c; --on-accent:#ffffff; --link:#19191c;
   --course-l:62%; --course-c:.15;
+  --mark:oklch(52% .17 255); --mark-soft:oklch(52% .17 255 / .1);
   --pop:0 16px 48px -12px rgb(20 20 24 / .28), 0 4px 12px -4px rgb(20 20 24 / .1);
   --fallback:system-ui,-apple-system,"Segoe UI",sans-serif;
   --sans:"Geist",var(--fallback);
@@ -31,6 +32,7 @@
   --hover:rgb(255 255 255 / .06); --active:rgb(255 255 255 / .1);
   --accent:#ededf0; --on-accent:#131316; --link:#ededf0;
   --course-l:74%; --course-c:.13;
+  --mark:oklch(76% .12 255); --mark-soft:oklch(76% .12 255 / .14);
   --pop:0 16px 48px -12px rgb(0 0 0 / .7), 0 4px 12px -4px rgb(0 0 0 / .5);
   --code-kw:#ededf0; --code-str:oklch(78% .09 160); --code-num:oklch(78% .1 255); --code-fn:oklch(80% .09 305); --code-com:#74757f;
   --add:oklch(74% .13 160 / .14); --del:oklch(70% .15 25 / .16); --add-ink:oklch(80% .11 160); --del-ink:oklch(78% .12 25);
@@ -203,6 +205,32 @@ li.task.is-done>.task-tick .i{opacity:1}
 li.task.is-done>.task-body{color:var(--ink-3)}
 li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
 .task-date{display:inline-flex;align-items:baseline;gap:.25rem;font-size:.8125rem;color:var(--ink-3);white-space:nowrap;margin-left:.35rem}
+
+/* session notes: an open title and separate boxes under it. The one picked has a bar on its left,
+   which hangs in the margin so the text keeps the page's edge. */
+.question{margin:0 0 3.5rem}
+.question:last-child{margin-bottom:0}
+.cell{position:relative;margin-left:-1rem;padding-left:1rem;border-radius:4px;scroll-margin-top:calc(4rem + var(--shown))}
+.cell::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;border-radius:2px}
+.cell.is-on::before{background:var(--mark)}
+.cell[tabindex]{cursor:default}
+.question-head{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.85rem;margin-bottom:.85rem}
+.question-n{color:var(--mark)}
+.question-head>.question-n,.prose .question-head>h2{font-size:1.5625rem;line-height:1.3;font-weight:550;letter-spacing:-.012em;margin:0}
+.prose .question-src{grid-column:2;display:flex;align-items:baseline;gap:.4rem;margin:.3rem 0 0;font-size:.8125rem;line-height:1.5;color:var(--ink-2)}
+.question-src .i{width:.875rem;height:.875rem;translate:0 .15rem}
+.question-src a{color:inherit}
+.box+.box,.box+.cell{margin-top:.6rem}
+.box-in{border:1px solid var(--line-2);border-radius:10px;padding:.9rem 1.05rem;font-size:1rem;line-height:1.65}
+.box.is-on .box-in{border-color:var(--mark)}
+.box-in>:first-child{margin-top:0}
+.box-in>:last-child,.box-in>:last-child>.math-display:last-child{margin-bottom:0}
+.prose .questions{list-style:none;padding:0}
+.prose .questions li+li{margin-top:.35rem}
+.questions a{display:grid;grid-template-columns:1.5rem minmax(0,1fr);text-decoration:none}
+.questions a:hover{text-decoration:underline}
+.rail .is-question a{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.45rem}
+.rail .is-question .num{color:var(--mark)}
 
 /* syntax problems: where they are in the note, and a list above it */
 .syntax-problem{border-left:2px solid var(--del-ink);background:var(--del);border-radius:0 10px 10px 0;padding:.6rem .9rem;margin:0 0 1.3em}

@@ -31,6 +31,18 @@ func TestParts(t *testing.T) {
 	}
 }
 
+// A question of a session's notes is found by itself, under its title.
+func TestPartsOfQuestions(t *testing.T) {
+	src := "# Notes\n\n:::{question} How does rank move?\n:::{box}\nAlong links.\n:::\n:::\n\n:::{question} Why {math}`d`?\n:::{box}\nDead ends.\n:::\n:::\n"
+	var got []string
+	for _, p := range partsOf(src) {
+		got = append(got, fmt.Sprintf("%d-%d %s", p.line, p.last, p.head))
+	}
+	if g := strings.Join(got, ", "); g != "1-5 How does rank move?, 9-11 Why d?" {
+		t.Errorf("parts: %s", g)
+	}
+}
+
 // Parts hold every line that is not blank once, in order, whatever the size of the sections.
 func TestPartsCoverTheFile(t *testing.T) {
 	para := strings.Repeat("word ", 60)

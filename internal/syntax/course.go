@@ -27,7 +27,8 @@ func isCourse(n Node) bool {
 	return n.Form == Container && n.Name == "schedule" && n.Command == "course"
 }
 
-// context checks what needs the calls around one: a course is at the top
+// context checks what needs the calls around one: a question, box and the
+// like are where they go, a course is at the top
 // level with a code no other course has, each course has at most one info
 // block, a task has its dates once, on its first line, and a weight on a
 // deadline names a row of its course. It runs after the walk, as a course's
@@ -42,6 +43,11 @@ func (w *walker) context() {
 	fail := func(i int, msg string) {
 		w.d.Nodes[i].Err = msg
 		w.problem(w.at[i].off, w.at[i].text, msg)
+	}
+	for i, n := range w.d.Nodes {
+		if p := plugins[n.Name]; n.Err == "" && p.In != "" && p.In != w.at[i].in {
+			fail(i, p.Place)
+		}
 	}
 	for i, n := range w.d.Nodes {
 		s := w.at[i]

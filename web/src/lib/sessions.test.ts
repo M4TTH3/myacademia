@@ -5,7 +5,7 @@ import { nest, sessionSummary } from "./sessions.ts";
 
 const s = (id: string, lastActive: string, parent = "", points = 0, fileCount = 0): Session => ({
   id, title: id, course: "", parent, status: "open", started: lastActive, lastActive, points, fileCount,
-  folder: "Sessions/" + id, recap: `Sessions/${id}/Recap.md`,
+  folder: "Sessions/" + id, recap: `Sessions/${id}/Recap.md`, notes: "",
 });
 
 test("sessions nest under their parents, most recent first at each level", () => {

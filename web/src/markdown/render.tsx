@@ -7,6 +7,7 @@ import { Code } from "../components/Code.tsx";
 import { Icon, kindIcon } from "../components/Icon.tsx";
 import { TeX } from "../components/Math.tsx";
 import { PdfPage, usePdf } from "../components/Pdf.tsx";
+import { Box, Question } from "../components/Question.tsx";
 import { api, type CourseLink } from "../lib/api.ts";
 import { affects, useVaultEvents } from "../lib/events.ts";
 import type { LinkIndex } from "../lib/links.ts";
@@ -28,6 +29,8 @@ export interface RenderOptions {
   /** Absent where tasks cannot be ticked: embeds and old versions. */
   onTask?: (task: TaskInfo, done: boolean) => void;
   openSource: (ref: SourceRef) => void;
+  /** Whether a question's title and boxes can be picked: in a note's own view. */
+  cells?: boolean;
   /** Notes being embedded, outermost first, against embedding loops. */
   ancestors: string[];
   /** The note embeds and schedule lists drawn in full, set by Markdown. */
@@ -104,6 +107,16 @@ function align(t: Token): string | undefined {
   return undefined;
 }
 
+const containers = new Set(["callout", "schedule", "question", "box"]);
+
+/** What follows "Source:" in a paragraph that starts with it, else null. */
+function sourceOf(n: Node | Token | undefined): Token[] | null {
+  if (!n || !isNode(n) || n.token.type !== "paragraph_open") return null;
+  const [first, ...rest] = (n.children[0] as Token).children ?? [];
+  if (first?.type !== "text" || !/^source:/i.test(first.content)) return null;
+  return [{ ...first, content: first.content.replace(/^source:\s*/i, "") } as Token, ...rest];
+}
+
 function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): ReactNode {
   const t = n.token;
   const kids = () => blocks(n.children, o);
@@ -126,14 +139,14 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
     case "blockquote_open":
       return <blockquote key={key} data-line={line}>{kids()}</blockquote>;
     case "call_open": {
-      const { call, problem } = meta<CallMeta>(t);
+      const { call, problem, question, box } = meta<CallMeta>(t);
       const [first, ...rest] = n.children;
       // An empty block with no title has no children.
       const hasTitle = first !== undefined && isNode(first) && first.token.type === "call_title_open";
       const title = hasTitle ? blocks(first.children, o) : null;
       const body = blocks(hasTitle ? rest : n.children, o);
       const note = problem && <Problem message={problem} />;
-      const err = call.err || (call.name !== "callout" && call.name !== "schedule" ? `{${callName(call)}} has no view here` : "");
+      const err = call.err || (!containers.has(call.name) ? `{${callName(call)}} has no view here` : "");
       if (err) {
         return (
           <Problem key={key} message={err} line={line}>
@@ -142,6 +155,16 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
           </Problem>
         );
       }
+      const cell = o.cells && question ? { path: o.notePath, question, box: box ?? 0 } : null;
+      if (call.name === "question") {
+        const source = sourceOf(rest[0]);
+        return (
+          <Question key={key} n={question ?? 0} id={attr(t, "id")} cell={cell} line={line} title={title} source={source && inlines(source, o)}>
+            {note}{source ? body.slice(1) : body}
+          </Question>
+        );
+      }
+      if (call.name === "box") return <Box key={key} cell={cell} line={line}>{note}{body}</Box>;
       if (call.name === "schedule") {
         return <CourseBlock key={key} code={attrOf(call, "code")} title={title} line={line}>{note}{body}</CourseBlock>;
       }
@@ -522,7 +545,7 @@ function NoteEmbed({ path, fragment, o }: { path: string; fragment: string; o: R
       <a className="note-embed-head" href={fileUrl(path, heading)}><Icon name="file" />{displayName(path)}{heading ? ` > ${fragment}` : ""}</a>
       <div className="prose">
         {text === null ? <p className="faint">Loading…</p> : (
-          <Markdown tokens={tokens} opts={{ ...o, notePath: path, onTask: undefined, ancestors: [...o.ancestors, path] }} />
+          <Markdown tokens={tokens} opts={{ ...o, notePath: path, onTask: undefined, cells: false, ancestors: [...o.ancestors, path] }} />
         )}
       </div>
     </div>

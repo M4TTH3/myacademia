@@ -15,7 +15,10 @@ import (
 type plugin struct {
 	Forms   map[Form][]string  `json:"forms"` // the commands each form takes, "" for none, "*" for any
 	Attrs   map[string]pattern `json:"attrs"`
-	Arg     bool               `json:"arg"` // whether a block takes text after its braces
+	Arg     bool               `json:"arg"`   // whether a block takes text after its braces
+	Title   string             `json:"title"` // what to say when a block that needs a title has none
+	In      string             `json:"in"`    // the plugin a block goes directly in, or "note" for the top level
+	Place   string             `json:"place"` // what to say when it is elsewhere
 	Usage   string             `json:"usage"`
 	Body    string             `json:"body"`    // the check in bodies the body must pass, "" for none
 	Problem string             `json:"problem"` // what to say when it does not, BODY standing for it
@@ -110,6 +113,10 @@ func check(n *Node) {
 	}
 	if n.Arg != "" && !p.Arg {
 		n.Err = fmt.Sprintf("{%s} takes nothing after the braces. Use %s", callName(*n), p.Usage)
+		return
+	}
+	if n.Arg == "" && p.Title != "" {
+		n.Err = p.Title
 		return
 	}
 	for _, a := range n.Attrs {

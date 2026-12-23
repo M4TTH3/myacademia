@@ -48,6 +48,20 @@
     "arg": true,
     "usage": ":::{callout:note} Title, or :::{callout:note fold=closed} Title to fold it, ended by :::"
   },
+  "question": {
+    "forms": {"container": [""]},
+    "arg": true,
+    "title": "the question has no title. Write :::{question} How does rank move between pages?",
+    "in": "note",
+    "place": "a question goes at the top level of the note, not inside a list, quote or other block",
+    "usage": ":::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+  },
+  "box": {
+    "forms": {"container": [""]},
+    "in": "question",
+    "place": "a box goes directly inside a :::{question} block",
+    "usage": ":::{box} around one idea, directly inside a :::{question} block, ended by :::"
+  },
   "schedule": {
     "forms": {"fence": ["list", "info"], "container": ["course"]},
     "attrs": {"code": "^[A-Za-z0-9][A-Za-z0-9-]{0,19}$"},

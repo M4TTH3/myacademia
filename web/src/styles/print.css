@@ -29,9 +29,13 @@
   .prose h3{font-size:1.05rem;margin:.9rem 0 .3rem}
   .prose p,.prose .para{margin:0 0 .6em}
   .prose :is(h1,h2,h3,h4,h5,h6){break-after:avoid}
-  .prose :is(.callout,table,pre,figure,.math-display,.slide-embed,.note-embed,img,li.task){break-inside:avoid}
+  .prose :is(.callout,.question-head,.box,table,pre,figure,.math-display,.slide-embed,.note-embed,img,li.task){break-inside:avoid}
   .prose pre{white-space:pre-wrap}
   .prose .table-wrap{overflow:visible}
+  .question{margin:0 0 1.4rem}
+  .question-head{break-after:avoid}
+  .cell::before{display:none}
+  .box-in{padding:.5rem .75rem;border-color:var(--line-2)!important}
   .callout{padding:.5rem .75rem;margin:0 0 .8em}
   .callout>summary.callout-title::after{display:none}
   .slide-frame{box-shadow:none;border:1px solid var(--line)}

@@ -25,9 +25,9 @@ const app = { links, tree: [], folders: new Set(), courseClass: () => "", codeCl
 const opts: RenderOptions = { notePath, links, openSource: () => {}, ancestors: [notePath] };
 
 /** The HTML a note is drawn as. */
-function draw(src: string): string {
+function draw(src: string, more: Partial<RenderOptions> = {}): string {
   const { tokens } = parse(src);
-  return renderToStaticMarkup(createElement(AppContext.Provider, { value: app }, createElement(Markdown, { tokens, opts })));
+  return renderToStaticMarkup(createElement(AppContext.Provider, { value: app }, createElement(Markdown, { tokens, opts: { ...opts, ...more } })));
 }
 
 interface Case { name: string; src: string; problems: { line: number; message: string }[] }
@@ -57,6 +57,17 @@ test("embeds draw by kind, and a missing file says so", () => {
   assert.match(draw("{embed}`Graphs.pdf#page=2`"), /Graphs/);
   assert.match(draw("{link}`Other#A part`"), /href="[^"]*Other[^"]*#a-part"/);
   assert.match(draw("{link}`Nope`"), /is-unresolved/);
+});
+
+test("a question shows its number, title and source, with its boxes under it", () => {
+  const src = ":::{question} Why {math}`d`?\nSource: {link}`slide 2 <Graphs.pdf#page=2>`\n\n:::{box}\nOne.\n:::\n:::\n\n:::{question} Then?\nSource code is not a source.\n:::\n";
+  const html = draw(src, { cells: true });
+  assert.match(html, /<div class="cell question-head" data-line="1" role="group" tabindex="0" aria-label="Question 1"><span class="question-n num">1<\/span><h2 id="why-d">/);
+  assert.match(html, /<p class="question-src">.*?<span><a href="[^"]*Graphs\.pdf#page=2">slide 2<\/a><\/span><\/p>/);
+  assert.match(html, /<div class="cell box" data-line="4" role="group" tabindex="0" aria-label="Question 1, box 1"><div class="box-in"><p data-line="5">One\.<\/p>/);
+  assert.match(html, /<h2 id="then">Then\?<\/h2><\/div><p data-line="10">Source code is not a source\.<\/p>/);
+  // Only a note's own view has parts to pick.
+  assert.doesNotMatch(draw(src), /tabindex|aria-label="Question/);
 });
 
 test("HTML in a note is text", () => {

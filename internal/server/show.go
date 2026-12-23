@@ -142,6 +142,8 @@ type claimJSON struct {
 	Path string `json:"path"`
 	Page int    `json:"page,omitempty"`
 	Line int    `json:"line,omitempty"`
+	// Label names the place, when it is in a question of the note.
+	Label string `json:"label,omitempty"`
 }
 
 // claimShow gives a window the place Claude asked to show. The others get 409.
@@ -159,15 +161,19 @@ func (s *Server) claimShow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, problem{Error: "that was opened already, or is too old", Code: "claimed"})
 		return
 	}
-	// The note may have been edited since the call.
-	if p.Heading != "" {
-		if hs, err := s.headings(p.Path); err == nil {
-			if h, ok := findHeading(hs, p.Heading); ok {
+	label := ""
+	if p.Line > 0 {
+		if doc, err := s.note(p.Path); err == nil {
+			// The note may have been edited since the call.
+			if h, ok := findHeading(doc.Headings, p.Heading); ok && p.Heading != "" {
 				p.Line = h.Line
+			}
+			if q, ok := questionAt(doc, p.Line); ok {
+				label = fmt.Sprintf("question %d", q.Number)
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, claimJSON{Path: p.Path, Page: p.Page, Line: p.Line})
+	writeJSON(w, http.StatusOK, claimJSON{Path: p.Path, Page: p.Page, Line: p.Line, Label: label})
 }
 
 // ---- the tools ----
@@ -175,7 +181,7 @@ func (s *Server) claimShow(w http.ResponseWriter, r *http.Request) {
 type showIn struct {
 	Path    string `json:"path" jsonschema:"vault path of the file to open"`
 	Page    int    `json:"page,omitempty" jsonschema:"for a PDF: the page to open it at, counting from 1"`
-	Heading string `json:"heading,omitempty" jsonschema:"for a note: the heading to open it at, as written"`
+	Heading string `json:"heading,omitempty" jsonschema:"for a note: the heading or question to open it at, as written"`
 	Line    int    `json:"line,omitempty" jsonschema:"for a note: the line to open it at, from 1"`
 }
 
@@ -278,25 +284,35 @@ func (s *Server) findPlace(ctx context.Context, in showIn) (place, error) {
 			return place{}, fmt.Errorf("bad_line: the note has %d lines", n)
 		}
 	case in.Heading != "":
-		hs, err := s.headings(p)
+		doc, err := s.note(p)
 		if err != nil {
 			return place{}, s.toolError("show", err)
 		}
-		h, ok := findHeading(hs, in.Heading)
+		h, ok := findHeading(doc.Headings, in.Heading)
 		if !ok {
-			return place{}, errors.New("not_found: the note has no such heading. " + headingList(hs))
+			return place{}, errors.New("not_found: the note has no such heading. " + headingList(doc.Headings))
 		}
 		out.Line = h.Line
 	}
 	return out, nil
 }
 
-func (s *Server) headings(p string) ([]syntax.Heading, error) {
+func (s *Server) note(p string) (syntax.Doc, error) {
 	text, _, err := s.readAll(p, maxToolText)
 	if err != nil {
-		return nil, err
+		return syntax.Doc{}, err
 	}
-	return syntax.Parse(string(text)).Headings, nil
+	return syntax.Parse(string(text)), nil
+}
+
+// questionAt is the question line is in.
+func questionAt(doc syntax.Doc, line int) (syntax.Question, bool) {
+	for _, q := range doc.Questions() {
+		if q.Line <= line && (q.End == 0 || line <= q.End) {
+			return q, true
+		}
+	}
+	return syntax.Question{}, false
 }
 
 // findHeading matches as a reader would: case and spacing do not matter.
@@ -361,6 +377,9 @@ type viewSpot struct {
 	Line int    `json:"line,omitempty"` // the first in view
 	To   int    `json:"to,omitempty"`   // and the last
 	Name string `json:"name,omitempty"` // dashboard, search, settings
+	// A selected part of a note: a question's title, or a box of it.
+	Question int `json:"question,omitempty"`
+	Box      int `json:"box,omitempty"`
 }
 
 // viewBoard holds the latest view of each window, the newest last.
@@ -444,7 +463,7 @@ func (s *Server) putViewing(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, badPath)
 			return
 		}
-		if (*p).Page < 0 || (*p).Line < 0 || (*p).To < 0 || !viewNames[(*p).Name] {
+		if (*p).Page < 0 || (*p).Line < 0 || (*p).To < 0 || (*p).Question < 0 || (*p).Box < 0 || !viewNames[(*p).Name] {
 			writeError(w, http.StatusBadRequest, "invalid place")
 			return
 		}
@@ -490,7 +509,7 @@ func (s *Server) toolViewing(ctx context.Context, _ *mcp.CallToolRequest, _ stru
 	return textResult(b.String()), nil, nil
 }
 
-// spotWords says where p is, with the heading a line is under.
+// spotWords says where p is, with the question or heading it is in.
 func (s *Server) spotWords(p *viewSpot) string {
 	if p.Path == "" {
 		return "the " + cmp.Or(p.Name, "files") + " page"
@@ -499,25 +518,46 @@ func (s *Server) spotWords(p *viewSpot) string {
 	if p.Name == "history" {
 		out = "the history of " + out
 	}
-	switch {
-	case p.Page > 0:
-		out += ", page " + strconv.Itoa(p.Page)
-	case p.Line > 0:
-		if p.To > p.Line {
-			out += fmt.Sprintf(", lines %d to %d", p.Line, p.To)
-		} else {
-			out += ", line " + strconv.Itoa(p.Line)
+	if p.Page > 0 {
+		return out + ", page " + strconv.Itoa(p.Page)
+	}
+	if p.Line == 0 && p.Question == 0 {
+		return out
+	}
+	doc, _ := s.note(p.Path)
+	if p.Question > 0 {
+		out += ", question " + strconv.Itoa(p.Question)
+		qs := doc.Questions()
+		if p.Question > len(qs) {
+			return out
 		}
-		hs, _ := s.headings(p.Path)
-		under := ""
-		for _, h := range hs {
-			if h.Line <= p.Line {
-				under = h.Text
-			}
+		q := qs[p.Question-1]
+		out += " " + strconv.Quote(q.Text)
+		if p.Box == 0 || p.Box > len(q.Boxes) {
+			return out + ", " + lineWords(q.Line, 0)
 		}
-		if under != "" {
-			out += ", under " + strconv.Quote(under)
+		b := q.Boxes[p.Box-1]
+		return out + fmt.Sprintf(", box %d, ", p.Box) + lineWords(b.Line, b.End)
+	}
+	out += ", " + lineWords(p.Line, p.To)
+	if q, ok := questionAt(doc, p.Line); ok {
+		return out + fmt.Sprintf(", in question %d %q", q.Number, q.Text)
+	}
+	under := ""
+	for _, h := range doc.Headings {
+		if h.Line <= p.Line {
+			under = h.Text
 		}
 	}
+	if under != "" {
+		out += ", under " + strconv.Quote(under)
+	}
 	return out
+}
+
+func lineWords(from, to int) string {
+	if to > from {
+		return fmt.Sprintf("lines %d to %d", from, to)
+	}
+	return "line " + strconv.Itoa(from)
 }

@@ -21,15 +21,20 @@ export function parse(src: string): Parsed {
   return { tokens, env };
 }
 
-/** The tokens of the first section headed fragment, or all of them. */
+/** The tokens of the first section or question headed fragment, or all of them. */
 export function section(tokens: Token[], fragment: string): Token[] {
   if (!fragment) return tokens;
   const want = slugify(fragment);
-  const start = tokens.findIndex((t) => t.type === "heading_open" && attr(t, "id") === want);
+  const question = (t: Token) => t.type === "call_open" && attr(t, "id") !== "";
+  const start = tokens.findIndex((t) => (t.type === "heading_open" || question(t)) && attr(t, "id") === want);
   if (start < 0) return tokens;
-  const rank = (t: Token) => Number(t.tag.slice(1));
   const head = tokens[start];
   let end = start + 1;
-  while (end < tokens.length && !(tokens[end].type === "heading_open" && tokens[end].level === head.level && rank(tokens[end]) <= rank(head))) end++;
+  if (question(head)) {
+    while (!(tokens[end].type === "call_close" && tokens[end].level === head.level)) end++;
+    return tokens.slice(start, end + 1);
+  }
+  const rank = (t: Token) => (question(t) ? 2 : t.type === "heading_open" ? Number(t.tag.slice(1)) : Infinity);
+  while (end < tokens.length && !(tokens[end].level === head.level && rank(tokens[end]) <= rank(head))) end++;
   return tokens.slice(start, end);
 }

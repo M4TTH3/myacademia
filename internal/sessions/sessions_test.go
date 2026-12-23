@@ -103,6 +103,9 @@ func TestOpenWritesPlainFiles(t *testing.T) {
 	if got := f.read(s.Recap); got != "# CS451 questions\n" {
 		t.Fatalf("recap %q", got)
 	}
+	if s.Notes != "Sessions/CS451 questions/Notes.md" || f.read(s.Notes) != "# CS451 questions: notes\n" {
+		t.Fatalf("notes %q", s.Notes)
+	}
 	if id, _ := f.s.Current(ctx, "key:claude"); id != s.ID {
 		t.Fatalf("not open for the key: %q", id)
 	}

@@ -136,6 +136,8 @@ export interface Session {
   fileCount: number;
   folder: string;
   recap: string;
+  /** Its questions in full, or "" when it has none. */
+  notes: string;
   /** Why session.yaml could not be read, when it could not. */
   problem?: string;
 }
@@ -161,6 +163,8 @@ export interface Viewed {
   line?: number;
   to?: number; // the last line in view
   name?: string;
+  question?: number; // of a part the reader picked
+  box?: number;      // 0 for the question's title
 }
 
 export interface Viewing {

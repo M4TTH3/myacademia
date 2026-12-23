@@ -675,25 +675,25 @@
         "name": "mermaid",
         "body": "graph TD",
         "line": 1,
-        "err": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "err": "unknown plugin {mermaid}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       },
       {
         "form": "fence",
         "name": "chart",
         "line": 3,
-        "err": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "err": "unknown plugin {chart}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       }
     ],
     "problems": [
       {
         "line": 1,
         "text": "{mermaid}`graph TD`",
-        "message": "unknown plugin {mermaid}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "message": "unknown plugin {mermaid}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       },
       {
         "line": 3,
         "text": "```{chart}",
-        "message": "unknown plugin {chart}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "message": "unknown plugin {chart}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       }
     ]
   },
@@ -786,14 +786,14 @@
         "name": "b",
         "body": "c",
         "line": 2,
-        "err": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "err": "unknown plugin {b}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       }
     ],
     "problems": [
       {
         "line": 2,
         "text": "{b}`c`",
-        "message": "unknown plugin {b}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "message": "unknown plugin {b}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       }
     ]
   },
@@ -1504,7 +1504,7 @@
         "name": "x",
         "body": "q",
         "line": 1,
-        "err": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "err": "unknown plugin {x}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       }
     ],
     "problems": [
@@ -1516,7 +1516,7 @@
       {
         "line": 1,
         "text": "{x}`q`",
-        "message": "unknown plugin {x}. The plugins are callout, done, due, embed, link, math, schedule, start, time, weight"
+        "message": "unknown plugin {x}. The plugins are box, callout, done, due, embed, link, math, question, schedule, start, time, weight"
       }
     ]
   },
@@ -3049,5 +3049,294 @@
       }
     ],
     "problems": []
+  },
+  {
+    "name": "a question with boxes",
+    "src": ":::{question} How does rank move?\nSource: {link}`05 - Graphs, slide 25 <05 - Graphs.pdf#page=25>`\n\n:::{box}\nEvery page sends its rank out along its links.\n:::\n\n:::{box}\nThen it adds up {math}`x` came in.\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "How does rank move?",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "link",
+        "body": "05 - Graphs, slide 25 <05 - Graphs.pdf#page=25>",
+        "line": 2
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "line": 4
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "line": 8
+      },
+      {
+        "form": "inline",
+        "name": "math",
+        "body": "x",
+        "line": 9
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a question with no title",
+    "src": ":::{question}\n:::{box}\nText\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "question",
+        "line": 1,
+        "err": "the question has no title. Write :::{question} How does rank move between pages?"
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{question}",
+        "message": "the question has no title. Write :::{question} How does rank move between pages?"
+      }
+    ]
+  },
+  {
+    "name": "a question in a quote, list or callout",
+    "src": "> :::{question} Quoted\n> :::\n\n- :::{question} Listed\n  :::\n\n:::{callout:note}\n:::{question} In a callout\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "Quoted",
+        "line": 1,
+        "err": "a question goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "Listed",
+        "line": 4,
+        "err": "a question goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 7
+      },
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "In a callout",
+        "line": 8,
+        "err": "a question goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{question} Quoted",
+        "message": "a question goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "line": 4,
+        "text": ":::{question} Listed",
+        "message": "a question goes at the top level of the note, not inside a list, quote or other block"
+      },
+      {
+        "line": 8,
+        "text": ":::{question} In a callout",
+        "message": "a question goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ]
+  },
+  {
+    "name": "a question in a question",
+    "src": ":::{question} One\n:::{question} Two\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "One",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "Two",
+        "line": 2,
+        "err": "a question goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": ":::{question} Two",
+        "message": "a question goes at the top level of the note, not inside a list, quote or other block"
+      }
+    ]
+  },
+  {
+    "name": "a box out of place",
+    "src": ":::{box}\nAlone\n:::\n\n:::{question} Q\n:::{callout:note}\n:::{box}\nToo deep\n:::\n:::\n- :::{box}\n  In a list\n  :::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "box",
+        "line": 1,
+        "err": "a box goes directly inside a :::{question} block"
+      },
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "Q",
+        "line": 5
+      },
+      {
+        "form": "container",
+        "name": "callout",
+        "command": "note",
+        "line": 6
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "line": 7,
+        "err": "a box goes directly inside a :::{question} block"
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "line": 11,
+        "err": "a box goes directly inside a :::{question} block"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{box}",
+        "message": "a box goes directly inside a :::{question} block"
+      },
+      {
+        "line": 7,
+        "text": ":::{box}",
+        "message": "a box goes directly inside a :::{question} block"
+      },
+      {
+        "line": 11,
+        "text": ":::{box}",
+        "message": "a box goes directly inside a :::{question} block"
+      }
+    ]
+  },
+  {
+    "name": "a box with a title",
+    "src": ":::{question} Q\n:::{box} Title\n:::\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "Q",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "arg": "Title",
+        "line": 2,
+        "err": "{box} takes nothing after the braces. Use :::{box} around one idea, directly inside a :::{question} block, ended by :::"
+      }
+    ],
+    "problems": [
+      {
+        "line": 2,
+        "text": ":::{box} Title",
+        "message": "{box} takes nothing after the braces. Use :::{box} around one idea, directly inside a :::{question} block, ended by :::"
+      }
+    ]
+  },
+  {
+    "name": "a question not closed",
+    "src": ":::{question} Q\n:::{box}\nText\n:::\n",
+    "nodes": [
+      {
+        "form": "container",
+        "name": "question",
+        "arg": "Q",
+        "line": 1
+      },
+      {
+        "form": "container",
+        "name": "box",
+        "line": 2
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": ":::{question} Q",
+        "message": "{question} is not closed. End it with a line of :::"
+      }
+    ]
+  },
+  {
+    "name": "a question called another way",
+    "src": "{question}`Q` ```{question}\nx\n```\n\n```{box}\nx\n```\n\n:::{question:big} Q\n:::\n\n:::{question n=1} Q\n:::\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "question",
+        "body": "Q",
+        "line": 1,
+        "err": "{question} is not written this way. Use :::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+      },
+      {
+        "form": "container",
+        "name": "question",
+        "command": "big",
+        "arg": "Q",
+        "line": 9,
+        "err": "{question:big} is not written this way. Use :::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+      },
+      {
+        "form": "container",
+        "name": "question",
+        "attrs": [
+          {
+            "key": "n",
+            "value": "1"
+          }
+        ],
+        "arg": "Q",
+        "line": 12,
+        "err": "{question} takes no n. Use :::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+      }
+    ],
+    "problems": [
+      {
+        "line": 1,
+        "text": "{question}`Q`",
+        "message": "{question} is not written this way. Use :::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+      },
+      {
+        "line": 9,
+        "text": ":::{question:big} Q",
+        "message": "{question:big} is not written this way. Use :::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+      },
+      {
+        "line": 12,
+        "text": ":::{question n=1} Q",
+        "message": "{question} takes no n. Use :::{question} The question in the reader's words, with :::{box} blocks in it, ended by :::"
+      }
+    ]
   }
 ]

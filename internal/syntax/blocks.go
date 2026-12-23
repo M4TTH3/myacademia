@@ -152,10 +152,8 @@ func (containerParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (
 	n.call.Arg = headerOf(&n.call, rest)
 	check(&n.call)
 	if n.call.Arg != "" {
-		i := pos + n.colons + strings.IndexByte(rest, '}') + 1
-		for line[i] == ' ' || line[i] == '\t' {
-			i++
-		}
+		after := rest[strings.IndexByte(rest, '}')+1:]
+		i := pos + n.colons + len(rest) - len(strings.TrimLeftFunc(after, space))
 		start := seg.Start - seg.Padding + i
 		title := &titleNode{}
 		title.Lines().Append(text.NewSegment(start, start+len(n.call.Arg)))

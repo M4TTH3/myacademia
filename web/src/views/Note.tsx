@@ -130,7 +130,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
 
   // Stable, so the note only draws again when it or the file tree changes.
   const opts = useMemo<RenderOptions>(
-    () => ({ notePath: path, links: app.links, onTask, openSource: app.openSource, ancestors: [path] }),
+    () => ({ notePath: path, links: app.links, onTask, cells: true, openSource: app.openSource, ancestors: [path] }),
     [path, app.links, onTask, app.openSource],
   );
 
@@ -143,7 +143,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
       {outline.length > 0 && (
         <div>
           <h2>On this page</h2>
-          <ul>{outline.map((h) => <li key={h.id} className={"lvl-" + h.level}><a href={"#" + h.id}>{h.text}</a></li>)}</ul>
+          <ul>{outline.map((h) => <li key={h.id} className={h.question ? "is-question" : "lvl-" + h.level}><a href={"#" + h.id}>{h.question && <span className="num">{h.question}</span>}{h.text}</a></li>)}</ul>
         </div>
       )}
       {(mentions.length > 0 || sessions.length > 0) && (

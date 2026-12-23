@@ -57,9 +57,58 @@ func TestShown(t *testing.T) {
 	if d.Shown != want {
 		t.Errorf("shown:\n%q\nwant\n%q", d.Shown, want)
 	}
-	heads := []Heading{{1, 1, "Graphs in O(n)"}, {2, 5, "In a box"}, {2, 18, "Setext"}}
+	heads := []Heading{{1, 1, "Graphs in O(n)", 0}, {2, 5, "In a box", 0}, {2, 18, "Setext", 0}}
 	if !reflect.DeepEqual(d.Headings, heads) {
 		t.Errorf("headings: %+v", d.Headings)
+	}
+}
+
+func TestQuestions(t *testing.T) {
+	src := strings.Join([]string{
+		"# Notes",                               // 1
+		"## A heading",                          // 2
+		":::{question} Why {math}`d` *less* 1?", // 3
+		"Source: {link}`slide 2 <a.pdf#page=2>`",
+		":::{box}", // 5
+		"One.",
+		":::",
+		"### Inside", // 8
+		":::{box}",   // 9
+		"Two.",
+		":::",
+		":::",           // 12
+		":::{question}", // 13, no title
+		":::{box}",
+		"In none.",
+		":::",
+		":::",
+		"> :::{question} Quoted", // 18
+		"> :::",
+		"",
+		":::{question} Why {math}`d` *less* 1?", // 21, not closed
+		":::{box}",
+		"Three.",
+		":::",
+	}, "\n")
+	d := Parse(src)
+	heads := []Heading{{1, 1, "Notes", 0}, {2, 2, "A heading", 0}, {2, 3, "Why d *less* 1?", 1}, {3, 8, "Inside", 0}, {2, 21, "Why d *less* 1?", 2}}
+	if !reflect.DeepEqual(d.Headings, heads) {
+		t.Errorf("headings: %+v", d.Headings)
+	}
+	type at struct{ n, line, end int }
+	var got []at
+	var boxes []int
+	for _, q := range d.Questions() {
+		got = append(got, at{q.Number, q.Line, q.End})
+		for _, b := range q.Boxes {
+			boxes = append(boxes, b.Line)
+		}
+	}
+	if !reflect.DeepEqual(got, []at{{1, 3, 12}, {2, 21, 0}}) || !reflect.DeepEqual(boxes, []int{5, 9, 22}) {
+		t.Errorf("questions %v, boxes %v", got, boxes)
+	}
+	if !strings.Contains(d.Shown, "\n Why d *less* 1?\nSource: slide 2\n") {
+		t.Errorf("shown: %q", d.Shown)
 	}
 }
 

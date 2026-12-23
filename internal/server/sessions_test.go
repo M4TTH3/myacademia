@@ -66,16 +66,19 @@ func TestMCPSessionTools(t *testing.T) {
 
 	// Open: the folder, the recap and the next steps.
 	const id = "CS451 questions"
-	var opened struct{ Folder, Recap, RecapHash string }
+	var opened struct{ Folder, Recap, RecapHash, Notes, NotesHash string }
 	ok(t, cs, "open_session", map[string]any{"title": id, "course": "CS451"}, &opened)
-	if opened.Folder != "Sessions/"+id || opened.Recap != "Sessions/"+id+"/Recap.md" || opened.RecapHash == "" {
+	if opened.Folder != "Sessions/"+id || opened.Recap != "Sessions/"+id+"/Recap.md" || opened.RecapHash == "" ||
+		opened.Notes != "Sessions/"+id+"/Notes.md" || opened.NotesHash == "" {
 		t.Fatalf("open: %+v", opened)
 	}
 	fails(t, cs, "open_session", map[string]any{"title": "cs451 Questions"}, "exists:")
 	fails(t, cs, "open_session", map[string]any{"title": ""}, "bad_request:")
 	fails(t, cs, "open_session", map[string]any{"title": "Child", "parent": "nope"}, "bad_request:")
 
-	// Every read and write through the tools is recorded. The recap is not one of its files.
+	// Every read and write through the tools is recorded. The recap and notes are not among its files.
+	ok(t, cs, "edit_file", map[string]any{"path": opened.Notes, "baseHash": opened.NotesHash, "edits": []oneEdit{{"notes\n",
+		"notes\n\n:::{question} Why {math}`d`?\n:::{box}\nBecause.\n:::\n:::\n\n:::{question} And then?\n:::\n", false}}}, nil)
 	ok(t, cs, "read_file", map[string]any{"path": deck}, nil)
 	var w struct{ Hash string }
 	ok(t, cs, "edit_file", map[string]any{"path": qa, "edits": []oneEdit{{"# Q&A", "# Q&A\n\nQ. Why?", false}}, "baseHash": qaHash}, &w)
@@ -132,13 +135,24 @@ func TestMCPSessionTools(t *testing.T) {
 	}
 	// Resuming gives the recap itself, with the hash to edit it.
 	var resumed struct {
-		Recap, RecapHash string
-		Files            []string
+		Recap, RecapHash, Notes, NotesHash string
+		Questions, Files                   []string
 	}
 	texts := ok(t, cs, "resume_session", map[string]any{"name": "cs451 QUESTIONS"}, &resumed)
 	if resumed.Recap != opened.Recap || len(resumed.Files) != 4 || !slices.Contains(resumed.Files, deck) || !strings.Contains(texts[1], "### Why?\nBecause.") {
 		t.Fatalf("resume %+v %v", resumed, texts)
 	}
+	if !slices.Equal(resumed.Questions, []string{"1. Why d? (line 3)", "2. And then? (line 9)"}) || resumed.Notes != opened.Notes ||
+		resumed.NotesHash != vault.ShortHash(ts.fileHash(opened.Notes)) {
+		t.Fatalf("resume's notes %+v", resumed)
+	}
+	// A session from before notes has none.
+	ok(t, cs, "delete", map[string]any{"path": "Sessions/Graphs deck/Notes.md", "baseHash": ts.fileHash("Sessions/Graphs deck/Notes.md")}, nil)
+	texts = ok(t, cs, "resume_session", map[string]any{"name": "Graphs deck"}, nil)
+	if strings.Contains(texts[0], "notes") || strings.Contains(texts[0], "questions\"") || ts.sessionDetail(s, "Graphs deck").Notes != "" {
+		t.Fatalf("resume without notes: %s", texts[0])
+	}
+	ok(t, cs, "resume_session", map[string]any{"name": id}, nil)
 	ok(t, cs, "edit_file", map[string]any{"path": opened.Recap, "edits": []oneEdit{{"Because.", "Because so.", false}}, "baseHash": resumed.RecapHash}, nil)
 	var closed struct{ Closed string }
 	ok(t, cs, "close_session", nil, &closed)

@@ -61,7 +61,7 @@ type Stats struct {
 
 // parserVersion is stored with each indexed file. Bump it when what is
 // taken from a file changes, such as its links, so every file is read again.
-const parserVersion = 3
+const parserVersion = 4
 
 type row struct {
 	size   int64

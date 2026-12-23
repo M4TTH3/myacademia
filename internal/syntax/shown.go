@@ -3,13 +3,25 @@ package syntax
 import (
 	"slices"
 	"strings"
+
+	"github.com/yuin/goldmark/text"
 )
 
-// Heading is a heading in a note.
+// Heading is a heading in a note, or a question, which counts as one of
+// level 2.
 type Heading struct {
-	Level int
-	Line  int    // from 1
-	Text  string // as a reader sees it
+	Level    int
+	Line     int    // from 1
+	Text     string // as a reader sees it
+	Question int    // the question's number, from 1, 0 for a heading
+}
+
+// heading adds h, whose text is lines.
+func (w *walker) heading(lines *text.Segments, h Heading) {
+	from, to := lines.At(0).Start, lines.At(lines.Len()-1).Stop
+	h.Line = w.t.lineOf(from) + 1
+	w.d.Headings = append(w.d.Headings, h)
+	w.heads = append(w.heads, [2]int{from, to})
 }
 
 // cut is a piece of the source a reader sees as text instead.

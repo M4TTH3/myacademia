@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"myacademia/internal/sessions"
+	"myacademia/internal/syntax"
 	"myacademia/internal/vault"
 )
 
@@ -38,13 +39,13 @@ func (s *Server) addSessionTools(srv *mcp.Server, readOnly bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "open_session",
 		Title:       "Open session",
-		Description: "Learning session: start one when the conversation becomes a learning thread or the user asks. Creates its folder and recap note, and from then on records every file you read or change in it. Load the session-recap skill first.",
+		Description: "Learning session: start one when the conversation becomes a learning thread or the user asks. Creates its folder with a recap and a notes file, and from then on records every file you read or change in it. Load the session-recap skill first.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 	}, s.toolOpenSession)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "resume_session",
 		Title:       "Resume session",
-		Description: "Learning session: resume an existing one by its name, so the files you read or change are recorded in it again. Gives its recap, the recap's hash and the files it used.",
+		Description: "Learning session: resume an existing one by its name, so the files you read or change are recorded in it again. Gives its recap, the questions in its notes with their numbers and lines, both files' hashes and the files it used.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
 	}, s.toolResumeSession)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -152,10 +153,12 @@ func (s *Server) toolOpenSession(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, nil, s.sessionToolError("open_session", err)
 	}
 	recapHash, _ := s.hashOnly(sess.Recap)
+	notesHash, _ := s.hashOnly(sess.Notes)
 	return &mcp.CallToolResult{Content: []mcp.Content{
-		jsonContent(map[string]any{"folder": sess.Folder, "recap": sess.Recap, "recapHash": vault.ShortHash(recapHash)}),
+		jsonContent(map[string]any{"folder": sess.Folder, "recap": sess.Recap, "recapHash": vault.ShortHash(recapHash),
+			"notes": sess.Notes, "notesHash": vault.ShortHash(notesHash)}),
 		&mcp.TextContent{Text: "The session is open. Files you read or change are recorded in it from now on. " +
-			"Write the recap as the conversation goes, and save diagrams and working files in the folder. Follow the session-recap skill."},
+			"As the conversation goes, write each question in full in the notes and a line or two on it in the recap. Follow the session-recap skill."},
 	}}, nil, nil
 }
 
@@ -184,6 +187,11 @@ func (s *Server) toolResumeSession(ctx context.Context, req *mcp.CallToolRequest
 	if more := len(files) - maxToolFiles; more > 0 {
 		meta["moreFiles"] = more
 	}
+	if d.Notes != "" {
+		if data, hash, err := s.readAll(d.Notes, maxToolText); err == nil {
+			meta["notes"], meta["notesHash"], meta["questions"] = d.Notes, vault.ShortHash(hash), questionList(string(data))
+		}
+	}
 	text := "The recap could not be read"
 	if data, hash, err := s.readAll(d.Recap, maxToolText); err == nil {
 		meta["recapHash"] = vault.ShortHash(hash)
@@ -193,6 +201,15 @@ func (s *Server) toolResumeSession(ctx context.Context, req *mcp.CallToolRequest
 		}
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{jsonContent(meta), &mcp.TextContent{Text: text}}}, nil, nil
+}
+
+// questionList names a note's questions, by number and line.
+func questionList(text string) []string {
+	out := []string{}
+	for _, q := range syntax.Parse(text).Questions() {
+		out = append(out, fmt.Sprintf("%d. %s (line %d)", q.Number, q.Text, q.Line))
+	}
+	return out
 }
 
 func (s *Server) toolCloseSession(ctx context.Context, req *mcp.CallToolRequest, in closeSessionIn) (*mcp.CallToolResult, any, error) {

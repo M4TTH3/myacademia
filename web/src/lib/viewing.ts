@@ -2,6 +2,7 @@
 // it in memory only. Sent shortly after a change, and at once when the window goes out of view.
 
 import { api, type Viewed, type Viewing } from "./api.ts";
+import { onPick, pickedCell } from "./cell.ts";
 import { linesInView, watchReaders, workspace } from "./tabs.ts";
 import type { Pane, Place } from "./workspace.ts";
 
@@ -12,10 +13,9 @@ interface Now {
   main: Viewed | null;
   split: boolean;
   panel: Viewed | null;
-  selected: Viewed | null;
 }
 
-const now: Now = { main: null, split: false, panel: null, selected: null };
+const now: Now = { main: null, split: false, panel: null };
 let sent = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -29,14 +29,16 @@ const at = (pane: Pane, p: Place): Viewed => ({ path: p.path, page: p.page, ...l
 
 function report(): Viewing {
   const ws = workspace.get().workspace;
-  const { main, split, panel, selected } = now;
+  const { main, split, panel } = now;
+  const side = split && ws.side ? at("side", ws.side) : null;
+  const cell = pickedCell();
   return {
     window: id,
     visible: document.visibilityState === "visible",
     main: main?.path && ws.main?.path === main.path ? { ...main, ...at("main", ws.main) } : main,
-    side: split && ws.side ? at("side", ws.side) : null,
+    side,
     panel,
-    selected,
+    selected: cell && (cell.path === main?.path || cell.path === side?.path) ? { ...cell } : null,
   };
 }
 
@@ -58,7 +60,7 @@ function send(leaving = false) {
 
 /** Keeps the server told while the app is open. */
 export function watchViewing(): () => void {
-  const stop = workspace.subscribe(later);
+  const stops = [workspace.subscribe(later), onPick(later)];
   watchReaders(later);
   const seen = () => send();
   const left = () => send(true);
@@ -66,7 +68,7 @@ export function watchViewing(): () => void {
   document.addEventListener("visibilitychange", seen);
   window.addEventListener("pagehide", left);
   return () => {
-    stop();
+    for (const stop of stops) stop();
     watchReaders(() => {});
     clearTimeout(timer);
     document.removeEventListener("scroll", later, { capture: true });

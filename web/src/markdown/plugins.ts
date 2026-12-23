@@ -19,6 +19,9 @@ interface Plugin {
   forms: Partial<Record<Form, string[]>>; // the commands each form takes, "" for none, "*" for any
   attrs?: Record<string, string>;         // the pattern each must match
   arg?: boolean;
+  title?: string; // what to say when a block that needs a title has none
+  in?: string;    // the plugin a block goes directly in, or "note" for the top level
+  place?: string; // what to say when it is elsewhere
   usage: string;
   body?: string;    // the check in bodies the body must pass
   problem?: string; // what to say when it does not, BODY standing for it
@@ -76,6 +79,10 @@ export function check(c: Call): void {
     c.err = `{${callName(c)}} takes nothing after the braces. Use ${p.usage}`;
     return;
   }
+  if (c.arg === "" && p.title) {
+    c.err = p.title;
+    return;
+  }
   for (const [k, v] of c.attrs) {
     const allowed = p.attrs && Object.hasOwn(p.attrs, k) ? p.attrs[k] : undefined;
     if (!allowed) {
@@ -88,6 +95,13 @@ export function check(c: Call): void {
     }
   }
   c.err = checkBody(p, c);
+}
+
+/** Why a fine call may not be in what is around it: the plugin whose block it is directly in,
+ * "note" at the top level, "" elsewhere. */
+export function misplaced(c: Call, around: string): string {
+  const p = Object.hasOwn(plugins, c.name) ? plugins[c.name] : undefined;
+  return !c.err && p?.in && p.in !== around ? p.place! : "";
 }
 
 const word = /^[a-z][a-z0-9-]*$/;

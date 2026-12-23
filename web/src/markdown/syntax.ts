@@ -16,7 +16,7 @@ import type { Env, MarkdownIt, StateBlock, StateCore, StateInline, Token } from 
 type InlineRule = (state: StateInline, silent: boolean) => boolean;
 type BlockRule = (state: StateBlock, startLine: number, endLine: number, silent: boolean) => boolean;
 import { slugify } from "../lib/paths.ts";
-import { attrOf, check, clip, msg, parseHeader, parseInfo, splitWiki, target, type Call } from "./plugins.ts";
+import { attrOf, check, clip, misplaced, msg, parseHeader, parseInfo, splitWiki, target, type Call } from "./plugins.ts";
 import { column, Inside, maxDepth, Reader } from "./closing.ts";
 
 export interface TaskInfo {
@@ -29,6 +29,7 @@ export interface Heading {
   level: number;
   text: string;
   id: string;
+  question?: number; // the number of a question, which counts as a heading of level 2
 }
 
 export interface Problem {
@@ -43,6 +44,8 @@ export interface CallMeta {
   line: number;
   problem?: string;
   text?: string; // a container's opening line, for problems
+  question?: number; // the number of a question, or of the one a box is in
+  box?: number;      // the box's number in its question
 }
 
 export interface OldMeta {
@@ -548,12 +551,16 @@ function clock(h: string, m: string, ampm: string): string {
   return `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
-/** After inline parsing: lines for calls, Obsidian dates on tasks, and heading ids. */
+const isQuestion = (t: Token) => t.type === "call_open" && t.level === 0 && meta<CallMeta>(t).call.name === "question" && !meta<CallMeta>(t).call.err;
+
+/** After inline parsing: lines for calls, Obsidian dates on tasks, and the ids of headings and
+ * questions. */
 function inlines(state: StateCore): void {
   const tokens = state.tokens;
   const env = state.env as ParseEnv;
   const headings: Heading[] = (env.headings = []);
   const used = new Map<string, number>();
+  let questions = 0;
   let at = 0; // the line of the last block with one, for table cells, which have none
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
@@ -562,14 +569,17 @@ function inlines(state: StateCore): void {
       if (t.meta?.task) t.children = tidyDates(oldDates(state, t.children));
       lineCalls(env, t, at + (meta<{ lines?: number } | null>(t)?.lines ?? 0));
     }
-    if (t.type === "heading_open" && tokens[i + 1]?.type === "inline") {
-      const text = plainText(tokens[i + 1].children ?? []).trim();
+    const question = isQuestion(t);
+    const title = tokens[question ? i + 2 : i + 1]; // a question's is in a block of its own
+    if ((question || t.type === "heading_open") && title?.type === "inline") {
+      const text = plainText(title.children ?? []).trim();
       let id = slugify(text);
       const n = used.get(id) ?? 0;
       used.set(id, n + 1);
       if (n) id += "-" + n;
       t.attrSet("id", id);
-      headings.push({ level: Number(t.tag.slice(1)), text, id });
+      if (question) headings.push({ level: 2, text, id, question: (meta<CallMeta>(t).question = ++questions) });
+      else headings.push({ level: Number(t.tag.slice(1)), text, id });
     }
   }
   env.problems?.sort((a, b) => a.line - b.line);
@@ -616,13 +626,14 @@ interface Site {
   text: string;    // the source problems quote
   course: number;  // the site of the course it is in, -1 if none
   top: boolean;    // a block at the top level of the note
+  in: string;      // the plugin whose block it is directly in, "note" at the top level
   task: boolean;   // an inline call on a task's first line, not in an image
   below: boolean;  // an inline call further down in a task's list item, not in an image
 }
 
 const isCourse = (c: Call) => c.form === "container" && c.name === "schedule" && c.command === "course";
 
-/** After inline parsing, as in Go: a course is at the top level with a code no other course has,
+/** After inline parsing, as in Go: a question, box and the like are where they go, a course is at the top level with a code no other course has,
  * each course has at most one info block, a task has its dates once, on its first line, and a
  * weight on a deadline names a row of its course. A course's rows may come after its deadlines, so
  * weights are checked last. */
@@ -632,35 +643,44 @@ function courses(state: StateCore): void {
   const sites: Site[] = [];
   let course = -1;
   const items: boolean[] = []; // the list items around, and whether each is a task or in one
+  const open: string[] = [];   // the blocks around: the plugin of each that is a call's
+  const around = () => (open.length ? open[open.length - 1] : "note");
   const visit = (children: Token[], taskLine: number, image: boolean) => {
     for (const c of children) {
       if (c.type === "image" && c.children) visit(c.children, taskLine, true);
       if (c.type !== "call") continue;
       const cm = meta<CallMeta>(c);
       const first = taskLine > 0 && cm.line === taskLine;
-      sites.push({ cm, text: c.content, course, top: false, task: first && !image, below: !first && !image && !!items[items.length - 1] });
+      sites.push({ cm, text: c.content, course, top: false, in: "", task: first && !image, below: !first && !image && !!items[items.length - 1] });
     }
   };
   for (const t of state.tokens) {
+    if (t.nesting < 0) open.pop();
     if (t.type === "list_item_open") items.push(!!t.meta?.task || !!items[items.length - 1]);
     else if (t.type === "list_item_close") items.pop();
     else if (t.type === "call_open") {
       const cm = meta<CallMeta>(t);
-      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, task: false, below: false });
+      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, in: around(), task: false, below: false });
       if (t.level === 0 && isCourse(cm.call)) course = sites.length - 1;
     } else if (t.type === "call_close" && t.level === 0) {
       course = -1;
     } else if (t.type === "call_fence") {
       const cm = meta<CallMeta>(t);
-      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, task: false, below: false });
+      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, in: around(), task: false, below: false });
     } else if (t.type === "inline" && t.children) {
       visit(t.children, t.meta?.task && t.map ? t.map[0] + 1 : 0, false);
     }
+    if (t.nesting > 0) open.push(t.type === "call_open" ? meta<CallMeta>(t).call.name : "");
   }
   const fail = (s: Site, message: string) => {
     s.cm.call.err = message;
     problem(env, s.cm.line, s.text, message);
   };
+  for (const s of sites) {
+    const message = misplaced(s.cm.call, s.in);
+    if (message) fail(s, message);
+  }
+  number(state.tokens);
   const info = new Map<number, { bad: boolean; rows: Set<string> }>();
   const codes = new Set<string>();
   for (const s of sites) {
@@ -706,6 +726,18 @@ function courses(state: StateCore): void {
     }
   }
   env.problems?.sort((a, b) => a.line - b.line);
+}
+
+/** Numbers the boxes of each question. */
+function number(tokens: Token[]): void {
+  let question = 0;
+  let box = 0;
+  for (const t of tokens) {
+    if (t.type !== "call_open") continue;
+    const cm = meta<CallMeta>(t);
+    if (t.level === 0) [question, box] = [cm.question ?? 0, 0];
+    else if (question && cm.call.name === "box" && !cm.call.err) [cm.question, cm.box] = [question, ++box];
+  }
 }
 
 /** Splits Obsidian task dates out of a task's text into old tokens. */
