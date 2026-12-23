@@ -47,6 +47,7 @@ export interface CallMeta {
   text?: string; // a container's opening line, for problems
   question?: number; // the number of a question, or of the one a box is in
   box?: number;      // the box's number in its question
+  asked?: string;    // the id of that question's title
 }
 
 export interface OldMeta {
@@ -76,7 +77,6 @@ export interface ParseEnv extends Env {
   unclosed?: Problem[];
   lastDollar?: number; // the last line that ends with $$
   tableAt?: number;    // the line a table ended a paragraph at
-  base?: number;       // where an image's alt text starts in its paragraph
   depth?: number;      // how many containers the parser is in
   lists?: number;      // and lists
 }
@@ -346,7 +346,7 @@ function callRule(state: StateInline, silent: boolean): boolean {
     check(call);
     const token = state.push("call", "", 0);
     token.content = s.slice(i, c + n);
-    setMeta(token, { call, line: 0, offset: offset(state, i) });
+    setMeta(token, { call, line: 0, offset: i });
   }
   state.pos = c + n;
   return true;
@@ -425,26 +425,7 @@ function oldMath(state: StateInline, silent: boolean): boolean {
 function oldToken(state: StateInline, from: number, to: number, message: string): void {
   const token = state.push("old", "", 0);
   token.content = state.src.slice(from, to);
-  setMeta(token, { text: token.content, message, offset: offset(state, from) });
-}
-
-/** Where i is in the paragraph, in an image's alt text too, which is parsed on its own. */
-function offset(state: StateInline, i: number): number {
-  return ((state.env as ParseEnv).base ?? 0) + i;
-}
-
-/** markdown-it's image rule, noting where the alt text starts. */
-function image(rule: InlineRule): InlineRule {
-  return (state, silent) => {
-    const env = state.env as ParseEnv;
-    const outer = env.base;
-    env.base = (outer ?? 0) + state.pos + 2;
-    try {
-      return rule(state, silent);
-    } finally {
-      env.base = outer;
-    }
-  };
+  setMeta(token, { text: token.content, message, offset: from });
 }
 
 /** <br>, the one piece of raw HTML notes commonly need (in table cells). */
@@ -753,12 +734,15 @@ function courses(state: StateCore): void {
 function number(tokens: Token[]): void {
   let question = 0;
   let box = 0;
+  let asked = "";
   for (const t of tokens) {
     if (t.type === "call_close" && t.level === 0) question = 0;
     if (t.type !== "call_open") continue;
     const cm = meta<CallMeta>(t);
-    if (t.level === 0) [question, box] = [cm.question ?? 0, 0];
-    else if (question && cm.call.name === "box" && !cm.call.err) [cm.question, cm.box] = [question, ++box];
+    if (t.level === 0) {
+      [question, box] = [cm.question ?? 0, 0];
+      if (question) cm.asked = asked = attr(t, "id");
+    } else if (question && cm.call.name === "box" && !cm.call.err) [cm.question, cm.box, cm.asked] = [question, ++box, asked];
   }
 }
 
@@ -924,7 +908,6 @@ export function syntax(md: MarkdownIt): void {
   md.inline.ruler.before("link", "old_link", oldLink);
   md.inline.ruler.after("escape", "old_math", oldMath);
   md.inline.ruler.before("html_inline", "line_break", lineBreak);
-  md.inline.ruler.at("image", image(md.inline.ruler.__rules__.find((r) => r.name === "image")!.fn));
   for (const r of md.block.ruler.__rules__) {
     if (r.alt.length) md.block.ruler.at(r.name, asTerminator(r.fn), { alt: r.alt });
   }

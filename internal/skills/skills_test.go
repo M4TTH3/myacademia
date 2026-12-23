@@ -245,7 +245,7 @@ func TestUpdateDefaults(t *testing.T) {
 // had to oldDefaults, so a vault still at it gets the new default, then
 // pin the new hash here.
 var currentDefaults = map[string]string{
-	"session-notes/SKILL.md":         "ffb87aeca5d2c994a2ae706c67fca725f93fde18342233fd9529130b52e79037",
+	"session-notes/SKILL.md":         "45ed3fe89ccf5b58e9d1590e6862c1de8427d948343ed512928cea6f3248dc0f",
 	"session-recap/SKILL.md":         "2954b023f773748cf6d9fcb3ad497dfc5f3103d27ae4d92204c127701f4deed6",
 	"how-i-learn/SKILL.md":           "7973a3a396526dff1d78478449294a85fabf6b47fe649c6a314b2a97a67ac934",
 	"schedule-and-calendar/SKILL.md": "e6f6d4c7354d0d5da4c39686ceb6bc3fafb1393fe6c811e8057058303377e3f8",

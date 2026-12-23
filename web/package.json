@@ -14,11 +14,11 @@
     "@codemirror/commands": "6.11.2",
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
-    "@codemirror/view": "6.44.3",
+    "@codemirror/view": "6.44.4",
     "diff": "9.0.0",
     "highlight.js": "11.13.0",
     "katex": "0.19.1",
-    "markdown-it": "15.2.0",
+    "markdown-it": "15.2.1",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"

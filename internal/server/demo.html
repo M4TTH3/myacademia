@@ -20,7 +20,7 @@
 }}
 *{box-sizing:border-box}
 html{overflow-y:hidden}
-body{margin:0;padding:2px;font:16px/1.6 var(--sans);color:var(--ink);background:var(--paper)}
+body{margin:0;padding:0 2px;font:16px/1.6 var(--sans);color:var(--ink);background:var(--paper)}
 body>:first-child{margin-top:0}
 body>:last-child{margin-bottom:0}
 label{font-size:14px;color:var(--ink-2)}
@@ -39,15 +39,31 @@ svg text{fill:var(--ink);font-family:var(--sans)}
 (() => {
   const root = document.documentElement;
   let last = 0;
+  let wide = 0;
+  let grown = 0; // when the frame was last made taller or shorter
+  let tries = 3;
+  let later;
   // The frame grows to fit, up to 1200 (web/src/components/Demo.tsx). Only past that does it scroll, as a
   // scrollbar that comes and goes changes the width, and so the height.
   const measure = () => {
     const sideways = innerHeight - root.clientHeight;
     const height = Math.ceil(root.getBoundingClientRect().height) + sideways;
-    root.style.overflowY = height > 1200 ? "auto" : "";
+    // Something with a height in vh grows as the frame does, and would do so for ever. What only
+    // happened to grow at that moment is measured again once it is still.
+    const chasing = performance.now() - grown < 100 && height > last;
+    root.style.overflowY = height > 1200 || chasing ? "auto" : "";
+    clearTimeout(later);
+    if (chasing) {
+      if (tries > 0) later = setTimeout(() => (tries--, measure()), 300);
+      return;
+    }
     if (height !== last) parent.postMessage({ demoHeight: (last = height) }, "*");
   };
   new ResizeObserver(measure).observe(root);
+  addEventListener("resize", () => {
+    if (innerWidth === wide) grown = performance.now();
+    wide = innerWidth;
+  });
   // The browser stops watching a frame that is off screen.
   addEventListener("load", measure);
   addEventListener("message", (e) => {

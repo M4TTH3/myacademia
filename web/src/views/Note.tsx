@@ -15,6 +15,7 @@ import { draftOf, dropDraft, keepDraft, lasts, useDraft, type Draft } from "../l
 import { touches, useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
+import { followPick } from "../lib/cell.ts";
 import { editingIn, editorLocator, noteLocator, reveal, showLine, usePlace } from "../lib/tabs.ts";
 import { baseName, fileUrl, joinPath, kindOf, lineOf, parentOf, slugify } from "../lib/paths.ts";
 import { fullTime } from "../lib/time.ts";
@@ -105,7 +106,9 @@ function ReadNote({ file, hash, reload, edit, refused }: {
 
   // Open at the heading or line the address names, once the note is on the page. Looked up in this pane only.
   const [content, setContent] = useState<HTMLElement | null>(null);
-  const loc = useMemo(() => (content ? noteLocator(content) : null), [content]);
+  const lines = useRef<string[]>([]);
+  lines.current = useMemo(() => text.split("\n"), [text]);
+  const loc = useMemo(() => (content ? noteLocator(content, () => lines.current) : null), [content]);
   useLayoutEffect(() => {
     if (!hash || !scroller || !content || !loc) return;
     const line = lineOf(hash);
@@ -118,7 +121,7 @@ function ReadNote({ file, hash, reload, edit, refused }: {
   }, [hash, scroller, content, loc]);
 
   // Otherwise back where it was left.
-  usePlace(path, loc, !!hash);
+  usePlace(path, loc, !!hash, text);
 
   const onTask = useCallback(async (task: TaskInfo, done: boolean) => {
     const next = setTask(text, task.line, done, today());
@@ -136,6 +139,8 @@ function ReadNote({ file, hash, reload, edit, refused }: {
     () => ({ notePath: path, links: app.links, onTask, cells: true, openSource: app.openSource, ancestors: [path] }),
     [path, app.links, onTask, app.openSource],
   );
+
+  useLayoutEffect(() => followPick(path, parsed.env.headings ?? []), [path, parsed]);
 
   const outline = (parsed.env.headings ?? []).filter((h) => h.level >= 2 && h.level <= 3);
   const holder = file.lease && file.lease.holder !== "web" ? actorName(file.lease.holder) : "";

@@ -7,8 +7,8 @@ import { useVaultEvents } from "../lib/events.ts";
 import { fileUrl } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
 import { watchShows } from "../lib/show.ts";
-import { backAt, followMove, hereOf, nameOf, pickPane, type Notice, type Stop, type Target } from "../lib/shown.ts";
-import { byFraction, closeSide, editingIn, restore, returnTo, spotNow, workspace } from "../lib/tabs.ts";
+import { backAt, current, followMove, hereOf, nameOf, pickPane, type Notice, type Stop, type Target } from "../lib/shown.ts";
+import { byFraction, closeSide, editingIn, restore, pageNow, returnTo, spotNow, usePageNow } from "../lib/tabs.ts";
 import { moved, type Pane } from "../lib/workspace.ts";
 import { PaneContext, type SourceRef } from "./context.tsx";
 
@@ -37,7 +37,9 @@ const hashOf = (t: Target) => (t.page ? "page=" + t.page : t.line ? "L" + t.line
 
 /** turn grows each time the main pane must open its file anew, though the address may be the same. */
 export function useShown(shell: Shell): Actions & { turn: number } {
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [kept, setNotice] = useState<Notice | null>(null);
+  const page = usePageNow("main", shell.file);
+  const notice = useMemo(() => kept && current(kept, { path: shell.file, page, url: shell.url }), [kept, shell.file, page, shell.url]);
   const [turn, setTurn] = useState(0);
   const now = useRef({ shell, notice });
   now.current = { shell, notice };
@@ -59,7 +61,7 @@ export function useShown(shell: Shell): Actions & { turn: number } {
     const at: Pane = path === null ? "main" : pane;
     const spot = path ? spotNow(pane, path)
       : pane === "main" && main ? { frac: main.scrollTop / Math.max(1, main.scrollHeight - main.clientHeight) } : {};
-    const page = panel ? panel.page : seen ? workspace.get().workspace[at]?.page : undefined;
+    const page = panel ? panel.page : seen ? pageNow(at, seen) : undefined;
     return { pane, path, url, spot, panel, name: nameOf({ path: panel ? panel.path : seen, page, url }) };
   };
 
@@ -103,9 +105,10 @@ export function useShown(shell: Shell): Actions & { turn: number } {
   useEffect(() => watchShows(
     (path) => editingIn.has(paneFor(path)),
     (target, offered) => {
-      if (!offered) return go(target);
       const { file, url, side } = now.current.shell;
       const pane = paneFor(target.path);
+      // The editor may have opened since it was asked.
+      if (!offered && !editingIn.has(pane)) return go(target);
       setNotice({ kind: "offer", pane, here: pane === "side" ? side ?? "" : hereOf(file, url), target, from: null });
     },
   ), [go]);

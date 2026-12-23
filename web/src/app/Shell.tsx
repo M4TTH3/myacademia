@@ -185,6 +185,9 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
     if (loaded && file) showMain(file);
   }, [file, loaded]);
 
+  // A place asked for in the second pane is not for the next file there.
+  useEffect(() => setTarget((t) => (!t.hash || (split && t.path === sidePath) ? t : { ...t, hash: "" })), [split, sidePath]);
+
   // Claude can ask what is open.
   useEffect(watchViewing, []);
   useEffect(() => {
@@ -192,7 +195,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
     const main = file ? { path: file }
       : page === "sessions" && rest ? { path: `Sessions/${decodePath(rest)}/Recap.md` }
       : page === "history" ? { name: page, path: decodePath(p.slice(9)) }
-      : { name: page || "dashboard" };
+      : { name: !page ? "dashboard" : ["files", "sessions", "trash", "settings", "skills"].includes(page) ? page : "missing" };
     viewing({ main, split });
   }, [p, file, split]);
   const seeSource = useCallback((path: string, page: number) => {

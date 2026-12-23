@@ -315,10 +315,17 @@ func questionAt(doc syntax.Doc, line int) (syntax.Question, bool) {
 	return syntax.Question{}, false
 }
 
-// findHeading matches as a reader would: case and spacing do not matter.
+var unstyled = strings.NewReplacer("*", "", "_", "", "`", "")
+
+// findHeading matches as a reader would: case, spacing, bold and the like do
+// not matter, and calls may be as written or as read.
 func findHeading(hs []syntax.Heading, want string) (syntax.Heading, bool) {
-	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-	want = norm(strings.TrimLeft(want, "# "))
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(unstyled.Replace(s)), " ")) }
+	want = strings.TrimLeft(want, "# ")
+	if as := syntax.Parse("# " + want).Headings; len(as) > 0 {
+		want = as[0].Text
+	}
+	want = norm(want)
 	for _, h := range hs {
 		if norm(h.Text) == want {
 			return h, true
@@ -487,7 +494,7 @@ func (s *Server) putViewing(w http.ResponseWriter, r *http.Request) {
 
 // viewNames are the pages of the app that show no one file.
 var viewNames = map[string]bool{"": true, "dashboard": true, "files": true, "history": true, "sessions": true, "session": true,
-	"trash": true, "settings": true, "skills": true}
+	"trash": true, "settings": true, "skills": true, "missing": true}
 
 func (s *Server) toolViewing(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	open := s.hub.windows()
@@ -523,6 +530,9 @@ func (s *Server) toolViewing(ctx context.Context, _ *mcp.CallToolRequest, _ stru
 
 // spotWords says where p is, with the question or heading it is in.
 func (s *Server) spotWords(p *viewSpot) string {
+	if p.Name == "missing" {
+		return "an address where nothing is"
+	}
 	if p.Path == "" {
 		return "the " + cmp.Or(p.Name, "files") + " page"
 	}

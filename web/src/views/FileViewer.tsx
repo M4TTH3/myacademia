@@ -12,7 +12,7 @@ import { PdfPages, type PdfPagesHandle } from "../components/Pdf.tsx";
 import type { FileData } from "../lib/api.ts";
 import { downloadUrl, ext, kindOf, pageOf, rawUrl } from "../lib/paths.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
-import { byFraction, readFrom, recordSpot, savedSpot, usePlace, useWs } from "../lib/tabs.ts";
+import { byFraction, readFrom, recordSpot, savedSpot, setPage, usePlace, useWs } from "../lib/tabs.ts";
 
 function size(n: number): string {
   if (n < 1024) return `${n} bytes`;
@@ -49,6 +49,7 @@ export function FileViewer({ file, hash }: { file: FileData; hash: string }) {
     case "pdf":
       body = <PdfPages ref={pages} path={path} key={file.hash} page={start || 1} off={off} onPage={(n, total) => {
         setAt({ n, total });
+        setPage(pane, path, n);
         recordSpot(pane, path, n > 1 ? { page: n } : {});
       }} />;
       break;

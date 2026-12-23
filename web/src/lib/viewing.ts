@@ -2,10 +2,10 @@
 // it in memory only. Sent shortly after a change, and at once when the window goes out of view.
 
 import { api, type Viewed, type Viewing } from "./api.ts";
-import { onPick, pickedCell } from "./cell.ts";
+import { movePick, onPick, pickedCell } from "./cell.ts";
 import { onVaultEvent, windowId } from "./events.ts";
-import { linesInView, watchReaders, workspace } from "./tabs.ts";
-import type { Pane, Place } from "./workspace.ts";
+import { linesInView, pageNow, watchReaders, workspace } from "./tabs.ts";
+import { moved, type Pane } from "./workspace.ts";
 
 const PAUSE_MS = 800;
 
@@ -25,20 +25,20 @@ export function viewing(part: Partial<Now>) {
   later();
 }
 
-const at = (pane: Pane, p: Place): Viewed => ({ path: p.path, page: p.page, ...linesInView(pane, p.path) });
+const at = (pane: Pane, path: string): Viewed => ({ path, page: pageNow(pane, path), ...linesInView(pane, path) });
 
 function report(): Viewing {
   const ws = workspace.get().workspace;
   const { main, split, panel } = now;
-  const side = split && ws.side ? at("side", ws.side) : null;
+  const side = split && ws.side ? at("side", ws.side.path) : null;
   const cell = pickedCell();
   return {
     window: windowId,
     visible: document.visibilityState === "visible",
-    main: main?.path && ws.main?.path === main.path ? { ...main, ...at("main", ws.main) } : main,
+    main: main?.path ? { ...main, ...at("main", main.path) } : main,
     side,
     panel,
-    selected: cell && (cell.path === main?.path || cell.path === side?.path) ? { ...cell } : null,
+    selected: cell && (cell.path === main?.path || cell.path === side?.path) ? { path: cell.path, question: cell.question, box: cell.box } : null,
   };
 }
 
@@ -61,7 +61,11 @@ function send(leaving = false) {
 /** Keeps the server told while the app is open. */
 export function watchViewing(): () => void {
   const stops = [workspace.subscribe(later), onPick(later), onVaultEvent((e) => {
-    if (e.type !== "reconnect") return;
+    if (e.type === "change") {
+      const { op, path, to } = e.change;
+      if (op === "move" && to) movePick((p) => moved(p, path, to));
+      return;
+    }
     sent = ""; // a server that restarted knows nothing
     later();
   })];

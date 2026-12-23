@@ -140,7 +140,7 @@ func TestShowNamesTheQuestion(t *testing.T) {
 	ts := newTestServer(t)
 	ts.s.showWait = 30 * second
 	s := ts.signIn()
-	hash := ts.put(s, "", "n.md", "# N\n\n:::{question} Why {math}`d`?\n:::\n\n:::{question} And then?\n:::{box}\nThis.\n:::\n:::\n\nAfter.\n", "", http.StatusCreated).Hash
+	hash := ts.put(s, "", "n.md", "# N\n\n:::{question} Why **not** {math}`d`?\n:::\n\n:::{question} And then?\n:::{box}\nThis.\n:::\n:::\n\nAfter.\n", "", http.StatusCreated).Hash
 	key, _ := ts.createKey(s, "claude", false)
 	cs := connectMCP(t, ts, key)
 	got := listen(t, ts, s.auth)
@@ -149,7 +149,8 @@ func TestShowNamesTheQuestion(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"path": "n.md", "heading": "and then?"}, `{"path":"n.md","line":6,"label":"question 2"}`},
-		{map[string]any{"path": "n.md", "heading": "Why d?"}, `{"path":"n.md","line":3,"label":"question 1"}`},
+		{map[string]any{"path": "n.md", "heading": "Why not d?"}, `{"path":"n.md","line":3,"label":"question 1"}`},
+		{map[string]any{"path": "n.md", "heading": "Why **not** {math}`d`?"}, `{"path":"n.md","line":3,"label":"question 1"}`},
 		{map[string]any{"path": "n.md", "line": 8}, `{"path":"n.md","line":8,"label":"question 2"}`},
 		{map[string]any{"path": "n.md", "line": 10}, `{"path":"n.md","line":10,"label":"question 2"}`},
 		{map[string]any{"path": "n.md", "line": 12}, `{"path":"n.md","line":12}`},
@@ -371,6 +372,10 @@ func TestViewing(t *testing.T) {
 		}
 	}
 
+	report(`{"window":"w1","visible":true,"main":{"name":"missing"}}`, http.StatusNoContent)
+	if got := see(); !strings.Contains(got, "open: an address where nothing is\n") {
+		t.Errorf("nowhere: %s", got)
+	}
 	report(`{"visible":true}`, http.StatusBadRequest)
 	report(`{"window":"`+strings.Repeat("w", 65)+`"}`, http.StatusBadRequest)
 	report(`{"window":"w","selected":{"path":"q.md","box":-1}}`, http.StatusBadRequest)

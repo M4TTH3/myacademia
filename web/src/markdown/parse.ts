@@ -34,7 +34,8 @@ export function section(tokens: Token[], fragment: string): Token[] {
     while (!(tokens[end].type === "call_close" && tokens[end].level === head.level)) end++;
     return tokens.slice(start, end + 1);
   }
+  // It ends with what it is in, such as a question.
   const rank = (t: Token) => (question(t) ? 2 : t.type === "heading_open" ? Number(t.tag.slice(1)) : Infinity);
-  while (end < tokens.length && !(tokens[end].level === head.level && rank(tokens[end]) <= rank(head))) end++;
+  while (end < tokens.length && tokens[end].level >= head.level && !(tokens[end].level === head.level && rank(tokens[end]) <= rank(head))) end++;
   return tokens.slice(start, end);
 }

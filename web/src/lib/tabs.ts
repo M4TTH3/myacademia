@@ -10,7 +10,7 @@ import { onVaultEvent } from "./events.ts";
 import { decodePath, fileUrl } from "./paths.ts";
 import { navigate } from "./router.ts";
 import { reloadSessions, sessionUrl } from "./sessions.ts";
-import { onWidth, viewTop } from "./view.ts";
+import { lineNow, linesAt, onWidth, viewTop } from "./view.ts";
 import { Gone, MAX_TABS, normalize, Stale, WorkspaceStore, type Pane, type Place, type Snapshot, type Spot, type State } from "./workspace.ts";
 
 function snapshot(b: Record<string, unknown>): Snapshot {
@@ -170,6 +170,7 @@ export function recordSpot(pane: Pane, path: string, spot: Spot) {
 /** A spot to the pixel: off is how far past the top of its line or page the view starts. Only kept here. */
 export interface Exact extends Spot {
   off?: number;
+  text?: string[]; // what a note says there, to find it again once lines were added above
 }
 
 /** Panes with an open editor, which nothing but the reader may close. */
@@ -214,6 +215,27 @@ export function linesInView(pane: Pane, path: string): Lines | null {
   return r?.path === path ? r.lines() : null;
 }
 
+// The page of the PDF in each pane. The workspace is shared by all windows, so it may tell another's.
+const pages = new Map<Pane, { path: string; page: number }>();
+const pageWatchers = new Set<() => void>();
+
+export function setPage(pane: Pane, path: string, page: number) {
+  pages.set(pane, { path, page });
+  for (const fn of pageWatchers) fn();
+  onReaders();
+}
+
+/** The page of path that pane shows, for a PDF. */
+export function pageNow(pane: Pane, path: string): number | undefined {
+  const p = pages.get(pane);
+  return p?.path === path ? p.page : savedSpot(pane, path)?.page;
+}
+
+export const usePageNow = (pane: Pane, path: string | null) => useSyncExternalStore((fn) => {
+  pageWatchers.add(fn);
+  return () => void pageWatchers.delete(fn);
+}, () => (path === null ? undefined : pageNow(pane, path)));
+
 /** Makes pane open path at spot, exactly, the next time it opens it. */
 export function returnTo(pane: Pane, path: string, spot: Exact) {
   for (const fn of unrecorded) fn(); // or a late record would undo it
@@ -232,16 +254,16 @@ export function savedSpot(pane: Pane, path: string): Exact | null {
 
 /** Finds spots on the screen: y is a height in client coordinates. */
 export interface Locator {
-  at(y: number): Spot | null;
+  at(y: number): Exact | null;
   /** Where s is on the screen, or null if it is not there yet. */
-  top(s: Spot): number | null;
+  top(s: Exact): number | null;
 }
 
 const shown = (r: DOMRect) => r.width > 0 || r.height > 0;
 
 /** A rendered note, whose blocks carry data-line. Their tops grow in document order, but for the
- * steps that are not shown. */
-export function noteLocator(content: HTMLElement): Locator {
+ * steps that are not shown. lines gives its source. */
+export function noteLocator(content: HTMLElement, lines: () => string[]): Locator {
   const blocks = () => content.querySelectorAll<HTMLElement>("[data-line]:not(.step.is-off *)");
   return {
     at(y) {
@@ -252,13 +274,14 @@ export function noteLocator(content: HTMLElement): Locator {
         if (r.top > y + 2) break;
         line = Number(el.dataset.line) || line;
       }
-      return line ? { line } : null;
+      return line ? { line, text: linesAt(lines(), line) } : null;
     },
     top(s) {
       if (!s.line) return null;
+      const line = s.text ? lineNow(lines(), s.line, s.text) : s.line;
       let best: number | null = null;
       for (const el of blocks()) {
-        if (Number(el.dataset.line) > s.line) break;
+        if (Number(el.dataset.line) > line) break;
         const r = el.getBoundingClientRect();
         if (shown(r)) best = r.top;
       }
@@ -334,7 +357,7 @@ export function showLine(scroller: HTMLElement, content: HTMLElement, loc: Locat
   for (let s = block?.closest<HTMLElement>(".steps"); s; s = s.parentElement?.closest<HTMLElement>(".steps")) line = Number(s.dataset.line);
   block?.classList.add("is-found");
   const above = 16; // a little space over it
-  const top = (at: Spot) => {
+  const top = (at: Exact) => {
     const y = loc.top(at);
     return y === null ? null : y - above;
   };
@@ -358,9 +381,10 @@ function onReader(scroller: HTMLElement, fn: () => void) {
 
 /**
  * Keeps this pane's place in path: goes back to the saved spot once loc is ready, unless the address
- * names a spot of its own, then records where the reader is as they scroll.
+ * names a spot of its own, then records where the reader is as they scroll. When text changes, the same
+ * lines stay in view.
  */
-export function usePlace(path: string, loc: Locator | typeof byFraction | null, ownSpot = false) {
+export function usePlace(path: string, loc: Locator | typeof byFraction | null, ownSpot = false, text = "") {
   const scroller = useContext(ScrollRoot);
   const pane = useContext(PaneContext);
   const loaded = useWs((s) => s.loaded);
@@ -398,30 +422,36 @@ export function usePlace(path: string, loc: Locator | typeof byFraction | null, 
     };
   }, [scroller, loc, pane, path]);
 
+  const seen = useRef<Exact | null>(null);
+  useLayoutEffect(() => {
+    if (scroller && loc && seen.current) return restore(scroller, loc, seen.current);
+  }, [text]);
+
   // A split opened or closed beside it, or the window resized: the same lines stay in view.
   useEffect(() => {
     if (!scroller || !loc) return;
-    let seen = read(scroller, loc);
+    seen.current = read(scroller, loc);
     let width = scroller.clientWidth;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stop = () => {};
     const onScroll = () => {
       timer ??= setTimeout(() => {
         timer = undefined;
-        if (scroller.clientWidth === width) seen = read(scroller, loc);
+        if (scroller.clientWidth === width) seen.current = read(scroller, loc);
       }, 100);
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     const off = onWidth(scroller, () => {
       width = scroller.clientWidth;
       stop();
-      if (seen) stop = restore(scroller, loc, seen);
+      if (seen.current) stop = restore(scroller, loc, seen.current);
     });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
       clearTimeout(timer);
       off();
       stop();
+      seen.current = null;
     };
   }, [scroller, loc]);
 

@@ -161,7 +161,7 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
     case "blockquote_open":
       return <blockquote key={key} data-line={line}>{kids()}</blockquote>;
     case "call_open": {
-      const { call, problem, question, box } = meta<CallMeta>(t);
+      const { call, problem, question, box, asked = "" } = meta<CallMeta>(t);
       const [head, rest] = titled(n);
       const title = head && blocks(head.children, o);
       const body = blocks(rest, o);
@@ -175,7 +175,7 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
           </Problem>
         );
       }
-      const cell = o.cells && question ? { path: o.notePath, question, box: box ?? 0 } : null;
+      const cell = o.cells && question ? { path: o.notePath, question, box: box ?? 0, id: asked } : null;
       if (call.name === "question") {
         const source = sourceOf(rest[0]);
         return (

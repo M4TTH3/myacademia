@@ -138,4 +138,4 @@ A `:::{steps}` block holds one diagram, then a `:::{step} Short title` for each 
 - It is sealed off: no network, no libraries, no storage, no other files, no forms. Everything it needs is in the file.
 - The page already has the app's font, form controls and colours, light and dark. Colour with `var(--ink)`, `var(--ink-2)`, `var(--line)`, `var(--soft)`, `var(--mark)`, `var(--blue)`, `var(--teal)`, `var(--amber)`, `var(--red)` and `var(--purple)`, never fixed ones.
 - One or two controls, a label on each, the value shown, and a line that says what moves. It starts at the value from the slides and draws at once.
-- It fits any width, down to 300 pixels, and is as tall as what is in it.
+- It fits any width, down to 300 pixels, and is as tall as what is in it, so nothing in it has a height in `vh`.

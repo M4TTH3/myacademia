@@ -1,7 +1,7 @@
 // What Claude opens in the app ("show me") and the way back: which window takes it, which pane it
 // opens in and what the places are called. No DOM or React here, so it runs under node --test.
 
-import { displayName } from "./paths.ts";
+import { decodePath, displayName, encodePath } from "./paths.ts";
 import type { Pane, Spot } from "./workspace.ts";
 
 /** What Claude showed. */
@@ -71,17 +71,32 @@ export function backAt(from: Stop): string {
   return (on ? "on " : "in ") + from.name;
 }
 
+/** The notice as it reads now. A way back that only closes the second pane leads to the first one, where
+ * the reader may have gone on. */
+export function current(n: Notice, first: { path: string | null; page?: number; url: string }): Notice {
+  const { from } = n;
+  if (n.kind !== "shown" || from?.pane !== "side" || from.path || from.panel) return n;
+  return { ...n, from: { ...from, name: nameOf(first) } };
+}
+
 /** The notice after a file or folder moved. */
 export function followMove(n: Notice, move: (path: string) => string): Notice {
-  const file = (p: string) => (p.startsWith("/") ? p : move(p));
+  const address = (url: string) => {
+    const [, page, rest] = /^\/(sessions|history)\/(.+)$/.exec(url) ?? [];
+    if (!page) return url;
+    const top = page === "sessions" ? "Sessions/" : "";
+    return `/${page}/${encodePath(move(top + decodePath(rest)).slice(top.length))}`;
+  };
   const { from, target } = n;
   return {
     ...n,
-    here: file(n.here),
+    here: n.here.startsWith("/") ? address(n.here) : move(n.here),
     target: { ...target, path: move(target.path) },
     from: from && {
       ...from,
       path: from.path && move(from.path),
+      url: address(from.url),
+      name: from.path && from.name === displayName(from.path) ? displayName(move(from.path)) : from.name,
       panel: from.panel && { ...from.panel, path: move(from.panel.path) },
     },
   };

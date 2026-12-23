@@ -30,7 +30,9 @@ class Stream extends EventTarget {
   }
 }
 const sent: { url: string; body: any }[] = [];
-let answer = () => new Response(JSON.stringify({ path: "n.md", line: 3 }));
+const place = (path: string) => new Response(JSON.stringify({ path, line: 3 }));
+const usual = () => place("n.md");
+let answer: () => Response | Promise<Response> = usual;
 Object.assign(globalThis, {
   window: Object.assign(new EventTarget(), { location: { pathname: "/", hash: "", search: "" }, history: {} }), document: page, EventSource: Stream,
   fetch: async (url: string, init: RequestInit) => {
@@ -42,7 +44,7 @@ const { connectEvents, disconnectEvents, onVaultEvent, windowId } = await vite.s
 const { watchShows } = await vite.ssrLoadModule("/src/lib/show.ts") as typeof import("../lib/show.ts");
 const { viewing, watchViewing } = await vite.ssrLoadModule("/src/lib/viewing.ts") as typeof import("../lib/viewing.ts");
 const { pick } = await vite.ssrLoadModule("/src/lib/cell.ts") as typeof import("../lib/cell.ts");
-const { recordSpot, returnTo, savedSpot } = await vite.ssrLoadModule("/src/lib/tabs.ts") as typeof import("../lib/tabs.ts");
+const { recordSpot, returnTo, savedSpot, setPage } = await vite.ssrLoadModule("/src/lib/tabs.ts") as typeof import("../lib/tabs.ts");
 const { ShownContext, ShownNotice } = await vite.ssrLoadModule("/src/app/Shown.tsx") as typeof import("./Shown.tsx");
 const { PaneContext } = await vite.ssrLoadModule("/src/app/context.tsx") as typeof import("./context.tsx");
 mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1e12 });
@@ -66,6 +68,7 @@ beforeEach(async () => {
   see("visible");
   page.focused = true;
   sent.length = 0;
+  answer = usual;
   opened = [];
   connectEvents();
 });
@@ -95,6 +98,41 @@ test("a hidden window claims once it is in view", () => {
   see("visible");
   mock.timers.tick(1000);
   assert.equal(sent.length, 1);
+});
+
+test("of two shown close together the newer one stays", async () => {
+  let late = (_: Response) => {};
+  answer = () => new Promise((r) => { late = r; });
+  watch();
+  show("a");
+  mock.timers.tick(0);
+  answer = () => place("newer.md");
+  show("b");
+  mock.timers.tick(0);
+  await settle();
+  late(place("older.md"));
+  await settle();
+  assert.deepEqual(opened, [["newer.md", false]]);
+});
+
+test("a claim that did not reach the server is made again, and a refused one is not", async () => {
+  answer = () => Promise.reject(new TypeError("network"));
+  watch();
+  show("a");
+  mock.timers.tick(0);
+  await settle();
+  answer = usual;
+  mock.timers.tick(5000);
+  mock.timers.tick(0);
+  await settle();
+  assert.deepEqual(opened, [["n.md", false]]);
+  answer = () => new Response(JSON.stringify({ code: "claimed" }), { status: 409 });
+  show("b");
+  mock.timers.tick(0);
+  await settle();
+  mock.timers.tick(60_000);
+  await settle();
+  assert.equal(sent.length, 3);
 });
 
 test("a pane being edited says it only offers", async () => {
@@ -138,15 +176,15 @@ test("a page that is left lets go of its stream, and takes one again if the read
 test("the server is told what is in view, and of the way out", async () => {
   stop = watchViewing();
   viewing({ main: { path: "n.md" }, split: false, panel: null });
-  pick({ path: "gone.md", question: 1, box: 1 });
+  pick({ path: "gone.md", question: 1, box: 1, id: "a" });
   mock.timers.tick(1000);
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0].body, { window: windowId, visible: true, main: { path: "n.md" }, side: null, panel: null, selected: null });
-  pick({ path: "n.md", question: 2, box: 0 });
+  pick({ path: "n.md", question: 2, box: 0, id: "b" });
   mock.timers.tick(1000);
   assert.deepEqual(sent[1].body.selected, { path: "n.md", question: 2, box: 0 });
   // The same again is not sent, but a server that restarted is told anew.
-  pick({ path: "n.md", question: 2, box: 0 });
+  pick({ path: "n.md", question: 2, box: 0, id: "b" });
   mock.timers.tick(1000);
   assert.equal(sent.length, 2);
   Stream.last.dispatchEvent(new Event("error"));
@@ -163,6 +201,20 @@ test("the server is told what is in view, and of the way out", async () => {
   assert.deepEqual(sent.slice(3).map((s) => s.body.panel), [{ path: "a.pdf", page: 2 }, { path: "a.pdf", page: 2 }]);
   window.dispatchEvent(new Event("pagehide"));
   assert.equal(sent.at(-1)!.body.visible, false);
+});
+
+test("the page is the one this window shows, whatever the shared workspace says", () => {
+  stop = watchViewing();
+  viewing({ main: { path: "a.pdf" }, split: false, panel: null });
+  setPage("main", "a.pdf", 1);
+  mock.timers.tick(1000);
+  assert.deepEqual(sent.at(-1)!.body.main, { path: "a.pdf", page: 1 });
+  setPage("main", "a.pdf", 25);
+  mock.timers.tick(1000);
+  assert.deepEqual(sent.at(-1)!.body.main, { path: "a.pdf", page: 25 });
+  viewing({ main: { path: "b.pdf" } });
+  mock.timers.tick(1000);
+  assert.deepEqual(sent.at(-1)!.body.main, { path: "b.pdf" }, "not another file's");
 });
 
 test("going back is to the exact spot, until the reader moves", () => {

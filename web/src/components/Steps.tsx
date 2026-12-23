@@ -2,7 +2,7 @@
 // step, and its text is below. Every text takes the same room, so nothing jumps.
 
 import { createContext, useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { usePrinting } from "../lib/print.ts";
+import { usePrintingSteps } from "../lib/print.ts";
 
 /** The step, from 0, that a shared diagram is drawn at. */
 export const StepContext = createContext<{ step: number } | null>(null);
@@ -17,7 +17,7 @@ export function Steps({ line, shared, steps }: { line?: number; shared: ReactNod
   const id = useId();
   const [picked, setPicked] = useState(0);
   const step = Math.min(picked, steps.length - 1); // an edit may take steps away
-  const printing = usePrinting();
+  const printing = usePrintingSteps();
 
   if (printing) {
     return (

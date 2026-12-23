@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backAt, claimDelay, followMove, nameOf, pickPane, type Notice, type Stop } from "./shown.ts";
+import { backAt, claimDelay, current, followMove, nameOf, pickPane, type Notice, type Stop } from "./shown.ts";
 import { moved, type Pane } from "./workspace.ts";
 
 test("the focused window claims first, then the one used last", () => {
@@ -44,6 +44,17 @@ test("the way back reads as a sentence", () => {
   assert.equal(backAt(stop({ pane: "side", name: "Longer note" })), "in Longer note", "beside a second pane that was closed");
 });
 
+test("closing the second pane leads to where the first one is by now", () => {
+  const n: Notice = { kind: "shown", pane: "side", here: "Notes.md", target: { path: "Notes.md" }, from: stop({ pane: "side", name: "slide 5" }) };
+  const first = { path: "Slides/a.pdf", page: 16, url: "/files/Slides/a.pdf" };
+  assert.equal(current(n, first).from?.name, "slide 16");
+  assert.equal(current({ ...n, kind: "back" }, first).from?.name, "slide 5", "it says where the reader came back to");
+  const beside = { ...n, from: stop({ pane: "side", path: "b.md", name: "b" }) };
+  assert.equal(current(beside, first), beside);
+  const panel = { ...n, from: stop({ pane: "side", name: "slide 5", panel: { path: "Slides/a.pdf", page: 5 } }) };
+  assert.equal(current(panel, first), panel, "the slide panel opens again as it was");
+});
+
 test("the way back follows a rename", () => {
   const n: Notice = {
     kind: "shown", pane: "side", here: "a/Notes.md", target: { path: "a/Notes.md", line: 4 },
@@ -54,5 +65,12 @@ test("the way back follows a rename", () => {
   assert.deepEqual(after.target, { path: "b/Notes.md", line: 4 });
   assert.equal(after.from?.path, "b/deck.pdf");
   assert.equal(after.from?.panel?.path, "b/deck.pdf");
-  assert.equal(followMove({ ...n, here: "/sessions/a" }, (p) => moved(p, "/sessions", "x")).here, "/sessions/a", "an address is not a path");
+  // Its name goes with it, and so do the addresses that hold a path.
+  const renamed = (from: Partial<Stop>, a: string, b: string) => followMove({ ...n, from: stop(from) }, (p) => moved(p, a, b)).from;
+  assert.equal(renamed({ path: "a/A.md", name: "A" }, "a/A.md", "a/A2.md")?.name, "A2");
+  assert.equal(renamed({ path: "a/x.pdf", name: "slide 2" }, "a", "b")?.name, "slide 2");
+  assert.equal(renamed({ url: "/sessions/Page%20Rank" }, "Sessions/Page Rank", "Sessions/Ranks & more")?.url, "/sessions/Ranks%20%26%20more");
+  assert.equal(renamed({ url: "/history/a/A.md" }, "a", "b")?.url, "/history/b/A.md");
+  assert.equal(renamed({ url: "/sessions" }, "Sessions/x", "Sessions/y")?.url, "/sessions");
+  assert.equal(followMove({ ...n, here: "/sessions/x" }, (p) => moved(p, "Sessions/x", "Sessions/y")).here, "/sessions/y");
 });

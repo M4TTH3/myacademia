@@ -9,6 +9,7 @@ import { Menu } from "../components/Menu.tsx";
 import { ApiError, upload, type Entry, type FolderData } from "../lib/api.ts";
 import { createFolder, createNote, deleteItem, renameItem } from "../lib/actions.ts";
 import { baseName, displayName, downloadUrl, fileUrl, kindOf } from "../lib/paths.ts";
+import { byFraction, usePlace } from "../lib/tabs.ts";
 import { relative } from "../lib/time.ts";
 
 interface Progress { count: number; fraction: number }
@@ -17,6 +18,7 @@ export function FolderView({ folder, reload }: { folder: FolderData; reload: () 
   const { courseClass } = useApp();
   const path = folder.path;
   const root = path === "";
+  usePlace(path, byFraction);
   const picker = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [problem, setProblem] = useState("");

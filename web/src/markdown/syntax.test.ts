@@ -163,8 +163,9 @@ test("a question is a numbered heading, and its boxes are numbered too", () => {
     { level: 2, text: "Why d?", id: "why-d-1", question: 2 },
     { level: 2, text: "After", id: "after" },
   ]);
-  const boxes = tokens.filter((t) => t.type === "call_open" && meta<CallMeta>(t).call.name === "box").map((t) => [meta<CallMeta>(t).question, meta<CallMeta>(t).box]);
-  assert.deepEqual(boxes, [[1, 1], [1, 2], [undefined, undefined], [undefined, undefined], [undefined, undefined], [2, 1]]);
+  const boxes = tokens.filter((t) => t.type === "call_open" && meta<CallMeta>(t).call.name === "box").map((t) => [meta<CallMeta>(t).question, meta<CallMeta>(t).box, meta<CallMeta>(t).asked]);
+  const none = [undefined, undefined, undefined];
+  assert.deepEqual(boxes, [[1, 1, "why-d"], [1, 2, "why-d"], none, none, none, [2, 1, "why-d-1"]]);
 });
 
 test("a question can be embedded, and ends the section before it", () => {
@@ -173,6 +174,7 @@ test("a question can be embedded, and ends the section before it", () => {
   assert.deepEqual(texts("Why d?"), ["Why {math}`d`?", "Source: {link}`slide 2 <a.pdf#page=2>`", "One.", "Inside", "Two."]);
   assert.deepEqual(texts("Why"), ["Why", "Before."]);
   assert.equal(section(tokens, "Why d?").at(-1)?.type, "call_close");
+  assert.deepEqual(texts("Inside"), ["Inside", "Two."], "a heading in a question ends with it");
 });
 
 test("raw HTML is text, except <br>", () => {
