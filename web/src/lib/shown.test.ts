@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backAt, claimDelay, current, followMove, nameOf, pickPane, type Notice, type Stop } from "./shown.ts";
+import { backAt, claimDelay, current, followMove, leftAt, nameOf, pickPane, type Notice, type Stop } from "./shown.ts";
 import { moved, type Pane } from "./workspace.ts";
 
 test("the focused window claims first, then the one used last", () => {
@@ -73,4 +73,12 @@ test("the way back follows a rename", () => {
   assert.equal(renamed({ url: "/history/a/A.md" }, "a", "b")?.url, "/history/b/A.md");
   assert.equal(renamed({ url: "/sessions" }, "Sessions/x", "Sessions/y")?.url, "/sessions");
   assert.equal(followMove({ ...n, here: "/sessions/x" }, (p) => moved(p, "Sessions/x", "Sessions/y")).here, "/sessions/y");
+});
+
+test("where a session was left, in words", () => {
+  const deck = { path: "Fall 2026/CS451/Slides/05 - Graphs.pdf", page: 12 };
+  const notes = { path: "Sessions/Graphs/Notes.md", line: 40 };
+  assert.equal(leftAt(deck, notes), "05 - Graphs, slide 12, beside Notes");
+  assert.equal(leftAt(notes, deck), "Notes, beside 05 - Graphs");
+  assert.equal(leftAt({ path: "Papers/PageRank.pdf" }, null), "PageRank, page 1");
 });

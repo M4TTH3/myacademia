@@ -1,8 +1,8 @@
 // What Claude opens in the app ("show me") and the way back: which window takes it, which pane it
 // opens in and what the places are called. No DOM or React here, so it runs under node --test.
 
-import { decodePath, displayName, encodePath } from "./paths.ts";
-import type { Pane, Spot } from "./workspace.ts";
+import { decodePath, displayName, encodePath, stem } from "./paths.ts";
+import type { Pane, Place, Spot } from "./workspace.ts";
 
 /** What Claude showed. */
 export interface Target {
@@ -63,6 +63,13 @@ export function nameOf(p: { path: string | null; page?: number; url?: string; la
   const [, first = "", second] = (p.url ?? "").split("/");
   if (first === "sessions" && second) return "the session";
   return first === "history" ? "the history" : pages[first] ?? "the page before";
+}
+
+/** Where a workspace was left: 05 - Graphs, slide 12, beside Notes. */
+export function leftAt(main: Place, side: Place | null): string {
+  const pdf = /\.pdf$/i.test(main.path);
+  const at = pdf ? `${stem(main.path)}, ${nameOf(main)}` : displayName(main.path);
+  return at + (side ? `, beside ${stem(side.path)}` : "");
 }
 
 /** name after "You are back": on slide 25, in Lectures. */

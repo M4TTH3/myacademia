@@ -270,10 +270,12 @@ export const api = {
   session: (id: string) => request<SessionDetail>("GET", `/api/sessions/${encodeURIComponent(id)}`),
   setAliases: (id: string, aliases: { path: string; alias: string }[]) =>
     request<SessionDetail>("POST", `/api/sessions/${encodeURIComponent(id)}/aliases`, { aliases }),
-  /** Records the web app's edits in a session, or stops when id is "". */
-  workspace: () => request<Record<string, unknown>>("GET", "/api/workspace"),
+  /** The workspace in use, or a session's without entering it. */
+  workspace: (session = "") =>
+    request<Record<string, unknown>>("GET", "/api/workspace" + (session ? "?session=" + encodeURIComponent(session) : "")),
   saveWorkspace: (session: string, baseVersion: number, workspace: Workspace, keepalive: boolean) =>
     request<{ version: number }>("PUT", "/api/workspace", { session, baseVersion, workspace }, keepalive),
+  /** Switches to a session's workspace and records the web app's edits in it, or stops when it is "". */
   enterWorkspace: (session: string) => request<Record<string, unknown>>("POST", "/api/workspace/enter", { session }),
   claimShow: (id: string, offered: boolean) =>
     request<{ path: string; page?: number; line?: number; label?: string }>("POST", `/api/show/${encodeURIComponent(id)}/claim`, { offered }),

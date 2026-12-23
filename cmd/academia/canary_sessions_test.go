@@ -85,6 +85,7 @@ func exerciseSessions(h *harness) {
 	}
 	h.expect(request{method: "GET", path: "/api/workspace", session: true}, 200)
 	h.expect(request{method: "GET", path: "/api/workspace", key: h.agent}, 403)
+	h.expect(request{method: "GET", path: "/api/workspace?session=" + pw, session: true}, 404)
 	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": "", "baseVersion": 0, "workspace": tabs(notePath)}}, 200)
 	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": "", "baseVersion": 0, "workspace": tabs(notePath)}}, 409)
 	h.expect(request{method: "PUT", path: "/api/workspace", session: true, body: map[string]any{"session": "", "baseVersion": 1, "workspace": tabs("../" + pw)}}, 400)

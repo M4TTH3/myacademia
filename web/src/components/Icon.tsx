@@ -17,6 +17,7 @@ const paths = {
   close: <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />,
   left: <path d="M10 3 5 8l5 5" />,
   right: <path d="m6 3 5 5-5 5" />,
+  play: <path d="M5 3.5v9l7.5-4.5z" />,
   check: <path d="m3 8.5 3.25 3.25L13 4.5" />,
   file: <><path d="M4 2h5l3 3v8.5a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5z" /><path d="M9 2v3h3" /></>,
   folder: <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />,

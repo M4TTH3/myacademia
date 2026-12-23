@@ -42,6 +42,12 @@ function spotOf(s: Spot): Spot {
 
 const placeOf = (path: string, s: Spot): Place => ({ path, ...spotOf(s) });
 
+/** What the second pane shows once path is opened in the first: never the same file, but what it takes the place of. */
+export function beside(ws: Workspace, path: string): Place | null {
+  if (ws.side?.path !== path) return ws.side;
+  return ws.main?.path === path ? null : ws.main;
+}
+
 /** The workspace after op. A pin past MAX_TABS changes nothing. */
 export function apply(ws: Workspace, op: Op): Workspace {
   switch (op.op) {

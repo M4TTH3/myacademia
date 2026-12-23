@@ -1,22 +1,26 @@
 // A learning session: its recap, and the files it touched under the names the session gives them.
 // The files never move. The names are only shown here.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import { promptDialog } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Menu } from "../components/Menu.tsx";
+import { isPlainClick } from "../components/Question.tsx";
 import { toast } from "../components/Toasts.tsx";
 import { requestEdit } from "../lib/actions.ts";
 import { api, ApiError, why, type FileData, type SessionDetail, type SessionFile } from "../lib/api.ts";
 import { onVaultEvent } from "../lib/events.ts";
-import { baseName, displayName, fileUrl, parentOf } from "../lib/paths.ts";
+import { baseName, decode, displayName, fileUrl, parentOf, slugify } from "../lib/paths.ts";
 import { navigate } from "../lib/router.ts";
 import { sessionSummary, sessionUrl, useSessions } from "../lib/sessions.ts";
-import { enterSession, useWs } from "../lib/tabs.ts";
+import { leftAt } from "../lib/shown.ts";
+import { enterSession, leftIn, useWs } from "../lib/tabs.ts";
 import { relative } from "../lib/time.ts";
+import { emptyWorkspace, type Place, type Workspace } from "../lib/workspace.ts";
 import { parse } from "../markdown/parse.ts";
+import { recapParts } from "../markdown/recap.ts";
 import { Markdown, type RenderOptions } from "../markdown/render.tsx";
 
 const longDay = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" });
@@ -75,7 +79,8 @@ export function SessionsView() {
 export function SessionView({ id }: { id: string }) {
   const app = useApp();
   const state = useSessions();
-  const inside = useWs((s) => s.session === id);
+  const inUse = useWs((s) => (s.session === id ? s.workspace : null));
+  const [saved, setSaved] = useState<Workspace | null>(null); // as it was left, when not in it
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [recap, setRecap] = useState<FileData | null>(null);
   const [notes, setNotes] = useState("");
@@ -87,11 +92,12 @@ export function SessionView({ id }: { id: string }) {
     try {
       const d = await api.session(id);
       const read = (path: string) => api.get(path).then((f) => f as FileData, () => null);
-      const [r, full] = await Promise.all([read(d.recap), d.notes ? read(d.notes) : null]);
+      const [r, full, left] = await Promise.all([read(d.recap), d.notes ? read(d.notes) : null, leftIn(id).catch(emptyWorkspace)]);
       if (n !== seq.current) return;
       setDetail(d);
       setRecap(r);
       setNotes(full?.text ?? "");
+      setSaved(left);
       setError(0);
     } catch (e) {
       if (n === seq.current) setError(e instanceof ApiError ? e.status : 1);
@@ -125,18 +131,19 @@ export function SessionView({ id }: { id: string }) {
     };
   }, [id, load]);
 
+  const questions = useMemo(() => (parse(notes).env.headings ?? []).filter((h) => h.question), [notes]);
+
   // The recap without its first heading, which is the session's title.
-  const tokens = useMemo(() => {
+  const parts = useMemo(() => {
     const ts = parse(recap?.text ?? "").tokens;
     if (ts[0]?.type === "heading_open" && ts[0].tag === "h1") ts.splice(0, 3);
     // "Source:" lines read as the prototype's small source links.
     ts.forEach((t, i) => {
       if (t.type === "paragraph_open" && /^source:/i.test(ts[i + 1]?.content ?? "")) t.attrSet("class", "src");
     });
-    return ts;
-  }, [recap?.text]);
-
-  const questions = useMemo(() => (parse(notes).env.headings ?? []).filter((h) => h.question), [notes]);
+    return recapParts(ts, (path, fragment) => (detail?.notes && app.links.resolve(path, detail.recap) === detail.notes
+      ? questions.find((q) => q.id === slugify(fragment)) : undefined));
+  }, [recap?.text, questions, detail?.notes, detail?.recap, app.links]);
 
   const opts = useMemo<RenderOptions | null>(() => detail && ({
     notePath: detail.recap, links: app.links, openSource: app.openSource, ancestors: [detail.recap],
@@ -194,6 +201,31 @@ export function SessionView({ id }: { id: string }) {
     }
   };
 
+  // Opening the notes from here enters the session, so its tabs come with them.
+  const openNotes = (hash: string) => enterSession(detail.id, { path: detail.notes, hash });
+  const click = (e: MouseEvent) => {
+    const a = (e.target as Element).closest("a");
+    const [page, hash = ""] = (a?.getAttribute("href") ?? "").split("#");
+    const point = (e.target as Element).closest<HTMLElement>("[data-question]");
+    if (a) {
+      if (!detail.notes || page !== fileUrl(detail.notes) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      openNotes(decode(hash));
+    } else if (point && isPlainClick(e)) openNotes(point.dataset.question!);
+  };
+
+  const here = (p: Place | null | undefined) => (p && !(app.treeLoaded && !app.tree.some((f) => f.path === p.path)) ? p : null);
+  const ws = inUse ?? saved;
+  const main = here(ws?.main);
+  const go = !ws ? null
+    : main ? { title: "Continue where you left off", sub: leftAt(main, here(ws.side)), run: () => enterSession(detail.id) }
+    : detail.notes ? {
+        title: "Open the notes", run: () => openNotes(""),
+        sub: questions.length === 0 ? "No questions yet" : questions.length === 1 ? "1 question in full" : `${questions.length} questions in full`,
+      }
+    : inUse ? null
+    : { title: "Enter session", sub: "Its own tabs, and your edits are recorded in it", run: () => enterSession(detail.id) };
+
   const meta = [
     detail.course ? `${detail.course}.` : "",
     `Started ${day(detail.started)}, last active ${since(detail.lastActive)}.`,
@@ -204,24 +236,27 @@ export function SessionView({ id }: { id: string }) {
   return (
     <>
       <Bar here={detail.title} trail={[...trail, ...up]}>
-        <button className={inside ? "btn" : "btn btn-primary"} type="button" onClick={() => enterSession(inside ? "" : detail.id)}
-          title={inside ? "Go back to your usual tabs" : "Switch to this session's own tabs, and record your edits in it"}>
-          {inside ? "Leave session" : "Enter session"}
-        </button>
         <button className="btn" type="button" onClick={copyPrompt} title="Copy a prompt that resumes this session">
           <Icon name="copy" /><span className="hide-sm">Copy resume prompt</span>
         </button>
         <button className="btn" type="button" onClick={editRecap}>Edit recap</button>
         <Menu label="More actions">
-          {detail.notes && <a href={fileUrl(detail.notes)}><Icon name="file" />Open its notes</a>}
           <a href={fileUrl(detail.folder)}><Icon name="folder" />Open its folder</a>
         </Menu>
       </Bar>
       <div className="page">
-        <div className={"read " + cls}>
+        <div className={"read " + cls} onClick={click}>
           <header className="read-head prose">
             <h1>{detail.title}</h1>
             <p className="session-meta">{detail.course && <span className="dot" />}{meta}</p>
+            <div className="session-go">
+              {go && (
+                <button className="btn btn-primary" type="button" onClick={go.run}>
+                  <Icon name="play" /><span><b>{go.title}</b><small>{go.sub}</small></span>
+                </button>
+              )}
+              {main && detail.notes && <a href={fileUrl(detail.notes)}>Open the notes from the top</a>}
+            </div>
           </header>
           {detail.problem && (
             <div className="read-top">
@@ -229,7 +264,12 @@ export function SessionView({ id }: { id: string }) {
             </div>
           )}
           <article className="prose recap">
-            {tokens.length > 0 ? <Markdown tokens={tokens} opts={opts} />
+            {parts.length > 0 ? parts.map((p, i) => (p.question ? (
+              <div key={i} className="point" data-question={p.question.id}>
+                <div><Markdown tokens={p.tokens} opts={opts} /></div>
+                <a className="point-q num" href={fileUrl(detail.notes, p.question.id)}>Question {p.question.question}</a>
+              </div>
+            ) : <Markdown key={i} tokens={p.tokens} opts={opts} />))
               : <p className="faint">{recap ? "Nothing kept yet. Claude adds to the recap as you go." : "The recap note is missing."}</p>}
             {questions.length > 0 && (
               <>

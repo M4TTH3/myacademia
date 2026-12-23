@@ -645,8 +645,23 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .nav-label a:hover{color:var(--ink)}
 .tree .more{color:var(--ink-3)}
 .read-head+.prose>h2:first-child,.read-head+.read-top+.prose>h2:first-child{margin-top:0}
-.session-meta{color:var(--ink-2);margin:-.9rem 0 2rem;font-size:.9375rem;line-height:1.5}
+.prose .session-meta{color:var(--ink-2);margin:-.9rem 0 2rem;font-size:.9375rem;line-height:1.5}
 .session-meta .dot{display:inline-block;margin-right:.45rem;vertical-align:.08em}
+/* the way in: where the session was left, or its notes */
+.session-go{min-height:3.5rem;margin:-.75rem 0 2.25rem;font-size:.875rem}
+.session-go .btn{width:100%;height:auto;gap:.75rem;padding:.65rem 1rem;border-radius:10px;text-align:left;white-space:normal}
+.session-go .btn>span{min-width:0;overflow-wrap:anywhere}
+.session-go b{display:block;font-size:.9375rem;font-weight:550}
+.session-go small{display:block;font-size:.8125rem;font-weight:400;line-height:1.4;opacity:.8}
+.prose .session-go a{display:inline-block;margin-top:.6rem;color:var(--mark);text-decoration:none}
+.prose .session-go a:hover{text-decoration:underline}
+/* a point of the recap that leads to its question */
+.point{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 1.25rem;margin:.35rem -.75rem 0;padding:.6rem .75rem;border-radius:10px;cursor:pointer}
+.point:hover{background:var(--soft)}
+.point>div>:first-child{margin-top:0}
+.point>div>:last-child{margin-bottom:0}
+.prose .point-q{font-size:.8125rem;line-height:1.875;color:var(--mark);text-decoration:none;white-space:nowrap}
+.point:hover .point-q{text-decoration:underline}
 .callout-insight{color:var(--ink-2);font-size:.9375rem;line-height:1.55;padding:.65rem .9rem}
 .callout-insight>.callout-title{display:inline;color:var(--ink)}
 .callout-insight>.callout-title>*{display:inline}

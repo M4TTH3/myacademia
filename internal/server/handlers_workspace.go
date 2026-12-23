@@ -18,9 +18,20 @@ type workspaceJSON struct {
 
 var errNoSession = errors.New("that session no longer exists")
 
-// getWorkspace returns the entered workspace.
+// getWorkspace returns the entered workspace, or with ?session= that
+// session's without entering it.
 func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
-	out, err := s.currentWorkspace(r.Context())
+	var out workspaceJSON
+	var err error
+	if id := r.URL.Query().Get("session"); id != "" {
+		out, err = s.savedWorkspace(r.Context(), id)
+	} else {
+		out, err = s.currentWorkspace(r.Context())
+	}
+	if errors.Is(err, errNoSession) {
+		writeJSON(w, http.StatusNotFound, problem{Error: err.Error(), Code: "not_found"})
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, "get workspace", err)
 		return
@@ -46,6 +57,20 @@ func (s *Server) currentWorkspace(ctx context.Context) (workspaceJSON, error) {
 			}
 		}
 		out.Session = session
+		out.Workspace, out.Version, err = s.workspaces.Get(ctx, session)
+		return err
+	})
+	return out, err
+}
+
+// savedWorkspace is a session's workspace as it was left.
+func (s *Server) savedWorkspace(ctx context.Context, session string) (workspaceJSON, error) {
+	out := workspaceJSON{Session: session}
+	err := s.vault.Exclusive(func() error {
+		if !s.learning.Exists(session) {
+			return errNoSession
+		}
+		var err error
 		out.Workspace, out.Version, err = s.workspaces.Get(ctx, session)
 		return err
 	})

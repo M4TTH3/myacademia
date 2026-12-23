@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import {
-  apply, applyAll, emptyWorkspace, follow, Gone, MAX_TABS, normalize, Stale,
+  apply, applyAll, beside, emptyWorkspace, follow, Gone, MAX_TABS, normalize, Stale,
   WorkspaceStore, type Op, type Snapshot, type Transport, type Workspace,
 } from "./workspace.ts";
 
@@ -642,4 +642,14 @@ test("a save that fails part way leaves nothing half done", async () => {
   await store.flush();
   assert.deepEqual(paths(server.row("").ws), ["a.md", "b.md"]);
   assert.equal(server.row("").version, 1, "one save, after the failed one");
+});
+
+test("a file opened in the first pane changes places with its copy in the second", () => {
+  const at = (main: string | null, side: string | null) => beside(ws([], main, side), "Notes.md")?.path;
+  assert.equal(at("a.pdf", "Notes.md"), "a.pdf");
+  assert.equal(at("a.pdf", "b.pdf"), "b.pdf");
+  assert.equal(at("Notes.md", "Notes.md"), undefined);
+  assert.equal(at("Notes.md", "a.pdf"), "a.pdf");
+  assert.equal(at(null, "Notes.md"), undefined);
+  assert.equal(at("a.pdf", null), undefined);
 });

@@ -924,6 +924,9 @@ workspace in use, `""` for none. When the session in use no longer exists,
 the default workspace becomes the one in use and the answer adds
 `"left": "<id>"`, once.
 
+With `?session=<id>` it is that session's workspace as it was left, without
+entering it. 404 `not_found` for an unknown session.
+
 #### `PUT /api/workspace`
 
 ```json

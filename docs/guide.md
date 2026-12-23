@@ -116,6 +116,9 @@ shows one page.
 A deleted file keeps its tab, struck through, until you close it or the
 file comes back. Moved files keep theirs.
 
-**Enter session** on a session's page gives it its own tabs and split, and
-records your edits in it. Leave, above the page, brings your usual tabs
-back. Tabs live on the server, so another browser picks them up.
+A session has its own tabs and split, and your edits in it are recorded. You
+go in from its page: **Open the notes** the first time, **Continue where you
+left off** after that, or a click on a point of the recap, which opens its
+question. Leave, above the page, brings your usual tabs back, and the
+session's name beside it goes to the recap. Tabs live on the server, so
+another browser picks them up.

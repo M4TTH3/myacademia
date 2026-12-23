@@ -11,7 +11,7 @@ import { decodePath, fileUrl } from "./paths.ts";
 import { navigate } from "./router.ts";
 import { reloadSessions, sessionUrl } from "./sessions.ts";
 import { lineNow, linesAt, onWidth, viewTop } from "./view.ts";
-import { Gone, MAX_TABS, normalize, Stale, WorkspaceStore, type Pane, type Place, type Snapshot, type Spot, type State } from "./workspace.ts";
+import { beside, Gone, MAX_TABS, normalize, Stale, WorkspaceStore, type Pane, type Place, type Snapshot, type Spot, type State } from "./workspace.ts";
 
 function snapshot(b: Record<string, unknown>): Snapshot {
   const s: Snapshot = { session: String(b.session ?? ""), version: Number(b.version) || 0, workspace: normalize(b.workspace) };
@@ -57,7 +57,7 @@ function refresh() {
 }
 
 /** Where a workspace switch lands: its main file, else the session's page or home. */
-function goTo(s: Snapshot) {
+function goTo(s: Pick<Snapshot, "session" | "workspace">) {
   const m = s.workspace.main;
   navigate(m ? fileUrl(m.path) : s.session ? sessionUrl(s.session) : "/");
 }
@@ -98,12 +98,23 @@ export function useWs<T>(sel: (s: State) => T): T {
   return useSyncExternalStore(workspace.subscribe, () => sel(workspace.get()));
 }
 
-/** Enters a session's workspace, or the usual one for "", and goes to where it was left. */
-export async function enterSession(id: string) {
+/** A session's tabs and panes as they were left, without entering it. */
+export const leftIn = async (id: string) => snapshot(await api.workspace(id)).workspace;
+
+/** Enters a session's workspace, or the usual one for "", and goes to where it was left, or to a place
+ * in one of its files: a heading's id, or "" for the top. */
+export async function enterSession(id: string, to?: { path: string; hash: string }) {
   try {
-    const s = await workspace.enter(id);
-    reloadSessions(); // entering records edits in the session, leaving stops
-    goTo(s);
+    if (!id || workspace.get().session !== id) {
+      await workspace.enter(id);
+      reloadSessions(); // entering records edits in the session, leaving stops
+    }
+    const s = workspace.get();
+    if (!to) return goTo(s);
+    const side = beside(s.workspace, to.path);
+    if (side !== s.workspace.side) workspace.do({ op: "show", pane: "side", place: side });
+    if (!to.hash) workspace.do({ op: "spot", pane: "main", path: to.path, spot: {} });
+    navigate(fileUrl(to.path, to.hash));
   } catch (e) {
     toast(e instanceof ApiError && e.status === 404 ? "That session no longer exists." : why(e));
   }

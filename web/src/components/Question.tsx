@@ -7,13 +7,15 @@ import { Icon } from "./Icon.tsx";
 
 const ownClick = "a, button, input, select, textarea, summary, iframe, [role=button]";
 
+/** Not a click on something in it, a double click on a word, or the end of selecting text. */
+export const isPlainClick = (e: MouseEvent) =>
+  e.detail <= 1 && !(e.target as Element).closest(ownClick) && !!getSelection()?.isCollapsed;
+
 function PickCell({ cell, line, className, children }: { cell: Cell | null; line?: number; className: string; children: ReactNode }) {
   const on = usePicked(cell);
   const toggle = () => pick(on ? null : cell);
   const click = (e: MouseEvent) => {
-    // Not a click on something in it, a double click on a word, or the end of selecting text.
-    if (e.detail > 1 || (e.target as Element).closest(ownClick) || !getSelection()?.isCollapsed) return;
-    toggle();
+    if (isPlainClick(e)) toggle();
   };
   return (
     <div className={"cell " + className + (on ? " is-on" : "")} data-line={line}

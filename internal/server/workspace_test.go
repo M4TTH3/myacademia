@@ -121,6 +121,16 @@ func TestWorkspaceSessions(t *testing.T) {
 	if w.Session != "" || !slices.Equal(tabPaths(w.Workspace), []string{"mine.md"}) {
 		t.Fatalf("left: %+v", w)
 	}
+	// Its workspace can be read without entering it.
+	peek := ts.do(req{method: "GET", path: "/api/workspace?session=CS451+questions", session: s})
+	expect(t, peek, http.StatusOK)
+	if w := decode[workspaceJSON](t, peek); w.Session != "CS451 questions" || w.Version != 1 || !slices.Equal(tabPaths(w.Workspace), []string{"Sessions/CS451 questions/Recap.md"}) {
+		t.Fatalf("read from outside: %+v", w)
+	}
+	expect(t, ts.do(req{method: "GET", path: "/api/workspace?session=Nope", session: s}), http.StatusNotFound)
+	if w := ts.workspace(s); w.Session != "" || w.Left != "" {
+		t.Fatalf("reading entered it: %+v", w)
+	}
 	if l := ts.sessionList(s, "", ""); l.Current != "" {
 		t.Fatalf("still recording: %q", l.Current)
 	}
