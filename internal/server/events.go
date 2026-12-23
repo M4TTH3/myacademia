@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -37,12 +38,12 @@ type changeEvent struct {
 // an API key's.
 type eventHub struct {
 	mu     sync.Mutex
-	subs   map[chan []byte]bool // true for a browser
+	subs   map[chan []byte]string // the window a browser's is for, "" for a key's
 	closed bool
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{subs: map[chan []byte]bool{}}
+	return &eventHub{subs: map[chan []byte]string{}}
 }
 
 // publish is a vault observer. It runs under the vault lock, so it never
@@ -58,23 +59,24 @@ func (h *eventHub) publish(_ context.Context, c vault.Change) {
 // toBrowsers sends msg to the browsers only, and returns how many there are.
 func (h *eventHub) toBrowsers(msg []byte) int { return h.send(msg, true) }
 
-// watched says whether a browser has the app open.
-func (h *eventHub) watched() bool {
+// windows are the browser windows that have the app open.
+func (h *eventHub) windows() map[string]bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, browser := range h.subs {
-		if browser {
-			return true
+	open := map[string]bool{}
+	for _, window := range h.subs {
+		if window != "" {
+			open[window] = true
 		}
 	}
-	return false
+	return open
 }
 
 func (h *eventHub) send(msg []byte, browsers bool) (n int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for ch, browser := range h.subs {
-		if browsers && !browser {
+	for ch, window := range h.subs {
+		if browsers && window == "" {
 			continue
 		}
 		select {
@@ -90,14 +92,14 @@ func (h *eventHub) send(msg []byte, browsers bool) (n int) {
 
 // subscribe returns a channel of encoded events, or false when the hub is
 // closed or full. The channel is closed when the stream is dropped.
-func (h *eventHub) subscribe(browser bool) (chan []byte, bool) {
+func (h *eventHub) subscribe(window string) (chan []byte, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed || len(h.subs) >= maxEventStreams {
 		return nil, false
 	}
 	ch := make(chan []byte, eventBuffer)
-	h.subs[ch] = browser
+	h.subs[ch] = window
 	return ch, true
 }
 
@@ -126,7 +128,11 @@ func (h *eventHub) close() {
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
 	browser := p.Via == auth.ViaSession
-	ch, ok := s.hub.subscribe(browser)
+	window := ""
+	if browser {
+		window = cmp.Or(r.URL.Query().Get("window"), "?")
+	}
+	ch, ok := s.hub.subscribe(window)
 	if !ok {
 		w.Header().Set("Retry-After", "10")
 		writeError(w, http.StatusServiceUnavailable, "too many open event streams")

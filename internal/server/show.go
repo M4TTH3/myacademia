@@ -403,19 +403,30 @@ func (b *viewBoard) put(v view) {
 	}
 }
 
-// latest is the window in view, or else the last one that was.
-func (b *viewBoard) latest() (view, bool) {
+// latest is the window in view, or else the last one that was. A window that
+// is not open may still say it is in view: one that crashed never says it left.
+func (b *viewBoard) latest(open map[string]bool) (view, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for i := len(b.views) - 1; i >= 0; i-- {
-		if b.views[i].Visible {
-			return b.views[i].clone(), true
+	rank := func(v view) int {
+		switch {
+		case !open[v.Window]:
+			return 0
+		case !v.Visible:
+			return 1
+		}
+		return 2
+	}
+	best := -1
+	for i, v := range b.views {
+		if best < 0 || rank(v) >= rank(b.views[best]) {
+			best = i
 		}
 	}
-	if len(b.views) == 0 {
+	if best < 0 {
 		return view{}, false
 	}
-	return b.views[len(b.views)-1].clone(), true
+	return b.views[best].clone(), true
 }
 
 func (v *view) spots() []**viewSpot { return []**viewSpot{&v.Main, &v.Side, &v.Panel, &v.Selected} }
@@ -479,14 +490,15 @@ var viewNames = map[string]bool{"": true, "dashboard": true, "files": true, "his
 	"trash": true, "settings": true, "skills": true}
 
 func (s *Server) toolViewing(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-	v, ok := s.views.latest()
+	open := s.hub.windows()
+	v, ok := s.views.latest(open)
 	if !ok {
 		return textResult("Nothing: the user has not had the app open since the server started."), nil, nil
 	}
 	var b strings.Builder
 	ago := agoWords(time.Since(v.at))
 	switch {
-	case !s.hub.watched(): // a window that crashed never says it left
+	case !open[v.Window]:
 		fmt.Fprintf(&b, "The app is closed. It last showed, %s ago:\n", ago)
 	case v.Visible:
 		fmt.Fprintf(&b, "The app is in view. Last moved %s ago.\n", ago)

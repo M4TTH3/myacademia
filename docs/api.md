@@ -601,7 +601,8 @@ What a window shows, for the `viewing` tool:
  "selected": {"path": "Sessions/CS451 questions/Notes.md", "question": 2, "box": 1}}
 ```
 
-`window` is any id of the window. `line` to `to` are the lines in view, and
+`window` is the id the window gave its stream, `GET /api/events?window=…`: one
+whose stream ended is no longer in view. `line` to `to` are the lines in view, and
 `panel` is the slide panel. A page that is not a file has a `name` in place
 of a path, such as `dashboard`. The last 8 windows are kept, in memory only.
 Response: 204.

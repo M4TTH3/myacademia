@@ -136,10 +136,19 @@ export function useShown(shell: Shell): Actions & { turn: number } {
   return useMemo(() => ({ notice, act, dismiss, turn }), [notice, act, dismiss, turn]);
 }
 
+// When the notice's button was last pressed by keyboard. It opens a page, so the button is drawn anew
+// and has to be given the focus back.
+let pressed = 0;
+const PRESS_MS = 3000;
+
 /** The line under a pane's bar while it shows something of Claude's, or just did. */
 export function ShownNotice() {
   const { notice: n, act, dismiss } = useContext(ShownContext);
   const pane = useContext(PaneContext);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (Date.now() - pressed < PRESS_MS && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+  }, [n, pane]);
   if (!n || n.pane !== pane) return null;
   const what = nameOf(n.target);
   const from = n.from;
@@ -152,7 +161,10 @@ export function ShownNotice() {
           : n.kind === "offer" ? `Claude has something to show you: ${what}`
           : <>You are back{from && !same && " " + backAt(from)}<span className="hide-sm">{from && !same ? ", where you left it" : " where you were"}</span></>}
       </span>
-      <button className="btn" type="button" onClick={act}>
+      <button ref={button} className="btn" type="button" onClick={(e) => {
+        pressed = e.detail === 0 ? Date.now() : 0; // a mouse click has a count
+        act();
+      }}>
         <span>{n.kind === "shown" ? (same ? "Back to where you were" : `Back to ${from?.name}`) : n.kind === "offer" ? "Open it" : `Return to ${what}`}</span>
       </button>
       <button className="btn icon-btn" type="button" aria-label="Dismiss" title="Dismiss" onClick={dismiss}><Icon name="close" /></button>

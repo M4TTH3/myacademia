@@ -3,11 +3,11 @@
 
 import { api, type Viewed, type Viewing } from "./api.ts";
 import { onPick, pickedCell } from "./cell.ts";
+import { onVaultEvent, windowId } from "./events.ts";
 import { linesInView, watchReaders, workspace } from "./tabs.ts";
 import type { Pane, Place } from "./workspace.ts";
 
 const PAUSE_MS = 800;
-const id = Math.random().toString(36).slice(2);
 
 interface Now {
   main: Viewed | null;
@@ -33,7 +33,7 @@ function report(): Viewing {
   const side = split && ws.side ? at("side", ws.side) : null;
   const cell = pickedCell();
   return {
-    window: id,
+    window: windowId,
     visible: document.visibilityState === "visible",
     main: main?.path && ws.main?.path === main.path ? { ...main, ...at("main", ws.main) } : main,
     side,
@@ -60,7 +60,11 @@ function send(leaving = false) {
 
 /** Keeps the server told while the app is open. */
 export function watchViewing(): () => void {
-  const stops = [workspace.subscribe(later), onPick(later)];
+  const stops = [workspace.subscribe(later), onPick(later), onVaultEvent((e) => {
+    if (e.type !== "reconnect") return;
+    sent = ""; // a server that restarted knows nothing
+    later();
+  })];
   watchReaders(later);
   const seen = () => send();
   const left = () => send(true);

@@ -13,11 +13,11 @@
   --sans:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   color-scheme:light; accent-color:var(--mark);
 }
-[data-theme="dark"]{
+@media screen{[data-theme="dark"]{
   --paper:#17171a; --soft:#1e1e22; --ink:#ededf0; --ink-2:#a3a4ad; --ink-3:#74757f; --line:#26262b; --line-2:#35353b;
   --mark:oklch(76% .12 255); --mark-soft:oklch(76% .12 255 / .14); --course-l:74%; --course-c:.13;
   color-scheme:dark;
-}
+}}
 *{box-sizing:border-box}
 html{overflow-y:hidden}
 body{margin:0;padding:2px;font:16px/1.6 var(--sans);color:var(--ink);background:var(--paper)}

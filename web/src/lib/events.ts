@@ -40,9 +40,12 @@ function emit(e: VaultEvent) {
   }
 }
 
+/** This window, for as long as its page lives. */
+export const windowId = Math.random().toString(36).slice(2);
+
 export function connectEvents() {
   if (source) return;
-  const es = new EventSource("/api/events");
+  const es = new EventSource("/api/events?window=" + windowId);
   source = es;
   es.addEventListener("open", () => {
     if (dropped) emit({ type: "reconnect" });

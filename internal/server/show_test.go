@@ -17,13 +17,13 @@ import (
 
 // listen opens an event stream and returns the ids of the shows it gets, one
 // at a time. It returns "" when none comes in time.
-func listen(t *testing.T, ts *testServer, auth func(*http.Request)) func(time.Duration) string {
+func listen(t *testing.T, ts *testServer, auth func(*http.Request), window ...string) func(time.Duration) string {
 	t.Helper()
 	srv := httptest.NewServer(ts.s)
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
+	r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events?window="+strings.Join(window, ""), nil)
 	auth(r)
 	resp, err := http.DefaultClient.Do(r)
 	if err != nil || resp.StatusCode != 200 {
@@ -279,8 +279,17 @@ func TestViewing(t *testing.T) {
 	if got := see(); !strings.HasPrefix(got, "The app is closed. It last showed") || !strings.Contains(got, "c/deck.pdf") {
 		t.Errorf("with no window open: %s", got)
 	}
-	listen(t, ts, s.auth)
-	report(`{"window":"w0","visible":false,"main":{"path":"c/deck.pdf"}}`, http.StatusNoContent)
+	// w0 crashed, so it still says it is in view. The one that closed after it was last.
+	report(`{"window":"w9","visible":false,"main":{"name":"trash"}}`, http.StatusNoContent)
+	if got := see(); !strings.Contains(got, "the trash page") {
+		t.Errorf("after a crash: %s", got)
+	}
+	// Nor does its last word count once another window is open, in view or not.
+	listen(t, ts, s.auth, "w1")
+	report(`{"window":"w1","visible":false,"main":{"name":"settings"}}`, http.StatusNoContent)
+	if got := see(); !strings.HasPrefix(got, "The app is out of view") || !strings.Contains(got, "the settings page") {
+		t.Errorf("a window that is gone: %s", got)
+	}
 
 	report(`{"window":"w1","visible":true,"main":{"path":"c/deck.pdf","page":25},"side":{"path":"c/Notes.md","line":3,"to":9},"selected":{"path":"c/Notes.md","line":3}}`, http.StatusNoContent)
 	got := see()
@@ -296,6 +305,7 @@ func TestViewing(t *testing.T) {
 	}
 
 	// Another window goes out of view: the one in view still counts.
+	listen(t, ts, s.auth, "w2")
 	report(`{"window":"w2","visible":false,"main":{"name":"settings"}}`, http.StatusNoContent)
 	if got := see(); !strings.Contains(got, "deck.pdf") {
 		t.Errorf("a hidden window hid the visible one: %s", got)
