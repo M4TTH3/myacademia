@@ -83,6 +83,10 @@ C gets 0.125 from A, 0.25 from B and 0.25 from D. Nobody links to D, so it is le
 :::
 `````
 
+## Files
+
+Diagrams and steps are written in the note itself. Everything that is a file of its own, such as a demo or a picture, goes in `artifacts/` in the session's folder, never beside `Notes.md`.
+
 ## Which picture
 
 Use the least that makes the point: a sentence, then a table, then one diagram, then steps, then a demo.
@@ -118,7 +122,7 @@ A `:::{steps}` block holds one diagram, then a `:::{step} Short title` for each 
 
 ## Demos
 
-`` {demo}`What damping does <damping.html>` `` runs an HTML file from the session's folder in the note. Write the file with `write_file`: only the body, with its `<style>` and `<script>` in it.
+`` {demo}`What damping does <./artifacts/damping.html>` `` runs an HTML file in the note. Write the file with `write_file` to `artifacts/` in the session's folder: only the body, with its `<style>` and `<script>` in it. Start the path in the note with `./`, so it is this session's file even if another has one of the same name.
 
 ````html
 <label for="d">Damping <output id="v"></output></label>

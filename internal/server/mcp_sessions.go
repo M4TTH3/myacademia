@@ -158,7 +158,7 @@ func (s *Server) toolOpenSession(ctx context.Context, req *mcp.CallToolRequest, 
 		jsonContent(map[string]any{"folder": sess.Folder, "recap": sess.Recap, "recapHash": vault.ShortHash(recapHash),
 			"notes": sess.Notes, "notesHash": vault.ShortHash(notesHash)}),
 		&mcp.TextContent{Text: "The session is open. Files you read or change are recorded in it from now on. " +
-			"As the conversation goes, write each question in full in the notes and a line or two on it in the recap. Follow the session-notes and session-recap skills."},
+			"As the conversation goes, write each question in full in the notes and a line or two on it in the recap. Demos, pictures and drafts go in artifacts/ in its folder. Follow the session-notes and session-recap skills."},
 	}}, nil, nil
 }
 

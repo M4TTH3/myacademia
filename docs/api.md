@@ -781,7 +781,8 @@ Sessions/
     session.yaml            what the session touched, kept by the server
     Notes.md                each question in full, written by Claude with the file tools
     Recap.md                the recap, the same way
-    damping.html            a demo the notes run
+    artifacts/              demos, pictures and drafts
+      damping.html          a demo the notes run
   Slide rewriting/
     session.yaml            parent: CS451 questions
     Notes.md
@@ -810,9 +811,10 @@ The recap is an ordinary note, `Recap.md`. Its `###` headings are the
 **points** it keeps. The notes are too, `Notes.md`, with a
 `:::{question}` block for each question ([syntax.md](syntax.md#questions)).
 A session from before notes has none until one is written. A session is
-**active** when its `session.yaml`, notes or recap last changed. Demos and
-working files saved in the session's
-folder are listed with its files.
+**active** when its `session.yaml`, notes or recap last changed. Files in
+`artifacts/`, such as demos, pictures and drafts, are listed with its files.
+Claude keeps to that folder because its skills say so. The server does not
+enforce it.
 
 **Aliases** show a session's files under other names and folders, such as
 `Decks/Graphs deck`. They exist only in `session.yaml`: the real files

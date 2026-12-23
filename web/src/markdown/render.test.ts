@@ -20,7 +20,7 @@ const { LinkIndex } = await vite.ssrLoadModule("/src/lib/links.ts") as typeof im
 const { parse } = await vite.ssrLoadModule("/src/markdown/parse.ts") as typeof import("./parse.ts");
 
 const notePath = "Fall 2026/CS451/Note.md";
-const links = new LinkIndex([notePath, "Fall 2026/CS451/Other.md", "Fall 2026/CS451/Graphs.pdf", "Fall 2026/CS451/pic.png", "Fall 2026/CS451/page.html"]);
+const links = new LinkIndex([notePath, "Fall 2026/CS451/Other.md", "Fall 2026/CS451/Graphs.pdf", "Fall 2026/CS451/pic.png", "Fall 2026/CS451/page.html", "Fall 2026/CS451/artifacts/page.html"]);
 const app = { links, tree: [], folders: new Set(), courseClass: () => "", codeClass: () => "" } as unknown as AppState;
 const opts: RenderOptions = { notePath, links, openSource: () => {}, ancestors: [notePath] };
 
@@ -125,6 +125,7 @@ test("a demo runs in a sealed frame", () => {
   const html = drawThemed("{demo}`Drag it <page.html>`");
   assert.match(html, /<iframe class="demo" src="\/api\/demo\/Fall%202026\/CS451\/page\.html\?theme=light" sandbox="allow-scripts" title="Drag it" loading="lazy"/);
   assert.equal(html.match(/sandbox="[^"]*"/g)?.join(), 'sandbox="allow-scripts"');
+  assert.match(drawThemed("{demo}`Drag it <./artifacts/page.html>`"), /src="\/api\/demo\/Fall%202026\/CS451\/artifacts\/page\.html\?/);
   // An embed of the same page still runs nothing.
   assert.match(draw("{embed}`page.html`"), /<iframe[^>]* sandbox=""/);
   assert.match(draw("{demo}`gone.html`"), /is-unresolved[^>]*>gone/);

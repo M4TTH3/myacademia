@@ -83,10 +83,10 @@ session, or to resume one by name. Claude keeps two files:
 - `Recap.md` is for skimming later: a line or two on each point, with a link
   to its question.
 
-A session is a folder in `Sessions/` with these, `session.yaml` and
-Claude's working files. While it is open, every file Claude reads or
-changes is recorded in it. Sessions are in the sidebar and on the
-dashboard, and each has Copy resume prompt. The API is in
+A session is a folder in `Sessions/` with these, `session.yaml` and an
+`artifacts/` folder for Claude's demos, pictures and drafts. While it is open,
+every file Claude reads or changes is recorded in it. Sessions are in the
+sidebar and on the dashboard, and each has Copy resume prompt. The API is in
 [api.md](api.md#sessions).
 
 ## Show me

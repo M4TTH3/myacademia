@@ -510,4 +510,6 @@ var oldDefaults = map[string]string{
 	"9e3adf9a0f7a7f91d66544c190318cc1b634025c37b71256e12b653e317acf2f": "vault-over-http/SKILL.md",
 	"b255502233b340a8611a13897a8aeb65e5ffa8f49d633cd3b912ccf19d504b08": "vault-over-http/SKILL.md",
 	"78e5e11a629f096f6980efea3846867b99d05491f00980d6aa0f8a4cebb7fc88": "vault-over-http/SKILL.md",
+	"45ed3fe89ccf5b58e9d1590e6862c1de8427d948343ed512928cea6f3248dc0f": "session-notes/SKILL.md",
+	"2954b023f773748cf6d9fcb3ad497dfc5f3103d27ae4d92204c127701f4deed6": "session-recap/SKILL.md",
 }

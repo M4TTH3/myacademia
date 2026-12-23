@@ -188,15 +188,16 @@ func TestExtractLinks(t *testing.T) {
 }
 
 func TestResolve(t *testing.T) {
-	files := []string{"a/Note.md", "b/Note.md", "Note.md", "b/c/Deep.md", "x/img.png"}
+	files := []string{"a/Note.md", "b/Note.md", "Note.md", "b/c/Deep.md", "x/img.png", "S/A/artifacts/d.html", "S/Long/artifacts/d.html"}
 	cases := []struct{ target, src, want string }{
-		{"Note", "z/q.md", "Note.md"},        // exact vault path wins
-		{"Note", "b/q.md", "Note.md"},        // still exact over same folder
-		{"b/Note", "z/q.md", "b/Note.md"},    // path suffix
-		{"note.md", "z/q.md", "Note.md"},     // case and .md
-		{"Deep", "z/q.md", "b/c/Deep.md"},    // by name anywhere
-		{"img.png", "z/q.md", "x/img.png"},   // attachments
-		{"../b/Note", "a/q.md", "b/Note.md"}, // relative
+		{"Note", "z/q.md", "Note.md"},                                        // exact vault path wins
+		{"Note", "b/q.md", "Note.md"},                                        // still exact over same folder
+		{"b/Note", "z/q.md", "b/Note.md"},                                    // path suffix
+		{"note.md", "z/q.md", "Note.md"},                                     // case and .md
+		{"Deep", "z/q.md", "b/c/Deep.md"},                                    // by name anywhere
+		{"img.png", "z/q.md", "x/img.png"},                                   // attachments
+		{"../b/Note", "a/q.md", "b/Note.md"},                                 // relative
+		{"./artifacts/d.html", "S/Long/Notes.md", "S/Long/artifacts/d.html"}, // a session's own demo
 		{"Missing", "z/q.md", ""},
 		{"img", "z/q.md", ""}, // non-markdown needs its extension
 	}

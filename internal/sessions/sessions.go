@@ -6,7 +6,7 @@
 //   - Notes.md, every question in full, which the agent writes with the
 //     ordinary file tools. Sessions from before it have none
 //   - Recap.md, a line or two on each point, written the same way
-//   - any diagrams and working files saved beside them
+//   - artifacts/, for demos, pictures and drafts, written the same way
 //
 // The files are the truth. Parsed files are cached by their hash. Which
 // session is open for which caller (an API key or the web app) is server

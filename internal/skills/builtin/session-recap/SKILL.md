@@ -44,9 +44,11 @@ Damping gives every page a small share anyway. {link}`Question 2 <Notes#Why does
 
 Leave out repeated attempts at the same explanation, definitions they now use freely, and anything they did not ask about.
 
-## Working files
+## Artifacts
 
-Demos, pictures and unfinished material go in the session's folder too. When a draft becomes a real note, `move` it to its course folder. The session follows the move.
+The session's folder itself holds only `Notes.md`, `Recap.md` and the server's `session.yaml`. Every other file you make for it goes in `artifacts/` there: demos, pictures and drafts. `write_file` makes the folder. Link to them with a path that starts `./artifacts/`. When a draft becomes a real note, `move` it to its course folder. The session follows the move.
+
+In an older session, leave files that are already beside the notes where they are, unless the user asks.
 
 ## Aliases
 

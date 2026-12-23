@@ -23,6 +23,8 @@ test("resolve matches the server", () => {
   }
   // Same folder beats a deeper match when nothing is exact.
   assert.equal(resolve("Note", "b/q.md", ["a/Note.md", "b/Note.md"]), "b/Note.md");
+  // A session's own demo, though another has one of the same name.
+  assert.equal(resolve("./artifacts/d.html", "S/Long/Notes.md", ["S/A/artifacts/d.html", "S/Long/artifacts/d.html"]), "S/Long/artifacts/d.html");
 });
 
 test("the sample vault's links", () => {
