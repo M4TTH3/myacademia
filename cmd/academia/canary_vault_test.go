@@ -89,6 +89,14 @@ func exerciseVaultFiles(h *harness) {
 		}
 	}
 
+	demo := vp("demo", "Fall 2026/CS451/Cheat sheet.html")
+	resp, _ := h.expect(request{method: "GET", path: demo + "?theme=" + url.QueryEscape(h.password), session: true}, 200)
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox allow-scripts; default-src 'none';") {
+		h.t.Fatalf("a demo served without its seal: %q", csp)
+	}
+	h.expect(request{method: "GET", path: demo, session: true, header: map[string]string{"Sec-Fetch-Dest": "document"}}, 403)
+	h.expect(request{method: "GET", path: demo, key: h.agent}, 403)
+
 	// The canary as a stale base hash, in a body and in a query string.
 	h.expect(request{method: "PUT", path: vp("files", notePath), session: true, body: map[string]string{"content": "x", "baseHash": pw}}, 409)
 	h.expect(request{method: "PUT", path: vp("files", notePath), session: true, body: map[string]string{"content": "x"}}, 409)

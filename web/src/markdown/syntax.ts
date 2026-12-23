@@ -829,7 +829,7 @@ export function plainText(children: Token[]): string {
 /** What an inline call reads as in plain text. */
 function callText(c: Call): string {
   if (c.err) return c.body;
-  if (c.name === "link" || c.name === "embed") {
+  if (c.name === "link" || c.name === "embed" || c.name === "demo") {
     const t = target(c.body);
     return t.text || t.path || t.fragment;
   }

@@ -675,25 +675,25 @@
         "name": "mermaid",
         "body": "graph TD",
         "line": 1,
-        "err": "unknown plugin {mermaid}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "err": "unknown plugin {mermaid}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       },
       {
         "form": "fence",
         "name": "chart",
         "line": 3,
-        "err": "unknown plugin {chart}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "err": "unknown plugin {chart}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       }
     ],
     "problems": [
       {
         "line": 1,
         "text": "{mermaid}`graph TD`",
-        "message": "unknown plugin {mermaid}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "message": "unknown plugin {mermaid}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       },
       {
         "line": 3,
         "text": "```{chart}",
-        "message": "unknown plugin {chart}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "message": "unknown plugin {chart}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       }
     ]
   },
@@ -786,14 +786,14 @@
         "name": "b",
         "body": "c",
         "line": 2,
-        "err": "unknown plugin {b}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "err": "unknown plugin {b}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       }
     ],
     "problems": [
       {
         "line": 2,
         "text": "{b}`c`",
-        "message": "unknown plugin {b}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "message": "unknown plugin {b}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       }
     ]
   },
@@ -1504,7 +1504,7 @@
         "name": "x",
         "body": "q",
         "line": 1,
-        "err": "unknown plugin {x}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "err": "unknown plugin {x}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       }
     ],
     "problems": [
@@ -1516,7 +1516,7 @@
       {
         "line": 1,
         "text": "{x}`q`",
-        "message": "unknown plugin {x}. The plugins are box, callout, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
+        "message": "unknown plugin {x}. The plugins are box, callout, demo, diagram, done, due, embed, link, math, question, schedule, start, step, steps, time, weight"
       }
     ]
   },
@@ -4412,6 +4412,80 @@
         "line": 3,
         "text": ":::{diagram} D",
         "message": "{diagram} is not written this way. Use a ```{diagram} What it shows block, holding one <svg> element"
+      }
+    ]
+  },
+  {
+    "name": "demos",
+    "src": "{demo}`damping.html` {demo}`Drag the damping <Demos/Damping.HTM>`\n\n{demo}`` {demo}`damping` {demo}`a.png` {demo}`<x.html>.png` {demo width=3}`a.html`\n",
+    "nodes": [
+      {
+        "form": "inline",
+        "name": "demo",
+        "body": "damping.html",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "demo",
+        "body": "Drag the damping <Demos/Damping.HTM>",
+        "line": 1
+      },
+      {
+        "form": "inline",
+        "name": "demo",
+        "body": "damping",
+        "line": 3,
+        "err": "a demo is an HTML file. Write {demo}`damping.html`"
+      },
+      {
+        "form": "inline",
+        "name": "demo",
+        "body": "a.png",
+        "line": 3,
+        "err": "a demo is an HTML file. Write {demo}`damping.html`"
+      },
+      {
+        "form": "inline",
+        "name": "demo",
+        "body": "<x.html>.png",
+        "line": 3,
+        "err": "a demo is an HTML file. Write {demo}`damping.html`"
+      },
+      {
+        "form": "inline",
+        "name": "demo",
+        "attrs": [
+          {
+            "key": "width",
+            "value": "3"
+          }
+        ],
+        "body": "a.html",
+        "line": 3,
+        "err": "{demo} takes no width. Use {demo}`damping.html` or {demo}`what it shows <damping.html>`"
+      }
+    ],
+    "problems": [
+      {
+        "line": 3,
+        "text": "{demo}`damping`",
+        "message": "a demo is an HTML file. Write {demo}`damping.html`"
+      },
+      {
+        "line": 3,
+        "text": "{demo}`a.png`",
+        "message": "a demo is an HTML file. Write {demo}`damping.html`"
+      },
+      {
+        "line": 3,
+        "text": "{demo}`<x.html>.png`",
+        "message": "a demo is an HTML file. Write {demo}`damping.html`"
+      },
+      {
+        "line": 3,
+        "text": "{demo width=3}`a.html`",
+        "message": "{demo} takes no width. Use {demo}`damping.html` or {demo}`what it shows <damping.html>`"
       }
     ]
   }

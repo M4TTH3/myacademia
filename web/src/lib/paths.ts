@@ -69,6 +69,11 @@ export function rawUrl(p: string): string {
   return "/api/raw/" + encodePath(p);
 }
 
+/** An HTML file run as a demo. */
+export function demoUrl(p: string, theme: string): string {
+  return "/api/demo/" + encodePath(p) + "?theme=" + theme;
+}
+
 export function downloadUrl(p: string): string {
   return "/api/download/" + encodePath(p);
 }

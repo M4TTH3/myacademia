@@ -4,6 +4,7 @@ import type { Token } from "markdown-it";
 import { Fragment, memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SourceRef } from "../app/context.tsx";
 import { Code } from "../components/Code.tsx";
+import { Demo } from "../components/Demo.tsx";
 import { Diagram } from "../components/Diagram.tsx";
 import { Icon, kindIcon } from "../components/Icon.tsx";
 import { TeX } from "../components/Math.tsx";
@@ -20,7 +21,7 @@ import { shortDate } from "../lib/time.ts";
 import { why } from "../lib/api.ts";
 import { toast } from "../components/Toasts.tsx";
 import { useApp } from "../app/context.tsx";
-import { external, maxShown, resolveRelative, shownIn } from "./budget.ts";
+import { external, maxDemos, maxShown, resolveRelative, shownIn } from "./budget.ts";
 import { parse, section } from "./parse.ts";
 import { attrOf, callName, parseInfo, parseList, target, type Call } from "./plugins.ts";
 import { attr, meta, type CallMeta, type OldMeta, type TaskInfo } from "./syntax.ts";
@@ -335,6 +336,8 @@ function InlineCall({ call, source, o, shown }: { call: Call; source: string; o:
       const height = Number(attrOf(call, "height")) || undefined;
       return <Embed target={t.path} fragment={t.fragment} alt={t.text} width={width} height={height} o={o} shown={shown} />;
     }
+    case "demo":
+      return <DemoCall body={call.body} o={o} shown={shown} />;
     case "due":
     case "start":
     case "done":
@@ -346,6 +349,17 @@ function InlineCall({ call, source, o, shown }: { call: Call; source: string; o:
     default:
       return <Bad text={source} message={`{${callName(call)}} has no view here`} />;
   }
+}
+
+/** A demo runs in the note that holds it, and a note embedding that one links to it. */
+function DemoCall({ body, o, shown }: { body: string; o: RenderOptions; shown: boolean }) {
+  const t = target(body);
+  const path = o.links.resolve(t.path, o.notePath);
+  const name = t.text || displayName(path || t.path);
+  if (!path) return <span className="is-unresolved" title={`No file named “${t.path}” yet`}>{name}</span>;
+  if (o.ancestors.length > 1) return <a href={fileUrl(o.notePath)}>{name}</a>;
+  if (!shown) return <span className="faint">Only {maxDemos} demos run in one note.</span>;
+  return <Demo path={path} title={name} />;
 }
 
 function CallLink({ body, o }: { body: string; o: RenderOptions }) {

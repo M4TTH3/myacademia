@@ -110,6 +110,35 @@ test("a diagram that is refused is not drawn", () => {
   }
 });
 
+/** draw, with the page's theme there to read. */
+function drawThemed(src: string, more: Partial<RenderOptions> = {}): string {
+  Object.assign(globalThis, { document: { documentElement: { dataset: { theme: "light" } } } });
+  try {
+    return draw(src, more);
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+  }
+}
+
+test("a demo runs in a sealed frame", () => {
+  const html = drawThemed("{demo}`Drag it <page.html>`");
+  assert.match(html, /<iframe class="demo" src="\/api\/demo\/Fall%202026\/CS451\/page\.html\?theme=light" sandbox="allow-scripts" title="Drag it" loading="lazy"/);
+  assert.equal(html.match(/sandbox="[^"]*"/g)?.join(), 'sandbox="allow-scripts"');
+  // An embed of the same page still runs nothing.
+  assert.match(draw("{embed}`page.html`"), /<iframe[^>]* sandbox=""/);
+  assert.match(draw("{demo}`gone.html`"), /is-unresolved[^>]*>gone/);
+  assert.match(draw("{demo}`pic.png`"), /class="syntax-bad" title="a demo is an HTML file/);
+});
+
+test("a note runs at most eight demos, and an embedded note runs none", () => {
+  const html = drawThemed("{demo}`page.html`\n\n".repeat(10));
+  assert.equal(html.match(/<iframe/g)?.length, 8);
+  assert.equal(html.match(/Only 8 demos run in one note\./g)?.length, 2);
+  const inside = draw("{demo}`Drag it <page.html>`", { ancestors: ["Outer.md", notePath] });
+  assert.doesNotMatch(inside, /<iframe/);
+  assert.match(inside, /<a href="\/files\/[^"]*">Drag it<\/a>/);
+});
+
 test("HTML in a note is text", () => {
   assert.doesNotMatch(draw("<script>x</script> <img src=x onerror=y>\n\n<div onclick=z>\n"), /<(script|img|div onclick)/);
 });

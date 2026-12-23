@@ -18,6 +18,12 @@
     "body": "file",
     "problem": "the embed names no file. Write {embed}`deck.pdf#page=3` or {embed}`diagram.png`"
   },
+  "demo": {
+    "forms": {"inline": [""]},
+    "usage": "{demo}`damping.html` or {demo}`what it shows <damping.html>`",
+    "body": "page",
+    "problem": "a demo is an HTML file. Write {demo}`damping.html`"
+  },
   "due": {
     "forms": {"inline": [""]},
     "usage": "{due}`2026-10-26`",

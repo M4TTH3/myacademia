@@ -50,9 +50,12 @@ var bodies = map[string]func(string) bool{
 	"text":   func(b string) bool { return trim(b) != "" },
 	"target": func(b string) bool { _, p, f := Target(b); return p != "" || f != "" },
 	"file":   func(b string) bool { _, p, _ := Target(b); return p != "" },
+	"page":   func(b string) bool { _, p, _ := Target(b); return pageRE.MatchString(p) },
 	"date":   ValidDate,
 	"time":   validTime,
 }
+
+var pageRE = regexp.MustCompile(`(?i)\.html?$`)
 
 // checkBody gives why n's body is refused, "" if it is fine.
 func (p plugin) checkBody(n Node) string {
@@ -259,15 +262,15 @@ type Link struct {
 	Embed    bool
 }
 
-// Links returns the note's valid link and embed calls.
+// Links returns the note's valid link, embed and demo calls. A demo is an embed.
 func (d Doc) Links() []Link {
 	var out []Link
 	for _, n := range d.Nodes {
-		if n.Err != "" || (n.Name != "link" && n.Name != "embed") {
+		if n.Err != "" || (n.Name != "link" && n.Name != "embed" && n.Name != "demo") {
 			continue
 		}
 		_, p, f := Target(n.Body)
-		out = append(out, Link{Path: p, Fragment: f, Embed: n.Name == "embed"})
+		out = append(out, Link{Path: p, Fragment: f, Embed: n.Name != "link"})
 	}
 	return out
 }

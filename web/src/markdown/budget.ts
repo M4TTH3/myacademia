@@ -10,6 +10,9 @@ import { attr, meta, type CallMeta } from "./syntax.ts";
 /** How many note embeds, and how many schedule lists, a note draws in full. */
 export const maxShown = 20;
 
+/** How many demos a note runs at once. */
+export const maxDemos = 8;
+
 /** Whether href leaves the vault, for the web or mail. */
 export const external = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
 
@@ -34,14 +37,17 @@ function embedsNote(t: Token, links: LinkIndex, notePath: string): boolean {
   return !external(src) && kindOf(resolveRelative(src, links, notePath).path) === "markdown";
 }
 
-/** The tokens drawn in full: the first maxShown note embeds and schedule lists. */
+/** The tokens drawn in full: the first maxShown note embeds and schedule lists, and maxDemos demos. */
 export function shownIn(tokens: Token[], links: LinkIndex, notePath: string): Set<Token> {
   const shown = new Set<Token>();
   let notes = 0;
   let lists = 0;
+  let demos = 0;
   const visit = (t: Token) => {
     if (t.type === "call_fence" && meta<CallMeta>(t).call.name === "schedule" && meta<CallMeta>(t).call.command === "list") {
       if (lists++ < maxShown) shown.add(t);
+    } else if (t.type === "call" && meta<CallMeta>(t).call.name === "demo") {
+      if (demos++ < maxDemos) shown.add(t);
     } else if (notes < maxShown && embedsNote(t, links, notePath)) {
       notes++;
       shown.add(t);

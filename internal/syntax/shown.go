@@ -51,10 +51,10 @@ func (w *walker) cutOpening(off int, n Node) {
 }
 
 // shownCall is what a reader sees of an inline call: a link's text or where
-// it goes, an embed's alt text, and any other call's body.
+// it goes, an embed's or demo's text, and any other call's body.
 func shownCall(n Node) string {
 	switch n.Name {
-	case "link", "embed":
+	case "link", "embed", "demo":
 		text, _, _ := Target(n.Body)
 		if text == "" && n.Name == "link" {
 			return trim(n.Body)

@@ -24,7 +24,7 @@ const (
 
 var (
 	fuzzInline = []string{"word", "{math}`x^2`", "{math}``a`b``", "{nope}`x`", "{link}`Graphs`", "{link}`a <b#c>`",
-		"{embed width=4}`p.png`", "{due}`2026-10-26`", "{due}`2026-02-30`", "{time}`19:00`", "{math", "}`", "`", "``",
+		"{embed width=4}`p.png`", "{demo}`a.html`", "{demo}`T <a.HTMW>`", "{demo}`a.png`", "{due}`2026-10-26`", "{due}`2026-02-30`", "{time}`19:00`", "{math", "}`", "`", "``",
 		"{x}`a", "b`", "[[Graphs]]", "[[a|b]]", "![[p.png|400]]", "![[#x]]", "$x$", "$5", "$$y$$", "$", "\\$", "\\{",
 		"📅 2026-10-26", "⏰ 7:00 pm", "✅ 2026-01-01", "*em*", "**b**", "~~s~~", "[l](u)", "![a](b.png)",
 		"![alt {math}`z`](i.png)", "<http://x.com/$a$>", "http://x.com/[[q]]", "a|b", "\\|", "www.x.com/$a$",

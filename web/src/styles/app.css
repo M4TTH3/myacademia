@@ -262,6 +262,9 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .diagram svg :not(marker *){transition:opacity .35s,visibility .35s,fill .35s,stroke .35s,stroke-width .35s}
 .diagram .is-off{opacity:0;visibility:hidden}
 
+/* a demo: its own sealed page, on the note's paper and as tall as it says */
+.demo{display:block;width:100%;border:0;background:var(--paper);color-scheme:inherit}
+
 .prose .questions{list-style:none;padding:0}
 .prose .questions li+li{margin-top:.35rem}
 .questions a{display:grid;grid-template-columns:1.5rem minmax(0,1fr);text-decoration:none}

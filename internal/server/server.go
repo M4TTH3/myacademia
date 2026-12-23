@@ -208,6 +208,7 @@ var routes = []route{
 	{"POST /api/move", signedIn, (*Server).move},
 	{"GET /api/tree", signedIn, (*Server).tree},
 	{"GET /api/raw/{path...}", signedIn, (*Server).raw},
+	{"GET /api/demo/{path...}", sessionOnly, (*Server).demo},
 	{"GET /api/download/{path...}", signedIn, (*Server).download},
 	{"GET /api/backup", signedIn, (*Server).backup},
 	{"POST /api/upload/{path...}", uploadable, (*Server).upload},

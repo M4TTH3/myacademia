@@ -35,6 +35,7 @@ const bodies: Record<string, (b: string) => boolean> = {
   text: (b) => b.trim() !== "",
   target: (b) => target(b).path !== "" || target(b).fragment !== "",
   file: (b) => target(b).path !== "",
+  page: (b) => /\.html?$/i.test(target(b).path),
   date: (b) => validDate(b),
   time: (b) => validTime(b),
 };
