@@ -16,7 +16,7 @@
   body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 
   /* The app around the note. */
-  .side,.bar,.tabs,.panes.is-split>:not(.is-focused),.rail,.source,.scrim,.palette,.toasts,.drop-zone,dialog,.menu,
+  .side,.bar-top,.tabs,.panes.is-split>:not(.is-focused),.rail,.source,.scrim,.palette,.toasts,.drop-zone,dialog,.menu,
   .note-embed-head,.html-embed+a,.notice,.lease{display:none!important}
   .app,.app.is-collapsed,.panes{display:block;height:auto}
   .main,.app.is-collapsed .main{margin:0;height:auto;overflow:visible;border:0;border-radius:0;background:none}

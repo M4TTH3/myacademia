@@ -5,6 +5,7 @@ import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useStat
 import { ScrollRoot } from "../app/context.tsx";
 import { drawPage, layText, openPdf, pageRatio } from "../lib/pdf.ts";
 import { usePrinting } from "../lib/print.ts";
+import { onWidth, viewTop } from "../lib/view.ts";
 
 const PRINT_WIDTH = 1200; // pixels, about 160 to the inch on paper
 
@@ -181,6 +182,46 @@ export const PdfPages = forwardRef<PdfPagesHandle, { path: string; version?: num
         (root ?? window).removeEventListener("scroll", onScroll);
       };
     }, [doc, ready, root]);
+
+    // Narrower or wider, as when a second pane opens, the pages change height: keep the same one in view.
+    useEffect(() => {
+      const box = list.current;
+      if (!ready || !box || !root) return;
+      let seen: { page: HTMLElement; frac: number } | null = null;
+      let width = root.clientWidth;
+      const look = () => {
+        // The browser scrolls as the width changes, before the pages are put right below.
+        if (root.clientWidth !== width) return;
+        const y = viewTop(root);
+        seen = null;
+        for (const k of box.children as Iterable<HTMLElement>) {
+          const r = k.getBoundingClientRect();
+          if (r.bottom <= y) continue;
+          if (root.scrollTop >= 4) seen = { page: k, frac: (y - r.top) / r.height };
+          return;
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const onScroll = () => {
+        timer ??= setTimeout(() => {
+          timer = undefined;
+          look();
+        }, 100);
+      };
+      look();
+      root.addEventListener("scroll", onScroll, { passive: true });
+      const off = onWidth(root, () => {
+        width = root.clientWidth;
+        if (!seen) return;
+        const r = seen.page.getBoundingClientRect();
+        root.scrollTop += r.top + seen.frac * r.height - viewTop(root);
+      });
+      return () => {
+        clearTimeout(timer);
+        root.removeEventListener("scroll", onScroll);
+        off();
+      };
+    }, [ready, root]);
 
     if (error) return <div className="pdf-pages"><PdfPage doc={null} n={1} error={error} /></div>;
     if (!doc || !ready) return <div className="loading">Opening the PDF…</div>;

@@ -128,7 +128,7 @@ func TestEventStream(t *testing.T) {
 // A stream that stops reading is dropped instead of blocking vault changes.
 func TestEventHubDropsSlowStream(t *testing.T) {
 	h := newEventHub()
-	ch, ok := h.subscribe()
+	ch, ok := h.subscribe(false)
 	if !ok {
 		t.Fatal("subscribe refused")
 	}
@@ -143,11 +143,11 @@ func TestEventHubDropsSlowStream(t *testing.T) {
 		t.Fatalf("got %d buffered events, want %d before the drop", n, eventBuffer)
 	}
 	for range maxEventStreams {
-		if _, ok := h.subscribe(); !ok {
+		if _, ok := h.subscribe(false); !ok {
 			t.Fatal("refused below the cap")
 		}
 	}
-	if _, ok := h.subscribe(); ok {
+	if _, ok := h.subscribe(false); ok {
 		t.Fatal("accepted above the cap")
 	}
 }

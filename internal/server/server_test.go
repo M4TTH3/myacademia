@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"myacademia/internal/auth"
@@ -33,10 +34,34 @@ const (
 	testPassword = "made-up-test-password-41"
 )
 
+// logBuffer can be read while an open stream still logs.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *logBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
 type testServer struct {
 	t    *testing.T
 	s    *Server
-	logs *bytes.Buffer
+	logs *logBuffer
 	data *store.DataDir
 	hist *history.History
 }
@@ -65,7 +90,7 @@ func newTestServer(t *testing.T, mutate ...func(*Options)) *testServer {
 	write(".env", "SECRET=nope")
 	os.WriteFile(filepath.Join(filepath.Dir(web), "outside.txt"), []byte("OUTSIDE-CONTENT"), 0o644)
 
-	logs := &bytes.Buffer{}
+	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))
 	leases := lease.New(data.DB, lease.DefaultTTL)
 	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: testMaxUpload, Leases: leases, Protected: skills.Protected()})

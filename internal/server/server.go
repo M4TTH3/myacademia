@@ -79,6 +79,9 @@ type Server struct {
 	pdf        *pdf.Poppler
 	hub        *eventHub
 	heartbeat  time.Duration
+	shows      showDesk
+	showWait   time.Duration
+	views      viewBoard
 	mcp        http.Handler
 
 	untrustedXFF sync.Once
@@ -127,10 +130,13 @@ func New(o Options) (*Server, error) {
 		pdf:            o.PDF,
 		hub:            newEventHub(),
 		heartbeat:      eventHeartbeat,
+		showWait:       showWait,
 	}
 	if s.pdf == nil {
 		s.pdf = &pdf.Poppler{}
 	}
+	o.Vault.Observe(s.shows.follow)
+	o.Vault.Observe(s.views.follow)
 	o.Vault.Observe(s.hub.publish)
 	s.mcp = s.newMCP()
 	if o.PlainHTTP {
@@ -236,6 +242,11 @@ var routes = []route{
 	{"GET /api/workspace", sessionOnly, (*Server).getWorkspace},
 	{"PUT /api/workspace", sessionOnly, (*Server).putWorkspace},
 	{"POST /api/workspace/enter", sessionOnly, (*Server).enterWorkspace},
+
+	// What Claude asked to show, taken by the window that opens it, and what
+	// each window shows, for Claude to ask.
+	{"POST /api/show/{id}/claim", sessionOnly, (*Server).claimShow},
+	{"PUT /api/viewing", sessionOnly, (*Server).putViewing},
 
 	// Skills and Claude's MCP door. Every MCP call is a POST, so read-only
 	// keys reach /mcp and get a server with only the read tools.

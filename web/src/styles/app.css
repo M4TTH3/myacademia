@@ -97,7 +97,7 @@ kbd{margin-left:auto;font-family:var(--sans);font-size:.6875rem;color:var(--ink-
 .tree .chev{flex:none;align-self:stretch;width:1.2rem;display:grid;place-items:center;border:0;background:none;padding:0 0 0 .45rem;margin:0;cursor:pointer;border-radius:7px 0 0 7px}
 .tree .chev::before{content:"";width:.35rem;height:.35rem;border:solid var(--ink-3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
 .tree .tree-folder.is-open>.chev::before{transform:rotate(45deg)}
-.prose :is(h1,h2,h3,h4,h5,h6){scroll-margin-top:4rem}
+.prose :is(h1,h2,h3,h4,h5,h6){scroll-margin-top:calc(4rem + var(--shown))}
 .side .trash-link{margin-top:.15rem;color:var(--ink-2)}
 
 /* the work area: tabs over one pane, or two side by side */
@@ -105,7 +105,15 @@ kbd{margin-left:auto;font-family:var(--sans);font-size:.6875rem;color:var(--ink-
 .app.is-collapsed .work{padding-left:.5rem}
 .panes{flex:1;min-height:0;display:flex;gap:.5rem}
 .main{container:pane/inline-size;flex:1;min-width:0;overflow-y:auto;background:var(--paper);border:1px solid var(--line);border-radius:14px;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent;position:relative}
-.bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:.5rem;height:3rem;padding:0 .75rem;background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar-top{position:sticky;top:0;z-index:10;overflow-anchor:none}
+.bar{display:flex;align-items:center;gap:.5rem;height:3rem;padding:0 .75rem;background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+/* what Claude opened in this pane, and the way back */
+.main{--shown:0rem}
+.main:has(>.bar-top>.shown){--shown:2.75rem}
+.shown{display:flex;align-items:center;gap:.5rem;height:2.75rem;padding:0 .75rem 0 1rem;background:color-mix(in oklch,oklch(62% .15 255) 12%,var(--paper));border-bottom:1px solid var(--line);font-size:.875rem}
+.shown-what{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shown .btn:not(.icon-btn){height:1.875rem;min-width:0;max-width:60%}
+.shown .btn>span{overflow:hidden;text-overflow:ellipsis}
 .crumbs{display:flex;gap:.4rem;align-items:center;font-size:.875rem;color:var(--ink-2);min-width:0;white-space:nowrap;overflow:hidden}
 .crumbs a{color:inherit;text-decoration:none}
 .crumbs a:hover{color:var(--ink)}
@@ -212,13 +220,13 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .prose .schedule-list li+li{margin-top:0}
 
 /* prototype: the rail beside a note */
-.rail{position:sticky;top:5rem;align-self:start;min-width:0;font-size:.8125rem;display:grid;gap:1.75rem}
+.rail{position:sticky;top:calc(5rem + var(--shown));align-self:start;min-width:0;font-size:.8125rem;display:grid;gap:1.75rem}
 /* the line a link opened the note at */
 .is-found{animation:found 2.4s ease-out;border-radius:4px}
 @keyframes found{from,40%{background:var(--hover);box-shadow:0 0 0 .4rem var(--hover)}}
 .page-note{margin:0 0 .9rem;font-size:.875rem;color:var(--ink-2)}
 .page-note code{white-space:nowrap}
-.rail{max-height:calc(100dvh - 7rem);overflow-y:auto;scrollbar-width:thin}
+.rail{max-height:calc(100dvh - 7rem - var(--shown));overflow-y:auto;scrollbar-width:thin}
 .rail h2{font-size:.75rem;font-weight:500;color:var(--ink-3);margin:0 0 .45rem}
 .rail ul{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
 .rail a{color:var(--ink-2);text-decoration:none}
@@ -398,7 +406,7 @@ dialog.dlg::backdrop{background:rgb(10 10 14 / .4)}
 .page:has(>.viewer-frame){max-width:none;padding:1rem}
 .text-view{font-family:var(--mono);font-size:.8438rem;line-height:1.65;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;overflow-x:auto;margin:0;white-space:pre;tab-size:4}
 .pdf-pages{display:grid;gap:1rem;max-width:56rem;margin:0 auto}
-.main .pdf-pages>*{scroll-margin-top:4rem}
+.main .pdf-pages>*{scroll-margin-top:calc(4rem + var(--shown))}
 .file-card{max-width:30rem;margin:2rem auto;text-align:center;border:1px solid var(--line);border-radius:12px;padding:2rem 1.5rem}
 .file-card>.i{width:2rem;height:2rem;color:var(--ink-3);stroke-width:1.2}
 .file-card h1{font-size:1.125rem;font-weight:650;margin:.6rem 0 .25rem;overflow-wrap:anywhere}

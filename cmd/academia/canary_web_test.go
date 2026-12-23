@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const eventsNote = "Fall 2026/CS451/Live note.md"
@@ -34,6 +36,45 @@ func exerciseEvents(h *harness) {
 		h.expect(request{method: "DELETE", path: vp("files", eventsNote) + "?baseHash=" + g.Hash, key: h.agent}, 200)
 		h.waitFor(next, `"op":"delete"`, `"to":".trash/`)
 	}, request{session: true})
+
+	// Claude shows a slide. The browser hears an id and claims the place, and
+	// reports what it has in view. The canary goes in a bad claim, a bad
+	// report and a heading that is not there.
+	ctx := context.Background()
+	cs := h.mcpConnect(h.agent)
+	defer cs.Close()
+	tool := func(name string, args map[string]any) *mcp.CallToolResult {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			h.t.Fatalf("[%s] %s: %v", h.step, name, err)
+		}
+		return res
+	}
+	h.stream(func(next func() string) {
+		shown := make(chan *mcp.CallToolResult, 1)
+		go func() { shown <- tool("show", map[string]any{"path": notePath, "line": 1}) }()
+		var id string
+		for id == "" {
+			if l := next(); strings.HasPrefix(l, `data: {"id":`) {
+				id = strings.Split(l, `"`)[3]
+			}
+		}
+		h.expect(request{method: "POST", path: "/api/show/" + id + "/claim", session: true, raw: `{"` + pw + `":1}`}, 400)
+		h.expect(request{method: "POST", path: "/api/show/" + id + "/claim", session: true, body: map[string]any{"offered": false}}, 200)
+		if res := <-shown; res.IsError {
+			h.t.Fatalf("[%s] show failed", h.step)
+		}
+	}, request{session: true})
+	if res := tool("show", map[string]any{"path": notePath, "heading": pw}); !res.IsError || strings.Contains(res.Content[0].(*mcp.TextContent).Text, pw) {
+		h.t.Fatalf("[%s] a heading that is not there: %v", h.step, res.Content)
+	}
+	view := func(name string) map[string]any {
+		return map[string]any{"window": "w", "visible": true, "main": map[string]any{"path": notePath, "line": 1, "name": name}}
+	}
+	h.expect(request{method: "PUT", path: "/api/viewing", session: true, body: view(pw)}, 400)
+	h.expect(request{method: "PUT", path: "/api/viewing", session: true, body: view("")}, 204)
+	h.expect(request{method: "PUT", path: "/api/viewing", key: h.agent, body: view("")}, 403)
+	tool("viewing", nil)
 
 	// A read-only key may watch too. Reading changes nothing.
 	h.stream(func(next func() string) {

@@ -154,6 +154,24 @@ export interface SessionDetail extends Session {
   files: SessionFile[];
 }
 
+/** A place this window shows, as it tells the server. name is a page of the app that is no file. */
+export interface Viewed {
+  path?: string;
+  page?: number;
+  line?: number;
+  to?: number; // the last line in view
+  name?: string;
+}
+
+export interface Viewing {
+  window: string;
+  visible: boolean;
+  main: Viewed | null;
+  side: Viewed | null;
+  panel: Viewed | null;
+  selected: Viewed | null;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -253,6 +271,9 @@ export const api = {
   saveWorkspace: (session: string, baseVersion: number, workspace: Workspace, keepalive: boolean) =>
     request<{ version: number }>("PUT", "/api/workspace", { session, baseVersion, workspace }, keepalive),
   enterWorkspace: (session: string) => request<Record<string, unknown>>("POST", "/api/workspace/enter", { session }),
+  claimShow: (id: string, offered: boolean) =>
+    request<{ path: string; page?: number; line?: number; label?: string }>("POST", `/api/show/${encodeURIComponent(id)}/claim`, { offered }),
+  viewing: (v: Viewing, keepalive: boolean) => request<void>("PUT", "/api/viewing", v, keepalive),
   schedule: () => request<Schedule>("GET", "/api/schedule"),
   tickItem: (id: string, done: boolean, baseHash: string) =>
     request<{ item: ScheduleItem; file: Written }>("POST", `/api/schedule/items/${id}`, { done, baseHash }),

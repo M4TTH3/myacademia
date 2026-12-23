@@ -97,6 +97,7 @@ func (s *Server) newMCPServer(readOnly bool) *mcp.Server {
 	s.addScheduleTools(srv, readOnly)
 	s.addSessionTools(srv, readOnly)
 	s.addStatusTool(srv)
+	s.addShowTools(srv, readOnly)
 	srv.AddReceivingMiddleware(s.visitMiddleware)
 	if !readOnly {
 		srv.AddReceivingMiddleware(s.connectMiddleware)
@@ -220,6 +221,8 @@ Notes are CommonMark with GitHub tables and task lists. Everything else is a plu
 Changing: write_file and edit_file need baseHash from your last read. conflict means the file changed, usually by the user: read it again and redo your change on the new text. busy means the user has it open in the editor: wait.
 
 Skills: before you work in the vault, load how-i-learn (the user's preferences) and using-the-vault. If your client has no skills from this server, use get_skill. Load session-recap when the talk turns into a run of questions to learn something.
+
+Beside the user: viewing says what they have open, for "this slide" or "here". show opens a file at a slide or heading in front of them.
 
 status says what changed since you were last here. Call it when a conversation picks up earlier work.`
 

@@ -10,6 +10,7 @@ import { onVaultEvent } from "./events.ts";
 import { decodePath, fileUrl } from "./paths.ts";
 import { navigate } from "./router.ts";
 import { reloadSessions, sessionUrl } from "./sessions.ts";
+import { onWidth, viewTop } from "./view.ts";
 import { Gone, MAX_TABS, normalize, Stale, WorkspaceStore, type Pane, type Place, type Snapshot, type Spot, type State } from "./workspace.ts";
 
 function snapshot(b: Record<string, unknown>): Snapshot {
@@ -162,11 +163,58 @@ export function usePaneNavigate() {
 
 /** Records where a pane is in path. Spots from before the workspace loads would undo its saved ones. */
 export function recordSpot(pane: Pane, path: string, spot: Spot) {
+  if (returning?.pane === pane && returning.path === path) returning = null;
   if (workspace.get().loaded) workspace.do({ op: "spot", pane, path, spot });
 }
 
+/** A spot to the pixel: off is how far past the top of its line the view starts. Only kept here. */
+export interface Exact extends Spot {
+  off?: number;
+}
+
+/** Panes with an open editor, which nothing but the reader may close. */
+export const editingIn = new Set<Pane>();
+
+interface Reader {
+  path: string;
+  read: () => Exact | null;
+  lines: () => Lines | null;
+}
+
+/** The lines in view, from line to to. */
+export interface Lines {
+  line: number;
+  to: number;
+}
+
+const readers = new Map<Pane, Reader>();
+let onReaders = () => {};
+/** Calls fn when a pane's page is ready to say where the reader is. */
+export const watchReaders = (fn: () => void) => void (onReaders = fn);
+let returning: { pane: Pane; path: string; spot: Exact } | null = null;
+
+/** Where the reader is in path now. */
+export function spotNow(pane: Pane, path: string): Exact {
+  const r = readers.get(pane);
+  return (r?.path === path ? r.read() : savedSpot(pane, path)) ?? {};
+}
+
+/** The lines of path in view in pane, or null for a file without lines. */
+export function linesInView(pane: Pane, path: string): Lines | null {
+  const r = readers.get(pane);
+  return r?.path === path ? r.lines() : null;
+}
+
+/** Makes pane open path at spot, exactly, the next time it opens it. */
+export function returnTo(pane: Pane, path: string, spot: Exact) {
+  for (const fn of unrecorded) fn(); // or a late record would undo it
+  returning = { pane, path, spot };
+  workspace.do({ op: "show", pane, place: { path, ...spot } });
+}
+
 /** Where a pane last was in path: its own place if it shows path, else the file's tab. */
-export function savedSpot(pane: Pane, path: string): Spot | null {
+export function savedSpot(pane: Pane, path: string): Exact | null {
+  if (returning?.pane === pane && returning.path === path) return returning.spot;
   const ws = workspace.get().workspace;
   const own = ws[pane];
   if (own && own.path === path) return own;
@@ -220,30 +268,27 @@ export function editorLocator(ed: { lineAt(y: number): number; lineTop(n: number
 /** Anything else: how far down it is scrolled. */
 export const byFraction = "fraction";
 
-/** The top of what the reader sees: below the page's sticky bar. */
-function viewTop(scroller: HTMLElement): number {
-  const bar = scroller.querySelector<HTMLElement>(":scope > .bar");
-  return scroller.getBoundingClientRect().top + (bar?.offsetHeight ?? 0);
-}
-
-function read(scroller: HTMLElement, loc: Locator | typeof byFraction): Spot | null {
+function read(scroller: HTMLElement, loc: Locator | typeof byFraction): Exact | null {
   if (scroller.scrollTop < 4) return {}; // the top
   if (loc === byFraction) {
     const room = scroller.scrollHeight - scroller.clientHeight;
     return room > 0 ? { frac: Math.min(1, Math.round((scroller.scrollTop / room) * 1e4) / 1e4) } : {};
   }
-  return loc.at(viewTop(scroller));
+  const y = viewTop(scroller);
+  const s = loc.at(y);
+  const top = s && loc.top(s);
+  return s && typeof top === "number" ? { ...s, off: y - top } : s;
 }
 
 /** Goes to s and keeps it in place while late content (images, slides, maths) grows above it. */
-function restore(scroller: HTMLElement, loc: Locator | typeof byFraction, s: Spot): () => void {
+export function restore(scroller: HTMLElement, loc: Locator | typeof byFraction, s: Exact): () => void {
   const go = () => {
     if (loc === byFraction) {
       if (s.frac) scroller.scrollTop = s.frac * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       return;
     }
     const y = loc.top(s);
-    if (y !== null) scroller.scrollTop += y - viewTop(scroller);
+    if (y !== null) scroller.scrollTop += y + (s.off ?? 0) - viewTop(scroller);
   };
   go();
   const ro = new ResizeObserver(go);
@@ -315,6 +360,50 @@ export function usePlace(path: string, loc: Locator | typeof byFraction | null, 
     const s = savedSpot(pane, path);
     if (s && (s.line || s.frac)) return restore(scroller, loc, s);
   }, [scroller, loc, pane, path, ownSpot, loaded]);
+
+  useLayoutEffect(() => {
+    if (!scroller || !loc) return;
+    const lines = () => {
+      if (loc === byFraction) return null;
+      const edge = 24; // pixels, so a line that only peeks in does not count
+      const line = loc.at(viewTop(scroller) + edge)?.line ?? 1;
+      const to = loc.at(scroller.getBoundingClientRect().bottom - edge)?.line;
+      return to ? { line, to } : null;
+    };
+    const mine = { path, read: () => read(scroller, loc), lines };
+    readers.set(pane, mine);
+    onReaders();
+    return () => {
+      if (readers.get(pane) === mine) readers.delete(pane);
+    };
+  }, [scroller, loc, pane, path]);
+
+  // A split opened or closed beside it, or the window resized: the same lines stay in view.
+  useEffect(() => {
+    if (!scroller || !loc) return;
+    let seen = read(scroller, loc);
+    let width = scroller.clientWidth;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = () => {};
+    const onScroll = () => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        if (scroller.clientWidth === width) seen = read(scroller, loc);
+      }, 100);
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    const off = onWidth(scroller, () => {
+      width = scroller.clientWidth;
+      stop();
+      if (seen) stop = restore(scroller, loc, seen);
+    });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      clearTimeout(timer);
+      off();
+      stop();
+    };
+  }, [scroller, loc]);
 
   useEffect(() => {
     if (!scroller || !loc) return;

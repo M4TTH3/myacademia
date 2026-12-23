@@ -181,7 +181,7 @@ func exerciseMCP(h *harness) {
 	// A read-only key reads and gets no write tools.
 	ro := h.mcpConnect(h.reader)
 	tools, err := ro.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 11 {
+	if err != nil || len(tools.Tools) != 12 {
 		h.t.Fatalf("[%s] read-only tools: %v %v", h.step, tools, err)
 	}
 	for tool, args := range map[string]map[string]any{

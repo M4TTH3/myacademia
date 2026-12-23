@@ -2,7 +2,7 @@
 // and never writes over someone else's change without asking.
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ScrollRoot, useApp } from "../app/context.tsx";
+import { PaneContext, ScrollRoot, useApp } from "../app/context.tsx";
 import { Bar } from "../components/Bar.tsx";
 import type { EditorHandle } from "../components/Editor.tsx";
 import { Diff } from "../components/Diff.tsx";
@@ -15,7 +15,7 @@ import { draftOf, dropDraft, keepDraft, lasts, useDraft, type Draft } from "../l
 import { touches, useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
-import { editorLocator, noteLocator, showLine, usePlace } from "../lib/tabs.ts";
+import { editingIn, editorLocator, noteLocator, showLine, usePlace } from "../lib/tabs.ts";
 import { baseName, fileUrl, joinPath, kindOf, lineOf, parentOf, slugify } from "../lib/paths.ts";
 import { fullTime } from "../lib/time.ts";
 import { parse } from "../markdown/parse.ts";
@@ -245,6 +245,11 @@ export function EditNote({ file, fresh, draft, done }: {
   const path = file.path;
   const at = useRef(path); // follows a rename, until this view closes
   const cm = useModule(editorLib);
+  const pane = useContext(PaneContext);
+  useEffect(() => {
+    editingIn.add(pane);
+    return () => void editingIn.delete(pane);
+  }, [pane]);
   const editor = useRef<EditorHandle | null>(null);
   const base = useRef(draft?.base ?? file.hash); // the version the next save replaces
   const saved = useRef(file.text ?? "");

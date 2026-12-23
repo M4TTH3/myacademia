@@ -1,7 +1,7 @@
 // The prototype's shell: the sidebar on the canvas, the page as a sheet, the source panel beside it.
 // Over the page, the tabs. Beside it, when split, a second page.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type MouseEvent, type SetStateAction } from "react";
 import { DialogHost } from "../components/Dialog.tsx";
 import { Palette } from "../components/Palette.tsx";
 import { Shortcuts } from "../components/Shortcuts.tsx";
@@ -17,6 +17,7 @@ import { forgetPdf } from "../lib/pdf.ts";
 import { interceptLinks, navigate, useLocation } from "../lib/router.ts";
 import { useSchedule } from "../lib/schedule.ts";
 import { closeSide, openIn, showMain, stepTab, togglePin, useWorkspaceSync, useWs } from "../lib/tabs.ts";
+import { viewing, watchViewing } from "../lib/viewing.ts";
 import type { Pane } from "../lib/workspace.ts";
 import { Dashboard } from "../views/Dashboard.tsx";
 import { FileRoute } from "../views/FileRoute.tsx";
@@ -27,6 +28,7 @@ import { SessionsView, SessionView } from "../views/Session.tsx";
 import { SkillsView } from "../views/Skills.tsx";
 import { TrashView } from "../views/Trash.tsx";
 import { AppContext, PaneContext, ScrollRoot, type AppState, type SourceRef } from "./context.tsx";
+import { ShownContext, useShown } from "./Shown.tsx";
 
 const phone = window.matchMedia("(max-width:860px)");
 const narrow = () => phone.matches;
@@ -57,6 +59,9 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   });
   const [sideOpen, setSideOpen] = useState(false); // on a phone
   const [source, setSource] = useState<SourceRef | null>(null);
+  const sourcePage = useRef(1); // the page of it being read
+  // What the second pane was asked to open. turn grows with each time Claude shows something in it.
+  const [target, setTarget] = useState({ path: "", hash: "", turn: 0 });
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [main, setMain] = useState<HTMLElement | null>(null);
@@ -165,10 +170,37 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   const p = loc.path;
   const file = p.startsWith("/files/") ? decodePath(p.slice(7)).replace(/\/+$/, "") : null;
 
+  const openSide = useCallback((path: string, hash: string) => {
+    setTarget((t) => ({ path, hash, turn: t.turn + 1 }));
+    openIn("side", path);
+  }, []);
+  const shown = useShown({
+    file, url: p, side: sidePath, split, main, panel: () => source && { ...source, page: sourcePage.current }, setSource, openSide,
+  });
+
   // The main pane's place follows the address. Not before the workspace loads, or its saved place would go.
   useEffect(() => {
     if (loaded && file) showMain(file);
   }, [file, loaded]);
+
+  // Claude can ask what is open.
+  useEffect(watchViewing, []);
+  useEffect(() => {
+    const [, page, rest = ""] = p.split("/");
+    const main = file ? { path: file }
+      : page === "sessions" && rest ? { path: `Sessions/${decodePath(rest)}/Recap.md` }
+      : page === "history" ? { name: page, path: decodePath(p.slice(9)) }
+      : { name: page || "dashboard" };
+    viewing({ main, split });
+  }, [p, file, split]);
+  const seeSource = useCallback((path: string, page: number) => {
+    sourcePage.current = page;
+    viewing({ panel: { path, page } });
+  }, []);
+  useEffect(() => {
+    if (source) seeSource(source.path, source.page);
+    else viewing({ panel: null });
+  }, [source]);
 
   const keys = useRef({ file, pane, sidePath, split });
   keys.current = { file, pane, sidePath, split };
@@ -208,7 +240,7 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
   let view;
   if (p === "/") view = <Dashboard />;
   else if (p === "/files") view = <Redirect to="/files/" />;
-  else if (file !== null) view = <FileRoute key={p} path={file} hash={loc.hash} />;
+  else if (file !== null) view = <FileRoute key={`${p} ${shown.turn}`} path={file} hash={loc.hash} />;
   else if (p.startsWith("/history/")) view = <HistoryView key={p} path={decodePath(p.slice(9))} />;
   else if (p === "/sessions") view = <SessionsView />;
   else if (/^\/sessions\/[^/]+$/.test(p)) view = <SessionView key={p} id={decodePath(p.slice(10))} />;
@@ -219,34 +251,47 @@ export function Shell({ username, onSignedOut }: { username: string; onSignedOut
 
   return (
     <AppContext.Provider value={state}>
-      <div className={collapsed ? "app is-collapsed" : "app"}>
-        <Sidebar open={sideOpen} current={p} file={file} />
-        {sideOpen && <div className="scrim" onClick={() => setSideOpen(false)} />}
-        <div className="work">
-          <TabStrip file={file} focus={pane} />
-          <div className={split ? "panes is-split" : "panes"}>
-            <main className={split && pane === "main" ? "main is-focused" : "main"} ref={setMain}
-              onPointerDownCapture={() => setFocus("main")} onFocusCapture={() => setFocus("main")}>
-              <ScrollRoot.Provider value={main}>{view}</ScrollRoot.Provider>
-            </main>
-            {split && <SidePane path={sidePath} focused={pane === "side"} onFocus={() => setFocus("side")} />}
+      <ShownContext.Provider value={shown}>
+        <div className={collapsed ? "app is-collapsed" : "app"}>
+          <Sidebar open={sideOpen} current={p} file={file} />
+          {sideOpen && <div className="scrim" onClick={() => setSideOpen(false)} />}
+          <div className="work">
+            <TabStrip file={file} focus={pane} />
+            <div className={split ? "panes is-split" : "panes"}>
+              <main className={split && pane === "main" ? "main is-focused" : "main"} ref={setMain}
+                onPointerDownCapture={() => setFocus("main")} onFocusCapture={() => setFocus("main")}>
+                <ScrollRoot.Provider value={main}>{view}</ScrollRoot.Provider>
+              </main>
+              {split && <SidePane path={sidePath} target={target} setTarget={setTarget} focused={pane === "side"} onFocus={() => setFocus("side")} />}
+            </div>
           </div>
+          {source && <SourcePanel source={source} onClose={() => setSource(null)} onPage={(n) => seeSource(source.path, n)} />}
         </div>
-        {source && <SourcePanel source={source} onClose={() => setSource(null)} />}
-      </div>
-      {palette && <Palette onClose={() => setPalette(false)} />}
-      {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
-      <DialogHost />
-      <Toasts />
+        {palette && <Palette onClose={() => setPalette(false)} />}
+        {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
+        <DialogHost />
+        <Toasts />
+      </ShownContext.Provider>
     </AppContext.Provider>
   );
 }
 
+interface Target {
+  path: string;
+  hash: string;
+  turn: number;
+}
+
 /** The second pane: a file or folder page of its own. Links to files in it open in it. */
-function SidePane({ path, focused, onFocus }: { path: string; focused: boolean; onFocus: () => void }) {
+function SidePane({ path, target, setTarget, focused, onFocus }: {
+  path: string;
+  /** A place a link or Claude asked for, kept with its file so it applies once that file is shown. */
+  target: Target;
+  setTarget: Dispatch<SetStateAction<Target>>;
+  focused: boolean;
+  onFocus: () => void;
+}) {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  // A heading a link asked for, kept with its file so it applies once that file is shown.
-  const [target, setTarget] = useState({ path: "", hash: "" });
   // A block: scrollTo returns a promise in newer browsers, which React would take for a cleanup.
   useEffect(() => {
     el?.scrollTo(0, 0);
@@ -265,7 +310,7 @@ function SidePane({ path, focused, onFocus }: { path: string; focused: boolean; 
     }
     if (!to) return; // the vault's root and other pages open in the main pane
     e.preventDefault();
-    setTarget({ path: to, hash });
+    setTarget((t) => ({ ...t, path: to, hash }));
     openIn("side", to);
   };
 
@@ -274,7 +319,7 @@ function SidePane({ path, focused, onFocus }: { path: string; focused: boolean; 
       onPointerDownCapture={onFocus} onFocusCapture={onFocus} onClick={onClick}>
       <PaneContext.Provider value="side">
         <ScrollRoot.Provider value={el}>
-          {el && <FileRoute key={path} path={path} hash={target.path === path ? target.hash : ""} />}
+          {el && <FileRoute key={`${path} ${target.turn}`} path={path} hash={target.path === path ? target.hash : ""} />}
         </ScrollRoot.Provider>
       </PaneContext.Provider>
     </section>

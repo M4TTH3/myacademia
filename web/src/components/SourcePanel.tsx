@@ -7,7 +7,8 @@ import { baseName, fileUrl } from "../lib/paths.ts";
 import { Icon } from "./Icon.tsx";
 import { PdfPages, type PdfPagesHandle } from "./Pdf.tsx";
 
-export function SourcePanel({ source, onClose }: { source: SourceRef; onClose: () => void }) {
+/** onPage hears the page being read. */
+export function SourcePanel({ source, onClose, onPage }: { source: SourceRef; onClose: () => void; onPage: (n: number) => void }) {
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(source.page);
   const [total, setTotal] = useState(0);
@@ -41,7 +42,7 @@ export function SourcePanel({ source, onClose }: { source: SourceRef; onClose: (
       <div className="source-body" ref={setBody}>
         <ScrollRoot.Provider value={body}>
           {body && <PdfPages ref={pages} path={source.path} version={version} page={source.page}
-            onPage={(n, t) => { setPage(n); setTotal(t); }} />}
+            onPage={(n, t) => { setPage(n); setTotal(t); onPage(n); }} />}
         </ScrollRoot.Provider>
       </div>
     </aside>

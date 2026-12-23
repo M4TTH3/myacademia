@@ -12,8 +12,9 @@ import (
 	"myacademia/internal/vault"
 )
 
-// GET /api/events streams every change made through the vault. There is no
-// replay, so a client that reconnects reloads what it shows.
+// GET /api/events streams every change made through the vault, and to
+// browsers what Claude asks to show. There is no replay, so a client that
+// reconnects reloads what it shows.
 
 const (
 	maxEventStreams   = 64
@@ -32,15 +33,16 @@ type changeEvent struct {
 	Actor  string   `json:"actor"`
 }
 
-// eventHub fans vault changes out to the open streams.
+// eventHub fans events out to the open streams. A stream is a browser's or
+// an API key's.
 type eventHub struct {
 	mu     sync.Mutex
-	subs   map[chan []byte]struct{}
+	subs   map[chan []byte]bool // true for a browser
 	closed bool
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{subs: map[chan []byte]struct{}{}}
+	return &eventHub{subs: map[chan []byte]bool{}}
 }
 
 // publish is a vault observer. It runs under the vault lock, so it never
@@ -50,29 +52,52 @@ func (h *eventHub) publish(_ context.Context, c vault.Change) {
 	if err != nil {
 		return
 	}
-	msg := fmt.Appendf(nil, "event: change\ndata: %s\n\n", data)
+	h.send(fmt.Appendf(nil, "event: change\ndata: %s\n\n", data), false)
+}
+
+// toBrowsers sends msg to the browsers only, and returns how many there are.
+func (h *eventHub) toBrowsers(msg []byte) int { return h.send(msg, true) }
+
+// watched says whether a browser has the app open.
+func (h *eventHub) watched() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for ch := range h.subs {
+	for _, browser := range h.subs {
+		if browser {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *eventHub) send(msg []byte, browsers bool) (n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch, browser := range h.subs {
+		if browsers && !browser {
+			continue
+		}
 		select {
 		case ch <- msg:
+			n++
 		default:
 			delete(h.subs, ch)
 			close(ch)
 		}
 	}
+	return n
 }
 
 // subscribe returns a channel of encoded events, or false when the hub is
 // closed or full. The channel is closed when the stream is dropped.
-func (h *eventHub) subscribe() (chan []byte, bool) {
+func (h *eventHub) subscribe(browser bool) (chan []byte, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed || len(h.subs) >= maxEventStreams {
 		return nil, false
 	}
 	ch := make(chan []byte, eventBuffer)
-	h.subs[ch] = struct{}{}
+	h.subs[ch] = browser
 	return ch, true
 }
 
@@ -96,10 +121,12 @@ func (h *eventHub) close() {
 	clear(h.subs)
 }
 
-// events streams vault changes until the client leaves, signs out or has
+// events streams events until the client leaves, signs out or has
 // its key revoked, falls too far behind, or the server shuts down.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	ch, ok := s.hub.subscribe()
+	p, _ := auth.PrincipalFrom(r.Context())
+	browser := p.Via == auth.ViaSession
+	ch, ok := s.hub.subscribe(browser)
 	if !ok {
 		w.Header().Set("Retry-After", "10")
 		writeError(w, http.StatusServiceUnavailable, "too many open event streams")
@@ -115,6 +142,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	// retry sets how long a browser waits before reconnecting.
 	if !writeEvent(w, rc, []byte("retry: 3000\n: connected\n\n")) {
 		return
+	}
+	if browser {
+		// What Claude asked to show while no window was there to open it.
+		if msg := s.shows.waiting(); msg != nil && !writeEvent(w, rc, msg) {
+			return
+		}
 	}
 
 	beat := time.NewTicker(s.heartbeat)

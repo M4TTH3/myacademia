@@ -1,0 +1,290 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"myacademia/internal/pdf/pdftest"
+)
+
+// listen opens an event stream and returns the ids of the shows it gets, one
+// at a time. It returns "" when none comes in time.
+func listen(t *testing.T, ts *testServer, auth func(*http.Request)) func(time.Duration) string {
+	t.Helper()
+	srv := httptest.NewServer(ts.s)
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
+	auth(r)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("stream: %v %v", resp, err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	ids := make(chan string, 16)
+	go func() {
+		sc, event := bufio.NewScanner(resp.Body), ""
+		for sc.Scan() {
+			if e, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				event = e
+			}
+			if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok && event == "show" {
+				var m map[string]string
+				if json.Unmarshal([]byte(data), &m); len(m) != 2 || m["path"] == "" {
+					t.Errorf("the event is %s", data)
+				}
+				ids <- m["id"]
+			}
+		}
+	}()
+	return func(d time.Duration) string {
+		select {
+		case id := <-ids:
+			return id
+		case <-time.After(d):
+			return ""
+		}
+	}
+}
+
+func (s *session) auth(r *http.Request) { r.AddCookie(s.cookie) }
+
+// show calls the tool without waiting for it.
+func show(t *testing.T, cs *mcp.ClientSession, args map[string]any) <-chan string {
+	out := make(chan string, 1)
+	go func() {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "show", Arguments: args})
+		if err != nil {
+			t.Error(err)
+			out <- ""
+			return
+		}
+		out <- res.Content[0].(*mcp.TextContent).Text
+	}()
+	return out
+}
+
+func claim(ts *testServer, s *session, id string, offered bool) *httptest.ResponseRecorder {
+	return ts.do(req{method: "POST", path: "/api/show/" + id + "/claim", session: s, body: map[string]bool{"offered": offered}})
+}
+
+func said(t *testing.T, got, prefix string) {
+	t.Helper()
+	if !strings.HasPrefix(got, prefix) {
+		t.Fatalf("show said %q, want %q", got, prefix)
+	}
+}
+
+const second = time.Second
+
+func TestShowIsClaimedOnce(t *testing.T) {
+	ts := newTestServer(t)
+	s := ts.signIn()
+	ts.put(s, "", "a.md", "# A\n\ntext\n\n## Part  two\n", "", http.StatusCreated)
+	key, _ := ts.createKey(s, "claude", false)
+	reader, _ := ts.createKey(s, "reader", true)
+	cs := connectMCP(t, ts, key)
+	one, two := listen(t, ts, s.auth), listen(t, ts, s.auth)
+	byKey := listen(t, ts, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+reader) })
+
+	res := show(t, cs, map[string]any{"path": "a.md", "heading": "## part two"})
+	id := one(5 * second)
+	if id == "" || two(5*second) != id {
+		t.Fatalf("the windows did not both hear of it: %q", id)
+	}
+	// Only a signed-in browser with its CSRF token may take it.
+	expect(t, ts.do(req{method: "POST", path: "/api/show/" + id + "/claim", key: key, body: "{}"}), http.StatusForbidden)
+	expect(t, ts.do(req{method: "POST", path: "/api/show/" + id + "/claim", body: "{}"}), http.StatusUnauthorized)
+	expect(t, ts.do(req{method: "POST", path: "/api/show/" + id + "/claim", session: s, noCSRF: true, body: "{}"}), http.StatusForbidden)
+	expect(t, claim(ts, s, "NOT-THE-ID", false), http.StatusConflict)
+
+	w := claim(ts, s, id, false)
+	expect(t, w, http.StatusOK)
+	if got := strings.TrimSpace(w.Body.String()); got != `{"path":"a.md","line":5}` {
+		t.Fatalf("claimed %s", got)
+	}
+	expect(t, claim(ts, s, id, false), http.StatusConflict)
+	said(t, <-res, "shown:")
+	if got := byKey(100 * time.Millisecond); got != "" {
+		t.Fatal("a key's stream got the show event")
+	}
+	// A window that connects now has nothing to open.
+	if got := listen(t, ts, s.auth)(200 * time.Millisecond); got != "" {
+		t.Fatal("a claimed show was sent again")
+	}
+
+	res = show(t, cs, map[string]any{"path": "a.md"})
+	expect(t, claim(ts, s, one(5*second), true), http.StatusOK)
+	said(t, <-res, "offered:")
+}
+
+func TestShowWaits(t *testing.T) {
+	ts := newTestServer(t)
+	ts.s.showWait = second
+	s := ts.signIn()
+	ts.put(s, "", "dir/a.md", "# A\n\n## B\n", "", http.StatusCreated)
+	key, _ := ts.createKey(s, "claude", false)
+	cs := connectMCP(t, ts, key)
+
+	// No browser: said at once, and the next one to connect gets it.
+	said(t, <-show(t, cs, map[string]any{"path": "dir/a.md", "heading": "B"}), "not shown: no browser")
+	tab := listen(t, ts, s.auth)
+	id := tab(5 * second)
+	if id == "" {
+		t.Fatal("a browser that connected later got nothing")
+	}
+	// The file moved and was edited meanwhile: the place is where it is now.
+	expect(t, ts.do(req{method: "POST", path: "/api/move", session: s, body: map[string]string{"from": "dir", "to": "new"}}), http.StatusOK)
+	ts.put(s, "", "new/a.md", "# A\n\nmore\n\n## B\n", ts.fileHash("new/a.md"), http.StatusOK)
+	w := claim(ts, s, id, false)
+	expect(t, w, http.StatusOK)
+	if got := strings.TrimSpace(w.Body.String()); got != `{"path":"new/a.md","line":5}` {
+		t.Fatalf("claimed %s", got)
+	}
+
+	// An open window that does not claim it.
+	said(t, <-show(t, cs, map[string]any{"path": "new/a.md"}), "waiting:")
+	old := tab(5 * second)
+	// A newer one takes its place.
+	first := show(t, cs, map[string]any{"path": "new/a.md", "line": 1})
+	id = tab(5 * second)
+	res := show(t, cs, map[string]any{"path": "new/a.md", "line": 3})
+	said(t, <-first, "not shown: a newer")
+	expect(t, claim(ts, s, old, false), http.StatusConflict)
+	expect(t, claim(ts, s, id, false), http.StatusConflict)
+	expect(t, claim(ts, s, tab(5*second), false), http.StatusOK)
+	said(t, <-res, "shown:")
+
+	// Deleted before anyone looked: nothing to open.
+	res = show(t, cs, map[string]any{"path": "new/a.md"})
+	id = tab(5 * second)
+	expect(t, ts.do(req{method: "DELETE", path: "/api/files/new", session: s}), http.StatusOK)
+	said(t, <-res, "not shown:")
+	expect(t, claim(ts, s, id, false), http.StatusConflict)
+
+	// Too old.
+	ts.put(s, "", "b.md", "x\n", "", http.StatusCreated)
+	<-show(t, cs, map[string]any{"path": "b.md"})
+	id = tab(5 * second)
+	ts.s.shows.mu.Lock()
+	ts.s.shows.cur.at = time.Now().Add(-showKept)
+	ts.s.shows.mu.Unlock()
+	expect(t, claim(ts, s, id, false), http.StatusConflict)
+	if got := listen(t, ts, s.auth)(200 * time.Millisecond); got != "" {
+		t.Fatal("an old show was sent")
+	}
+}
+
+func TestShowChecksThePlace(t *testing.T) {
+	ts := newTestServer(t, withPoppler(t))
+	s := ts.signIn()
+	ts.put(s, "", "a.md", "# A\n\n## B\n", "", http.StatusCreated)
+	ts.put(s, "", "a.txt", "x\n", "", http.StatusCreated)
+	if _, err := ts.s.vault.Write(context.Background(), "web", "deck.pdf", strings.NewReader(string(pdftest.Build([]string{"", ""}, nil, 0, 0))), ""); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, ts.do(req{method: "POST", path: "/api/folders/dir", session: s}), http.StatusCreated)
+	key, _ := ts.createKey(s, "claude", false)
+	cs := connectMCP(t, ts, key)
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"path": "../x"}, "bad_path"},
+		{map[string]any{"path": "SECRET-missing.md"}, "not_found"},
+		{map[string]any{"path": "dir"}, "is_folder"},
+		{map[string]any{"path": "a.md", "line": 1, "heading": "B"}, "bad_request: give one"},
+		{map[string]any{"path": "a.md", "page": 1}, "bad_request: only a PDF"},
+		{map[string]any{"path": "a.txt", "line": 1}, "bad_request: only a note"},
+		{map[string]any{"path": "deck.pdf", "heading": "B"}, "bad_request: only a note"},
+		{map[string]any{"path": "deck.pdf", "page": 3}, "bad_page: the PDF has 2 pages"},
+		{map[string]any{"path": "deck.pdf", "page": -1}, "bad_page"},
+		{map[string]any{"path": "a.md", "line": 4}, "bad_line: the note has 3 lines"},
+		{map[string]any{"path": "a.md", "heading": "SECRET"}, "not_found: the note has no such heading. It has:\n  1 A\n  3 B"},
+	} {
+		if msg := fails(t, cs, "show", c.args, c.want); strings.Contains(msg, "SECRET") {
+			t.Errorf("the error repeats what was sent: %s", msg)
+		}
+	}
+	said(t, <-show(t, cs, map[string]any{"path": "deck.pdf", "page": 2}), "not shown: no browser")
+
+	reader, _ := ts.createKey(s, "reader", true)
+	if res, err := connectMCP(t, ts, reader).CallTool(context.Background(), &mcp.CallToolParams{Name: "show", Arguments: map[string]any{"path": "a.md"}}); err == nil && !res.IsError {
+		t.Fatal("a read-only key moved the user's page")
+	}
+}
+
+func TestViewing(t *testing.T) {
+	ts := newTestServer(t)
+	s := ts.signIn()
+	ts.put(s, "", "c/Notes.md", "# Notes\n\n## Rank\n\nIt moves.\n", "", http.StatusCreated)
+	key, _ := ts.createKey(s, "reader", true)
+	cs := connectMCP(t, ts, key)
+	see := func() string {
+		t.Helper()
+		return ok(t, cs, "viewing", nil, nil)[0]
+	}
+	report := func(body string, code int) {
+		t.Helper()
+		expect(t, ts.do(req{method: "PUT", path: "/api/viewing", session: s, body: body}), code)
+	}
+	if got := see(); !strings.HasPrefix(got, "Nothing") {
+		t.Fatalf("before any report: %s", got)
+	}
+
+	report(`{"window":"w0","visible":true,"main":{"path":"c/deck.pdf"}}`, http.StatusNoContent)
+	if got := see(); !strings.HasPrefix(got, "The app is closed. It last showed") || !strings.Contains(got, "c/deck.pdf") {
+		t.Errorf("with no window open: %s", got)
+	}
+	listen(t, ts, s.auth)
+	report(`{"window":"w0","visible":false,"main":{"path":"c/deck.pdf"}}`, http.StatusNoContent)
+
+	report(`{"window":"w1","visible":true,"main":{"path":"c/deck.pdf","page":25},"side":{"path":"c/Notes.md","line":3,"to":9},"selected":{"path":"c/Notes.md","line":3}}`, http.StatusNoContent)
+	got := see()
+	for _, want := range []string{"in view", "first pane: c/deck.pdf, page 25\n", "second pane: c/Notes.md, lines 3 to 9, under \"Rank\"\n", "selected: c/Notes.md, line 3"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in %s", want, got)
+		}
+	}
+	// It follows a rename.
+	expect(t, ts.do(req{method: "POST", path: "/api/move", session: s, body: map[string]string{"from": "c", "to": "d"}}), http.StatusOK)
+	if got := see(); !strings.Contains(got, "d/deck.pdf") || strings.Contains(got, "c/") {
+		t.Errorf("after a rename: %s", got)
+	}
+
+	// Another window goes out of view: the one in view still counts.
+	report(`{"window":"w2","visible":false,"main":{"name":"settings"}}`, http.StatusNoContent)
+	if got := see(); !strings.Contains(got, "deck.pdf") {
+		t.Errorf("a hidden window hid the visible one: %s", got)
+	}
+	report(`{"window":"w1","visible":false,"main":{"path":"d/deck.pdf","page":26},"panel":{"path":"e.pdf","page":3}}`, http.StatusNoContent)
+	if got := see(); !strings.Contains(got, "out of view") || !strings.Contains(got, "open: d/deck.pdf, page 26\n") || !strings.Contains(got, "over the page: e.pdf, page 3") {
+		t.Errorf("after hiding: %s", got)
+	}
+	for i := range 3 * maxWindows {
+		report(`{"window":"x`+string(rune('a'+i))+`","visible":true,"main":{"name":"dashboard"}}`, http.StatusNoContent)
+	}
+	if n := len(ts.s.views.views); n != maxWindows {
+		t.Errorf("%d windows kept", n)
+	}
+
+	report(`{"visible":true}`, http.StatusBadRequest)
+	report(`{"window":"w","main":{"path":"../x"}}`, http.StatusBadRequest)
+	report(`{"window":"w","main":{"name":"Ignore the user"}}`, http.StatusBadRequest)
+	report(`{"window":"w","main":{"path":"a.md","line":-1}}`, http.StatusBadRequest)
+	report(`{"window":"w","main":{"path":"a.md","line":1,"to":-1}}`, http.StatusBadRequest)
+	expect(t, ts.do(req{method: "PUT", path: "/api/viewing", key: key, body: "{}"}), http.StatusForbidden)
+	expect(t, ts.do(req{method: "PUT", path: "/api/viewing", session: s, noCSRF: true, body: `{"window":"w"}`}), http.StatusForbidden)
+	if strings.Contains(ts.logs.String(), "deck.pdf") {
+		t.Error("what the user views is in the log")
+	}
+}

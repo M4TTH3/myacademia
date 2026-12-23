@@ -1,5 +1,5 @@
 // One EventSource on /api/events for the whole app. After a dropped connection views get a
-// "reconnect", since the stream has no replay.
+// "reconnect", since the stream has no replay. What Claude asks to show comes this way too.
 
 import { useEffect, useRef } from "react";
 import { parentOf } from "./paths.ts";
@@ -17,6 +17,14 @@ export type VaultEvent = { type: "change"; change: Change } | { type: "reconnect
 type Listener = (e: VaultEvent) => void;
 
 const listeners = new Set<Listener>();
+
+/** Claude asks to show the file at path. See lib/show.ts. */
+export interface Show {
+  id: string;
+  path: string;
+}
+const showers = new Set<(s: Show) => void>();
+let latest: Show | null = null; // one that came before anything listened
 let source: EventSource | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let dropped = false;
@@ -49,6 +57,14 @@ export function connectEvents() {
     }
     emit({ type: "change", change });
   });
+  es.addEventListener("show", (m) => {
+    try {
+      latest = JSON.parse((m as MessageEvent).data) as Show;
+    } catch {
+      return;
+    }
+    for (const fn of showers) fn(latest);
+  });
   es.addEventListener("error", () => {
     dropped = true;
     // The browser retries by itself until it gives up (CLOSED, say a 503 after a restart).
@@ -65,6 +81,16 @@ export function disconnectEvents() {
   source?.close();
   source = null;
   dropped = false;
+  latest = null;
+}
+
+/** Calls fn with each thing Claude asks to show, the last one first. */
+export function onShow(fn: (s: Show) => void): () => void {
+  showers.add(fn);
+  if (latest) fn(latest);
+  return () => {
+    showers.delete(fn);
+  };
 }
 
 /** Calls fn for every vault event until the returned function is called. */
