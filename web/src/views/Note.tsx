@@ -15,7 +15,7 @@ import { draftOf, dropDraft, keepDraft, lasts, useDraft, type Draft } from "../l
 import { touches, useVaultEvents } from "../lib/events.ts";
 import { lazyModule, useModule } from "../lib/lazy.ts";
 import { sessionUrl, useTouching } from "../lib/sessions.ts";
-import { editingIn, editorLocator, noteLocator, showLine, usePlace } from "../lib/tabs.ts";
+import { editingIn, editorLocator, noteLocator, reveal, showLine, usePlace } from "../lib/tabs.ts";
 import { baseName, fileUrl, joinPath, kindOf, lineOf, parentOf, slugify } from "../lib/paths.ts";
 import { fullTime } from "../lib/time.ts";
 import { parse } from "../markdown/parse.ts";
@@ -111,7 +111,10 @@ function ReadNote({ file, hash, reload, edit, refused }: {
     const line = lineOf(hash);
     if (line) return showLine(scroller, content, loc, line);
     const find = (id: string) => scroller.querySelector<HTMLElement>("#" + CSS.escape(id));
-    (find(hash) ?? find(slugify(hash)))?.scrollIntoView({ block: "start" });
+    const el = find(hash) ?? find(slugify(hash));
+    if (!el) return;
+    reveal(el);
+    el.scrollIntoView({ block: "start" });
   }, [hash, scroller, content, loc]);
 
   // Otherwise back where it was left.

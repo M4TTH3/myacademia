@@ -2,6 +2,7 @@
 // messages, so the editor and the MCP tools say the same thing. Both read the plugins from one table.
 
 import table from "../../../internal/syntax/plugins.json" with { type: "json" };
+import { readDiagram } from "./diagram.ts";
 
 export type Form = "inline" | "fence" | "container";
 
@@ -40,6 +41,7 @@ const bodies: Record<string, (b: string) => boolean> = {
 
 function checkBody(p: Plugin, c: Call): string {
   if (p.body === "schedule") return checkSchedule(c, p.usage);
+  if (p.body === "diagram") return readDiagram(c.body).err;
   if (!p.body || bodies[p.body](c.body)) return "";
   return p.problem!.replace("BODY", () => c.body);
 }
@@ -320,6 +322,7 @@ export const msg = {
   infoTwice: "the course already has a {schedule:info} block",
   weightPlace: "{weight} goes on a deadline: a task line in a :::{schedule:course} block",
   weightTwice: "a deadline counts toward one weight row",
+  stepCount: "{steps} holds 1 to 12 steps, each a :::{step} Title block",
   weightNoRows: "the course has no weight rows. Add weight lines to its {schedule:info} block",
   dateBelow: (name: string) => `{${name}} goes on the first line of its task`,
   dateTwice: (name: string) => `a task has one {${name}}`,

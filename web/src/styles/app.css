@@ -225,6 +225,43 @@ li.task.is-done>.task-body>.task-text{text-decoration:line-through;text-decorati
 .box.is-on .box-in{border-color:var(--mark)}
 .box-in>:first-child{margin-top:0}
 .box-in>:last-child,.box-in>:last-child>.math-display:last-child{margin-bottom:0}
+/* an answer in steps: what they share, a strip of buttons, and the text of the one picked. The
+   texts lie in one grid cell, so the height is the tallest one's. */
+.steps{margin:0 0 1.3em}
+.steps-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(6.25rem,45%),1fr));gap:.5rem;margin:0 0 .75rem}
+.steps-strip>button{padding:.45rem .65rem;border:1px solid var(--line-2);border-radius:8px;background:none;text-align:left;font-size:.8125rem;line-height:1.35;color:var(--ink-2);cursor:pointer}
+.steps-strip>button:hover{background:var(--hover);color:var(--ink)}
+.steps-strip>[aria-selected=true]{background:var(--mark-soft);border-color:var(--mark);color:var(--mark)}
+.steps-text{display:grid}
+.step{grid-area:1/1;min-width:0}
+.step.is-off{visibility:hidden}
+.step>div>:last-child{margin-bottom:0}
+.step-title{font-weight:550}
+
+/* a drawing: lines in grey, or in the hue its class names. --k is the colour and --t its text. */
+.diagram{margin:0 0 1.3em;overflow-x:auto}
+.diagram svg{display:block;width:100%;height:auto;margin:0 auto;font-family:var(--sans);--k:var(--ink-3);--t:var(--ink);--w:1.25}
+.diagram :is(circle,ellipse,rect,polygon){fill:color-mix(in oklab,var(--k) 13%,var(--paper));stroke:var(--k);stroke-width:var(--w)}
+.diagram :is(path,line,polyline){fill:none;stroke:var(--k);stroke-width:var(--w);stroke-linecap:round;stroke-linejoin:round}
+.diagram .area{fill:color-mix(in oklab,var(--k) 22%,transparent);stroke:none}
+.diagram .dashed{stroke-dasharray:5 5}
+.diagram text{fill:var(--t);font-size:15px}
+.diagram .small{font-size:12.5px}
+.diagram .bold{font-weight:600}
+.diagram .mono{font-family:var(--mono)}
+.diagram :is(.blue,.teal,.amber,.red,.purple){--k:oklch(var(--course-l) var(--course-c) var(--h));--t:color-mix(in oklab,var(--k) 62%,var(--ink))}
+.diagram .blue{--h:255}
+.diagram .teal{--h:170}
+.diagram .amber{--h:65}
+.diagram .red{--h:22}
+.diagram .purple{--h:305}
+.diagram .hot{--k:var(--mark);--t:var(--mark);--w:2.5}
+.diagram text.hot,.diagram .hot text{font-weight:600}
+.diagram .faint{--t:var(--ink-2)}
+.diagram marker path{fill:var(--k);stroke:none}
+.diagram svg :not(marker *){transition:opacity .35s,visibility .35s,fill .35s,stroke .35s,stroke-width .35s}
+.diagram .is-off{opacity:0;visibility:hidden}
+
 .prose .questions{list-style:none;padding:0}
 .prose .questions li+li{margin-top:.35rem}
 .questions a{display:grid;grid-template-columns:1.5rem minmax(0,1fr);text-decoration:none}

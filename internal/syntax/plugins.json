@@ -62,6 +62,25 @@
     "place": "a box goes directly inside a :::{question} block",
     "usage": ":::{box} around one idea, directly inside a :::{question} block, ended by :::"
   },
+  "steps": {
+    "forms": {"container": [""]},
+    "usage": ":::{steps} around a ```{diagram} the steps share and a :::{step} Title block for each, ended by :::"
+  },
+  "step": {
+    "forms": {"container": [""]},
+    "arg": true,
+    "title": "the step has no title. Write :::{step} Split over links",
+    "in": "steps",
+    "place": "a step goes directly inside a :::{steps} block",
+    "usage": ":::{step} A short title, directly inside a :::{steps} block, ended by :::"
+  },
+  "diagram": {
+    "forms": {"fence": [""]},
+    "arg": true,
+    "title": "the diagram has no label. Write ```{diagram} Four pages and their rank",
+    "usage": "a ```{diagram} What it shows block, holding one <svg> element",
+    "body": "diagram"
+  },
   "schedule": {
     "forms": {"fence": ["list", "info"], "container": ["course"]},
     "attrs": {"code": "^[A-Za-z0-9][A-Za-z0-9-]{0,19}$"},

@@ -33,6 +33,7 @@ type containerNode struct {
 	colons int
 	closed bool
 	end    int // where the closing line starts
+	node   int // its place in Doc.Nodes, once walked
 }
 
 func (n *containerNode) Kind() ast.NodeKind         { return kindContainer }

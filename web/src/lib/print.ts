@@ -21,7 +21,7 @@ function subscribe(fn: () => void) {
   };
 }
 
-/** Whether every slide is to be drawn, for the printer. */
+/** Whether every slide and step is to be drawn, for the printer. */
 export const usePrinting = () => useSyncExternalStore(subscribe, () => printing, () => printing);
 
 /** Prints the page once its slides and images are there. */
@@ -51,7 +51,10 @@ function openCallouts() {
 
 /** Readies the page for the browser's own print command too. */
 export function watchPrinting() {
-  window.addEventListener("beforeprint", openCallouts);
+  window.addEventListener("beforeprint", () => {
+    openCallouts();
+    set(true); // so steps are all drawn
+  });
   window.addEventListener("afterprint", () => {
     for (const d of opened) d.open = false;
     opened = [];

@@ -4,10 +4,12 @@ import type { Token } from "markdown-it";
 import { Fragment, memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SourceRef } from "../app/context.tsx";
 import { Code } from "../components/Code.tsx";
+import { Diagram } from "../components/Diagram.tsx";
 import { Icon, kindIcon } from "../components/Icon.tsx";
 import { TeX } from "../components/Math.tsx";
 import { PdfPage, usePdf } from "../components/Pdf.tsx";
 import { Box, Question } from "../components/Question.tsx";
+import { Steps, type Step } from "../components/Steps.tsx";
 import { api, type CourseLink } from "../lib/api.ts";
 import { affects, useVaultEvents } from "../lib/events.ts";
 import type { LinkIndex } from "../lib/links.ts";
@@ -107,7 +109,26 @@ function align(t: Token): string | undefined {
   return undefined;
 }
 
-const containers = new Set(["callout", "schedule", "question", "box"]);
+const containers = new Set(["callout", "schedule", "question", "box", "steps", "step"]);
+
+const isStep = (n: Node | Token): n is Node => isNode(n) && n.token.type === "call_open" && meta<CallMeta>(n.token).call.name === "step";
+
+/** A block's title and what is under it. An empty block with no title has no children. */
+function titled(n: Node): [Node | null, (Node | Token)[]] {
+  const [first, ...rest] = n.children;
+  return first !== undefined && isNode(first) && first.token.type === "call_title_open" ? [first, rest] : [null, n.children];
+}
+
+function stepOf(n: Node, o: RenderOptions): Step {
+  const [title, body] = titled(n);
+  const { call, problem } = meta<CallMeta>(n.token);
+  const why = call.err || problem;
+  return {
+    title: title ? blocks(title.children, o) : "No title",
+    line: lineOf(n.token, o),
+    body: <>{why && <Problem message={why} />}{blocks(body, o)}</>,
+  };
+}
 
 /** What follows "Source:" in a paragraph that starts with it, else null. */
 function sourceOf(n: Node | Token | undefined): Token[] | null {
@@ -140,11 +161,9 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
       return <blockquote key={key} data-line={line}>{kids()}</blockquote>;
     case "call_open": {
       const { call, problem, question, box } = meta<CallMeta>(t);
-      const [first, ...rest] = n.children;
-      // An empty block with no title has no children.
-      const hasTitle = first !== undefined && isNode(first) && first.token.type === "call_title_open";
-      const title = hasTitle ? blocks(first.children, o) : null;
-      const body = blocks(hasTitle ? rest : n.children, o);
+      const [head, rest] = titled(n);
+      const title = head && blocks(head.children, o);
+      const body = blocks(rest, o);
       const note = problem && <Problem message={problem} />;
       const err = call.err || (!containers.has(call.name) ? `{${callName(call)}} has no view here` : "");
       if (err) {
@@ -165,6 +184,10 @@ function blockNode(n: Node, o: RenderOptions, key: number, taskText: boolean): R
         );
       }
       if (call.name === "box") return <Box key={key} cell={cell} line={line}>{note}{body}</Box>;
+      if (call.name === "steps") {
+        const shared = blocks(rest.filter((c) => !isStep(c)), o);
+        return <Steps key={key} line={line} shared={<>{note}{shared}</>} steps={rest.filter(isStep).map((c) => stepOf(c, o))} />;
+      }
       if (call.name === "schedule") {
         return <CourseBlock key={key} code={attrOf(call, "code")} title={title} line={line}>{note}{body}</CourseBlock>;
       }
@@ -336,7 +359,7 @@ function CallLink({ body, o }: { body: string; o: RenderOptions }) {
 
 function CallFence({ c, source, line, shown, o }: { c: CallMeta; source: string; line?: number; shown: boolean; o: RenderOptions }) {
   const { call } = c;
-  const err = call.err || (call.name !== "math" && call.name !== "schedule" ? `{${callName(call)}} has no view here` : "");
+  const err = call.err || (!["math", "schedule", "diagram"].includes(call.name) ? `{${callName(call)}} has no view here` : "");
   if (err) {
     return (
       <Problem message={err} line={line}>
@@ -345,6 +368,7 @@ function CallFence({ c, source, line, shown, o }: { c: CallMeta; source: string;
     );
   }
   if (call.name === "math") return <TeX tex={call.body} display line={line} />;
+  if (call.name === "diagram") return <Diagram body={call.body} label={call.arg} line={line} />;
   if (call.command === "info") {
     const { info } = parseInfo(call.body);
     return (

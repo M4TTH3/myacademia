@@ -1,0 +1,28 @@
+{
+  "every": {"class": "class", "transform": "transform", "opacity": "number", "data-step": "steps", "data-hot": "steps"},
+  "elements": {
+    "svg": {"holds": "parts", "attrs": {"viewBox": "viewBox", "xmlns": "xmlns"}},
+    "g": {"holds": "parts", "attrs": {"text-anchor": "anchor", "dominant-baseline": "baseline"}},
+    "path": {"attrs": {"d": "path"}},
+    "circle": {"attrs": {"cx": "number", "cy": "number", "r": "number"}},
+    "ellipse": {"attrs": {"cx": "number", "cy": "number", "rx": "number", "ry": "number"}},
+    "rect": {"attrs": {"x": "number", "y": "number", "width": "number", "height": "number", "rx": "number", "ry": "number"}},
+    "line": {"attrs": {"x1": "number", "y1": "number", "x2": "number", "y2": "number"}},
+    "polyline": {"attrs": {"points": "points"}},
+    "polygon": {"attrs": {"points": "points"}},
+    "text": {"holds": "text", "attrs": {"x": "number", "y": "number", "dx": "number", "dy": "number", "text-anchor": "anchor", "dominant-baseline": "baseline"}},
+    "tspan": {"holds": "text", "attrs": {"x": "number", "y": "number", "dx": "number", "dy": "number"}}
+  },
+  "values": {
+    "number": {"pattern": "^-?([0-9]{1,5}(\\.[0-9]{1,4})?|\\.[0-9]{1,4})$", "like": "24"},
+    "points": {"pattern": "^[-0-9., \\n\\t]+$", "like": "0,0 40,20 80,0"},
+    "path": {"pattern": "^[MmLlHhVvCcSsQqTtAaZz0-9eE+., \\n\\t-]+$", "like": "M10 20L90 20"},
+    "transform": {"pattern": "^(translate|rotate|scale)\\([-0-9., ]+\\)( (translate|rotate|scale)\\([-0-9., ]+\\))*$", "like": "translate(40 20)"},
+    "steps": {"pattern": "^[1-9][0-9]?(-([1-9][0-9]?)?)?$", "like": "2, 2- or 2-3"},
+    "viewBox": {"pattern": "^-?[0-9]{1,5} -?[0-9]{1,5} [1-9][0-9]{0,4} [1-9][0-9]{0,4}$", "like": "0 0 640 260"},
+    "xmlns": {"pattern": "^http://www\\.w3\\.org/2000/svg$", "like": "http://www.w3.org/2000/svg"},
+    "anchor": {"pattern": "^(start|middle|end)$", "like": "middle"},
+    "baseline": {"pattern": "^(auto|middle|central|hanging)$", "like": "central"}
+  },
+  "classes": ["blue", "teal", "amber", "red", "purple", "arrow", "both", "dashed", "area", "small", "bold", "mono", "faint"]
+}

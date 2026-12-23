@@ -18,7 +18,7 @@ import (
 
 const (
 	fuzzSeed  = 489
-	fuzzNotes = 600
+	fuzzNotes = 800
 	fuzzFile  = "testdata/fuzz.json"
 )
 
@@ -42,26 +42,35 @@ var (
 		"weightW:WAW|W5%", "link: L | https://x.com", "link: L | javascript:x", "- [ ] A1 {weight}`A`", "- [ ] t {weight}`B` {weight}`A`",
 		"```{schedule:info}\nweight: A | 50%\nlink: L | https://x.com\n```", "```{schedule:info}\nweight: B | 5%\n```",
 		":::{question} Why {math}`d`?", ":::{question}", ":::{questionW}W", "::::{question}WQ", ":::{box}", ":::{box}", ":::{box} T", "::::{box}",
-		":::{box}\nword\n:::"}
+		":::{box}\nword\n:::", ":::{steps}", ":::{step} S", ":::{step} S\nword\n:::", ":::{step}", "```{diagram}"}
+	// Diagrams are made of these, in an svg or not, and often shared by steps.
+	fuzzSVG = []string{"<g>", "</g>", "<g class=\"blue\">", "<circle cx=\"1\" cy=\"2\" r=\"3\"/>", "<circle r=\"1|2\"/>", "<circle r=\"1|2|3\" />",
+		"<rect\n x=\"1\"\n/>", "<path d=\"M1 2L3 4\" class=\"arrow dashed\"/>", "<path d=\"url(x)\"/>", "<line x1=\"-1.5\" y2=\".5\"></line>",
+		"<text x=\"1\">", "</text>", "word", "a &amp; b &lt;", "&nbsp;", "&", "<text>one</text>", "<text>a<tspan dy=\"4\">b</tspan></text>", "<tspan>",
+		"<text data-step=\"2\">x</text>", "<g data-step=\"1-\" data-hot=\"1-2\">", "<g data-step=\"3-2\"/>", "<g data-hot=\"2\"/>", "<g data-step=\"0\"/>",
+		"<image/>", "<script>", "<rect fill=\"red\"/>", "<rect style=\"x\"/>", "<rect onclick=\"x\"/>", "<g class=\"nope\"/>", "<g class=\"W\"/>", "<rect x='1'/>",
+		"<rect x=\"1\" x=\"2\"/>", "<!-- c -->", "<svg viewBox=\"0 0 1 1\">", "</svg>", "<", ">", "W", "<gW/>", "<rect x=\"1W\"/>", "<rectWx=\"1\"/>", "\n", "  ", "<Circle/>"}
 	// A note is put in one of these this often, so calls meet one.
 	fuzzAround = []string{":::{schedule:course code=CS451} Name", ":::{schedule:course code=CS480}", ":::{question} Q", "::::{question} Q"}
 	// Whitespace the two languages could treat apart: W in a piece becomes one.
 	fuzzSpaces = []string{"\u00a0", "\u0085", "\ufeff", "\u2028", "\u3000", "\u2003", "\v", "\f", "\u200b", " ", "\t"}
 )
 
+// fuzzSpace makes each W in s one of the odd spaces.
+func fuzzSpace(r *rand.Rand, s string) string {
+	var b strings.Builder
+	for _, c := range s {
+		if c == 'W' {
+			b.WriteString(fuzzSpaces[r.IntN(len(fuzzSpaces))])
+		} else {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
 func fuzzNote(r *rand.Rand) string {
 	pick := func(a []string) string { return a[r.IntN(len(a))] }
-	space := func(s string) string {
-		var b strings.Builder
-		for _, c := range s {
-			if c == 'W' {
-				b.WriteString(pick(fuzzSpaces))
-			} else {
-				b.WriteRune(c)
-			}
-		}
-		return b.String()
-	}
 	var lines []string
 	for range 1 + r.IntN(8) {
 		if r.Float64() < 0.45 {
@@ -81,7 +90,24 @@ func fuzzNote(r *rand.Rand) string {
 	if r.Float64() < 0.1 {
 		src = "---W\ntitle: x\n---\n" + src
 	}
-	return space(src)
+	return fuzzSpace(r, src)
+}
+
+// fuzzDiagram is a note with a diagram, half the time in steps.
+func fuzzDiagram(r *rand.Rand) string {
+	var b strings.Builder
+	for range r.IntN(5) {
+		b.WriteString(fuzzSVG[r.IntN(len(fuzzSVG))])
+	}
+	body := b.String()
+	if r.Float64() < 0.9 {
+		body = "<svg viewBox=\"0 0 9 9\">\n" + body + "</svg>"
+	}
+	src := "```{diagram} D\n" + body + "\n```\n"
+	if r.Float64() < 0.5 {
+		src = ":::{steps}\n" + src + strings.Repeat(":::{step} S\n:::\n", r.IntN(4)) + ":::\n"
+	}
+	return fuzzSpace(r, src)
 }
 
 func TestFuzzCorpus(t *testing.T) {
@@ -91,6 +117,9 @@ func TestFuzzCorpus(t *testing.T) {
 		b.WriteString("[\n")
 		for i := range fuzzNotes {
 			src := fuzzNote(r)
+			if i%4 == 3 {
+				src = fuzzDiagram(r)
+			}
 			d := parsed(src)
 			c := testCase{Name: fmt.Sprintf("fuzz %d", i), Src: src, Nodes: d.Nodes, Problems: d.Problems}
 			var line bytes.Buffer

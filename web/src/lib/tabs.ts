@@ -230,9 +230,10 @@ export interface Locator {
 
 const shown = (r: DOMRect) => r.width > 0 || r.height > 0;
 
-/** A rendered note, whose blocks carry data-line. Their tops grow in document order. */
+/** A rendered note, whose blocks carry data-line. Their tops grow in document order, but for the
+ * steps that are not shown. */
 export function noteLocator(content: HTMLElement): Locator {
-  const blocks = () => content.querySelectorAll<HTMLElement>("[data-line]");
+  const blocks = () => content.querySelectorAll<HTMLElement>("[data-line]:not(.step.is-off *)");
   return {
     at(y) {
       let line = 0;
@@ -304,6 +305,14 @@ export function restore(scroller: HTMLElement, loc: Locator | typeof byFraction,
   return stop;
 }
 
+/** Opens the folded blocks el is in, and the step. */
+export function reveal(el: Element) {
+  for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+  for (let s = el.closest(".step"); s; s = s.parentElement?.closest(".step") ?? null) {
+    document.getElementById(s.getAttribute("aria-labelledby")!)?.click();
+  }
+}
+
 /** Goes to a source line in a rendered note, opening what is folded over it, and marks its block for a moment. */
 export function showLine(scroller: HTMLElement, content: HTMLElement, loc: Locator, line: number): () => void {
   let block: HTMLElement | undefined;
@@ -311,7 +320,9 @@ export function showLine(scroller: HTMLElement, content: HTMLElement, loc: Locat
     if (Number(el.dataset.line) > line) break;
     block = el;
   }
-  for (let d = block?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  if (block) reveal(block);
+  // A line in a step is shown with the picture over it.
+  for (let s = block?.closest<HTMLElement>(".steps"); s; s = s.parentElement?.closest<HTMLElement>(".steps")) line = Number(s.dataset.line);
   block?.classList.add("is-found");
   const above = 16; // a little space over it
   const top = (at: Spot) => {

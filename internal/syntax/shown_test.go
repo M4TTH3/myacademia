@@ -63,6 +63,15 @@ func TestShown(t *testing.T) {
 	}
 }
 
+// A diagram is its words, each on its own line, and a refused one its source.
+func TestShownDiagram(t *testing.T) {
+	src := "> ```{diagram} Four pages\n> <svg viewBox=\"0 0 9 9\">\n>   <text\n> x=\"1\">A &amp; B</text><text>C<tspan>D</tspan></text>\n> </svg>\n> ```\nx\n\n```{diagram} Bad\n<svg/>\n```\n"
+	want := ">  Four pages\n> \n\n A & B  CD \n\n> \nx\n\n Bad\n<svg/>\n\n"
+	if d := Parse(src); d.Shown != want {
+		t.Errorf("shown:\n%q\nwant\n%q", d.Shown, want)
+	}
+}
+
 func TestQuestions(t *testing.T) {
 	src := strings.Join([]string{
 		"# Notes",                               // 1

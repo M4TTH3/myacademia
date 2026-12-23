@@ -17,6 +17,7 @@ type InlineRule = (state: StateInline, silent: boolean) => boolean;
 type BlockRule = (state: StateBlock, startLine: number, endLine: number, silent: boolean) => boolean;
 import { slugify } from "../lib/paths.ts";
 import { attrOf, check, clip, misplaced, msg, parseHeader, parseInfo, splitWiki, target, type Call } from "./plugins.ts";
+import { fit, readDiagram } from "./diagram.ts";
 import { column, Inside, maxDepth, Reader } from "./closing.ts";
 
 export interface TaskInfo {
@@ -620,6 +621,9 @@ function lineCalls(env: ParseEnv, inline: Token, base: number): void {
   visit(inline.children ?? []);
 }
 
+/** How many steps a {steps} block takes. */
+const maxSteps = 12;
+
 /** Where a call is, for the checks that need the calls around it. */
 interface Site {
   cm: CallMeta;
@@ -627,13 +631,15 @@ interface Site {
   course: number;  // the site of the course it is in, -1 if none
   top: boolean;    // a block at the top level of the note
   in: string;      // the plugin whose block it is directly in, "note" at the top level
+  of: number;      // the site of that block, -1 if none
   task: boolean;   // an inline call on a task's first line, not in an image
   below: boolean;  // an inline call further down in a task's list item, not in an image
 }
 
 const isCourse = (c: Call) => c.form === "container" && c.name === "schedule" && c.command === "course";
 
-/** After inline parsing, as in Go: a question, box and the like are where they go, a course is at the top level with a code no other course has,
+/** After inline parsing, as in Go: a question, box and the like are where they go, a diagram fits
+ * the steps that share it, a course is at the top level with a code no other course has,
  * each course has at most one info block, a task has its dates once, on its first line, and a
  * weight on a deadline names a row of its course. A course's rows may come after its deadlines, so
  * weights are checked last. */
@@ -643,15 +649,15 @@ function courses(state: StateCore): void {
   const sites: Site[] = [];
   let course = -1;
   const items: boolean[] = []; // the list items around, and whether each is a task or in one
-  const open: string[] = [];   // the blocks around: the plugin of each that is a call's
-  const around = () => (open.length ? open[open.length - 1] : "note");
+  const open: { in: string; of: number }[] = []; // the blocks around: the plugin of each that is a call's, and its site
+  const around = () => open[open.length - 1] ?? { in: "note", of: -1 };
   const visit = (children: Token[], taskLine: number, image: boolean) => {
     for (const c of children) {
       if (c.type === "image" && c.children) visit(c.children, taskLine, true);
       if (c.type !== "call") continue;
       const cm = meta<CallMeta>(c);
       const first = taskLine > 0 && cm.line === taskLine;
-      sites.push({ cm, text: c.content, course, top: false, in: "", task: first && !image, below: !first && !image && !!items[items.length - 1] });
+      sites.push({ cm, text: c.content, course, top: false, in: "", of: -1, task: first && !image, below: !first && !image && !!items[items.length - 1] });
     }
   };
   for (const t of state.tokens) {
@@ -660,17 +666,17 @@ function courses(state: StateCore): void {
     else if (t.type === "list_item_close") items.pop();
     else if (t.type === "call_open") {
       const cm = meta<CallMeta>(t);
-      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, in: around(), task: false, below: false });
+      sites.push({ cm, text: cm.text ?? "", course, top: t.level === 0, ...around(), task: false, below: false });
       if (t.level === 0 && isCourse(cm.call)) course = sites.length - 1;
     } else if (t.type === "call_close" && t.level === 0) {
       course = -1;
     } else if (t.type === "call_fence") {
       const cm = meta<CallMeta>(t);
-      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, in: around(), task: false, below: false });
+      sites.push({ cm, text: lineText(lines, cm.line - 1), course, top: t.level === 0, ...around(), task: false, below: false });
     } else if (t.type === "inline" && t.children) {
       visit(t.children, t.meta?.task && t.map ? t.map[0] + 1 : 0, false);
     }
-    if (t.nesting > 0) open.push(t.type === "call_open" ? meta<CallMeta>(t).call.name : "");
+    if (t.nesting > 0) open.push(t.type === "call_open" ? { in: meta<CallMeta>(t).call.name, of: sites.length - 1 } : { in: "", of: -1 });
   }
   const fail = (s: Site, message: string) => {
     s.cm.call.err = message;
@@ -681,6 +687,21 @@ function courses(state: StateCore): void {
     if (message) fail(s, message);
   }
   number(state.tokens);
+  const steps = new Map<number, number>(); // how many each block has, by its site
+  for (const s of sites) {
+    const c = s.cm.call;
+    if (c.form === "container" && c.name === "step" && s.in === "steps") steps.set(s.of, (steps.get(s.of) ?? 0) + 1);
+  }
+  sites.forEach((s, i) => {
+    const c = s.cm.call;
+    const n = steps.get(i) ?? 0;
+    if (c.err) return;
+    if (c.name === "steps" && (n === 0 || n > maxSteps)) fail(s, msg.stepCount);
+    else if (c.name === "diagram") {
+      const message = fit(readDiagram(c.body), steps.get(s.of) ?? 0);
+      if (message) fail(s, message);
+    }
+  });
   const info = new Map<number, { bad: boolean; rows: Set<string> }>();
   const codes = new Set<string>();
   for (const s of sites) {

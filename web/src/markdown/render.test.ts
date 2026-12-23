@@ -70,6 +70,46 @@ test("a question shows its number, title and source, with its boxes under it", (
   assert.doesNotMatch(draw(src), /tabindex|aria-label="Question/);
 });
 
+const stepped = `:::{steps}
+\`\`\`{diagram} Rank & links
+<svg viewBox="0 0 450 220">
+  <line class="arrow" x1="1" y1="2" x2="30|40" y2="4" data-hot="2"/>
+  <g class="teal"><path class="both dashed" d="M0 0L1 1"/></g>
+  <circle r="31|47" cx="5" cy="5"/>
+  <text x="1" y="2" data-step="2" text-anchor="middle">A &amp; B &lt;c></text>
+</svg>
+\`\`\`
+:::{step} Start {math}\`x\`
+One.
+:::
+:::{step} Then
+Two.
+:::
+:::
+`;
+
+test("steps share a picture, drawn at the first one", () => {
+  const html = draw(stepped);
+  assert.match(html, /<div class="steps" data-line="1"><div class="diagram" data-line="2"><svg viewBox="0 0 450 220" role="img" aria-label="Rank &amp; links"/);
+  assert.match(html, /<line x1="1" y1="2" y2="4" x2="30" class="arrow" marker-end="url\(#(arrow\w+)-plain\)"><\/line>/);
+  assert.match(html, /<g class="teal"><path d="M0 0L1 1" class="both dashed" marker-end="url\(#(arrow\w+)-teal\)" marker-start="url\(#\1-teal\)"><\/path><\/g>/);
+  assert.match(html, /<circle cx="5" cy="5" r="31"><\/circle>/);
+  assert.match(html, /<text x="1" y="2" text-anchor="middle" class="is-off">A &amp; B &lt;c&gt;<\/text>/);
+  // A tab for each, the first picked, and its text.
+  const tabs = [...html.matchAll(/<button type="button" role="tab" id="([^"]*)" aria-controls="([^"]*)" aria-selected="(\w+)" tabindex="(-?\d)">/g)];
+  assert.deepEqual(tabs.map((m) => [m[3], m[4]]), [["true", "0"], ["false", "-1"]]);
+  const panels = [...html.matchAll(/<div class="(step[^"]*)" role="tabpanel" id="([^"]*)" aria-labelledby="([^"]*)"><div data-line="(\d+)">/g)];
+  assert.deepEqual(panels.map((m) => [m[1], m[2], m[3], m[4]]), [["step", tabs[0][2], tabs[0][1], "10"], ["step is-off", tabs[1][2], tabs[1][1], "13"]]);
+});
+
+test("a diagram that is refused is not drawn", () => {
+  for (const bad of ['<image href="x"/>', '<rect onclick="x()"/>', '<rect data-step="1"/>', "<script>x</script>"]) {
+    const html = draw(`\`\`\`{diagram} D\n<svg viewBox="0 0 9 9">${bad}</svg>\n\`\`\`\n`);
+    assert.match(html, /syntax-problem/, bad);
+    assert.doesNotMatch(html, /<svg viewBox="0 0 9 9"|<image|<script/, bad);
+  }
+});
+
 test("HTML in a note is text", () => {
   assert.doesNotMatch(draw("<script>x</script> <img src=x onerror=y>\n\n<div onclick=z>\n"), /<(script|img|div onclick)/);
 });

@@ -13,8 +13,12 @@ const (
 	msgInfoTwice    = "the course already has a {schedule:info} block"
 	msgWeightPlace  = "{weight} goes on a deadline: a task line in a :::{schedule:course} block"
 	msgWeightTwice  = "a deadline counts toward one weight row"
+	msgStepCount    = "{steps} holds 1 to 12 steps, each a :::{step} Title block"
 	msgWeightNoRows = "the course has no weight rows. Add weight lines to its {schedule:info} block"
 )
+
+// maxSteps is how many steps a {steps} block takes.
+const maxSteps = 12
 
 // dateNames are the plugins that date a task.
 var dateNames = map[string]bool{"due": true, "start": true, "time": true, "done": true}
@@ -28,8 +32,8 @@ func isCourse(n Node) bool {
 }
 
 // context checks what needs the calls around one: a question, box and the
-// like are where they go, a course is at the top
-// level with a code no other course has, each course has at most one info
+// like are where they go, a diagram fits the steps that share it, a course
+// is at the top level with a code no other course has, each course has at most one info
 // block, a task has its dates once, on its first line, and a weight on a
 // deadline names a row of its course. It runs after the walk, as a course's
 // rows may come after its deadlines.
@@ -47,6 +51,24 @@ func (w *walker) context() {
 	for i, n := range w.d.Nodes {
 		if p := plugins[n.Name]; n.Err == "" && p.In != "" && p.In != w.at[i].in {
 			fail(i, p.Place)
+		}
+	}
+	steps := map[int]int{} // how many each block has, by its node
+	for i, n := range w.d.Nodes {
+		if n.Form == Container && n.Name == "step" && w.at[i].in == "steps" {
+			steps[w.at[i].of]++
+		}
+	}
+	for i, n := range w.d.Nodes {
+		switch {
+		case n.Err != "":
+		case n.Name == "steps" && (steps[i] == 0 || steps[i] > maxSteps):
+			fail(i, msgStepCount)
+		case n.Name == "diagram":
+			d, _ := readDiagram(n.Body)
+			if msg := d.fit(steps[w.at[i].of]); msg != "" {
+				fail(i, msg)
+			}
 		}
 	}
 	for i, n := range w.d.Nodes {

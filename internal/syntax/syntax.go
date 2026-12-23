@@ -248,6 +248,7 @@ type site struct {
 	course int    // the node of the course it is in, -1 if none
 	top    bool   // a block at the top level of the note
 	in     string // the plugin whose block it is directly in, "note" at the top level
+	of     int    // the node of that block, -1 if none
 	task   bool   // an inline call on a task's first line, not in an image
 	below  bool   // an inline call further down in a task's list item, not in an image
 }
@@ -256,15 +257,15 @@ type site struct {
 const inNote = "note"
 
 // inOf is the plugin whose block n is directly in, inNote at the top level,
-// "" elsewhere.
-func inOf(n ast.Node) string {
+// "" elsewhere, and that block's node, -1 if there is none.
+func inOf(n ast.Node) (string, int) {
 	switch p := n.Parent().(type) {
 	case *ast.Document:
-		return inNote
+		return inNote, -1
 	case *containerNode:
-		return p.call.Name
+		return p.call.Name, p.node
 	}
-	return ""
+	return "", -1
 }
 
 func (w *walker) problem(off int, text, msg string) {
@@ -295,13 +296,14 @@ func (w *walker) walk(n ast.Node, task, image bool) {
 		if n.closed {
 			w.cutLine(n.end, "")
 		}
-		in := inOf(n)
+		in, of := inOf(n)
 		top := in == inNote
 		if title, ok := n.FirstChild().(*titleNode); ok && top && isQuestion(n.call) {
 			w.questions++
 			w.heading(title.Lines(), Heading{Level: 2, Question: w.questions})
 		}
-		w.add(n.call, site{off: n.Pos(), text: n.text, top: top, in: in})
+		n.node = len(w.d.Nodes)
+		w.add(n.call, site{off: n.Pos(), text: n.text, top: top, in: in, of: of})
 		if !n.closed {
 			w.problem(n.Pos(), n.text, "{"+callName(n.call)+"} is not closed. End it with a line of "+strings.Repeat(":", n.colons))
 		}
@@ -413,7 +415,12 @@ func (w *walker) fence(n *ast.FencedCodeBlock) {
 		} else if nd.Err == "" {
 			nd.Err = "the ```{" + callName(nd) + "} block is not closed"
 		}
-		w.add(nd, site{off: n.Pos(), text: text, in: inOf(n)})
+		if l := n.Lines(); nd.Name == "diagram" && nd.Err == "" && l.Len() > 0 {
+			d, _ := readDiagram(nd.Body)
+			w.cuts = append(w.cuts, cut{l.At(0).Start, l.At(l.Len() - 1).Stop, d.words + "\n"})
+		}
+		in, of := inOf(n)
+		w.add(nd, site{off: n.Pos(), text: text, in: in, of: of})
 	case firstWord(info) == "tasks":
 		w.problem(n.Pos(), text, msgTasks)
 	}

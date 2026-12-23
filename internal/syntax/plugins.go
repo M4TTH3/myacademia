@@ -56,8 +56,12 @@ var bodies = map[string]func(string) bool{
 
 // checkBody gives why n's body is refused, "" if it is fine.
 func (p plugin) checkBody(n Node) string {
-	if p.Body == "schedule" {
+	switch p.Body {
+	case "schedule":
 		return checkSchedule(n, p.Usage)
+	case "diagram":
+		_, err := readDiagram(n.Body)
+		return err
 	}
 	if ok := bodies[p.Body]; ok == nil || ok(n.Body) {
 		return ""
@@ -86,16 +90,6 @@ func checkSchedule(n Node, usage string) string {
 	return checkList(n.Body)
 }
 
-// names lists the plugins.
-func names() []string {
-	var out []string
-	for k := range plugins {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // check sets n.Err if the call is not one its plugin takes.
 func check(n *Node) {
 	if n.Err != "" {
@@ -103,7 +97,7 @@ func check(n *Node) {
 	}
 	p, ok := plugins[n.Name]
 	if !ok {
-		n.Err = fmt.Sprintf("unknown plugin {%s}. The plugins are %s", n.Name, strings.Join(names(), ", "))
+		n.Err = fmt.Sprintf("unknown plugin {%s}. The plugins are %s", n.Name, strings.Join(sortedKeys(plugins), ", "))
 		return
 	}
 	cmds, ok := p.Forms[n.Form]
