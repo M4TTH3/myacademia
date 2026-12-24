@@ -1,67 +1,92 @@
 # myacademia
 
-A self-hosted, single-user study vault, with a door for Claude.
+**Ask more, write less.** A DIY Obsidian for learning with Claude.
 
-| | |
+![Claude answering a CS370 question on the left, the notes it wrote on the right](docs/images/claude.png)
+
+Claude is a great tool to learn with, but chats are terrible at organization.
+Note apps like Notion and Obsidian are great at it, but they can feel bloated,
+their plugins don't work together as one experience, and they aren't organized
+for learning.
+
+In my experience, writing notes is useless. What works is reading, asking
+questions and seeing examples, then having a summary of the important details to
+help me recall them later.
+
+myacademia bridges this gap. Claude answers your questions and writes the notes,
+in an interface you can build the way you want, with everything saved to git.
+
+- **Learn by asking**: your questions, examples and a recap, kept in one session
+- **Organized for courses**: slides, notes and deadlines in one place
+- **Easy to upload**: ask Claude to upload files from your device
+- **Saved to git**: every change is committed, with automatic pushes to your own repo
+- **Yours to change**: small and simple, so your AI can build what you're missing
+- **Easy to host**: one server for one user, and Claude connects over MCP
+
+## Sessions
+
+Ask a run of questions and Claude keeps them in a session. The notes have every
+question in full, with diagrams you can step through and demos you can play with.
+The recap is the short version for when you come back.
+
+Say "show me" and Claude opens the exact slide or note on your screen, with a
+button to go back to where you were.
+
+| Notes | Recap |
 |---|---|
-| Plain files | your vault is ordinary folders of markdown and course files |
-| History | every change committed to jj, with who made it |
-| Reader | notes, PDFs and slides, made for a phone |
-| Note syntax | CommonMark plus plugin calls for links, embeds, math, callouts and dates |
-| Search | full text, links and backlinks |
-| Claude | MCP tools and skills at `/mcp`, full or read-only keys |
-| Schedule | a `Schedule.md` in any folder becomes deadlines and a dashboard |
-| Calendar | synced by Claude, no credentials on the server |
-| Sessions | notes and a recap of each learning thread with Claude, with diagrams and demos |
-| Show me | Claude opens the slide or note it means, with a button back |
-| Tabs | pinned files that keep your place, a split view, and tabs per session |
-| Backups | one zip from Settings, and pushes to a private git repository |
+| ![What is Forward Euler, explained with its formula and code](docs/images/notes.png) | ![The recap of a session](docs/images/recap.png) |
 
-How each works: [docs/guide.md](docs/guide.md). The note syntax:
-[docs/syntax.md](docs/syntax.md). The API: [docs/api.md](docs/api.md).
+## Schedule
 
-## Run locally
+Put a `Schedule.md` in any folder and its deadlines show up on your dashboard.
+Claude can fill it in from a syllabus and sync it to your calendar.
 
-```bash
-nix develop
-make web
-make sample
-ACADEMIA_USERNAME=me ACADEMIA_PASSWORD='a long passphrase' go run ./cmd/academia -plain-http
-```
+| Dashboard | Schedule.md |
+|---|---|
+| ![What is due this week](docs/images/dashboard.png) | ![A schedule with its courses](docs/images/schedule.png) |
 
-Then open http://127.0.0.1:8080. Flags and the toolchain:
-[docs/configuration.md](docs/configuration.md).
+## Git-backed
 
-## Run with Docker
+Every change is a commit, with who made it: you or Claude. Look back at any
+version, restore it, and automatically push the whole thing to a private repo as
+a backup.
+
+![The versions of a note, and what Claude changed in one](docs/images/history.png)
+
+## Also in there
+
+- **Split view and tabs** that remember where you were
+- **Search** over notes and the text inside PDFs
+- **Skills**: notes that tell Claude how you like to learn, edited in the app
+
+## Run it
 
 ```bash
-cp .env.example .env
+cp .env.example .env    # set a username and password
 docker compose up -d
 ```
 
-Put a reverse proxy with TLS in front. See
-[docs/configuration.md](docs/configuration.md#docker).
+Open http://127.0.0.1:8080 and sign in, then go to Settings, Connect Claude to
+get a key and the setup command.
 
-## Connect Claude
+To try it from source with some sample notes:
 
-In the web app, Settings, Connect Claude creates a key and shows the setup
-for Claude desktop and Claude Code.
-
-## The data directory
-
-```
-data/
-  vault/          your files
-    .jj/          history
-    .trash/       deleted items
-  state/          private to the server
-    academia.db   sign-in, API keys and the index
-    tmp/          emptied at startup
+```bash
+nix develop
+make web sample
+ACADEMIA_USERNAME=me ACADEMIA_PASSWORD='a long passphrase' go run ./cmd/academia -plain-http
 ```
 
-Edit files on disk any time. Never delete `academia.db`, it holds your API
-keys.
+## Everything is local
 
-## Develop
+It's a very simple app. Run it on any machine: it runs in Docker, with no
+external dependencies and no external database. Everything is saved in one
+mounted folder, and you can optionally add a git repository to back it up.
 
-[docs/development.md](docs/development.md): the web app and the tests.
+Feel free to host it on your own server with a domain. That lets you reach it
+from any device, and use it with Claude on the web. This repository doesn't show
+you how though, just make sure it's behind HTTPS.
+
+## Docs
+
+[Guide](docs/guide.md) · [Note syntax](docs/syntax.md) · [Configuration](docs/configuration.md) · [API](docs/api.md) · [Development](docs/development.md)

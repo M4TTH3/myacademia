@@ -60,6 +60,21 @@ Put a reverse proxy with TLS in front that passes `Host` through. For
 Claude desktop the server must be public over HTTPS on port 443. Data lives
 in the `academia-data` volume. A bind mount must be owned by uid 10001.
 
+## The data directory
+
+```
+data/
+  vault/          your files
+    .jj/          history
+    .trash/       deleted items
+  state/          private to the server
+    academia.db   sign-in, API keys and the index
+    tmp/          emptied at startup
+```
+
+Edit files on disk any time. Never delete `academia.db`, it holds your API
+keys.
+
 ## Pushing the history
 
 With `ACADEMIA_REPO_URL` set, the server pushes the vault's history to the
