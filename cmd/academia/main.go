@@ -78,6 +78,19 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	defer data.Close()
 
 	maxUpload := cfg.MaxUploadMB << 20
+	var pushTo history.MirrorOptions
+	if cfg.Repo.URL != "" {
+		if pushTo, err = mirrorOptions(cfg, data, maxUpload, log); err != nil {
+			return err
+		}
+		// Starting blank instead would leave a vault that can never push.
+		if _, err := history.Restore(ctx, jjPath, data.Vault, data.Temp, pushTo); err != nil {
+			if ctx.Err() != nil {
+				return errors.New("stopped while restoring the vault, the next start tries again")
+			}
+			return fmt.Errorf("the vault is empty and could not be restored from %s: %w", config.EnvRepoURL, err)
+		}
+	}
 	leases := lease.New(data.DB, lease.DefaultTTL)
 	v, err := vault.Open(vault.Options{Dir: data.Vault, MaxFileSize: maxUpload, Leases: leases, Protected: skills.Protected()})
 	if err != nil {
@@ -97,7 +110,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	idx := index.New(data.DB, v, poppler.Apart(), log)
 	hist := history.New(repo, data.DB, v, log)
 	if cfg.Repo.URL != "" {
-		mirror, err := newMirror(cfg, data, repo, maxUpload, log)
+		mirror, err := history.NewMirror(repo, pushTo)
 		if err != nil {
 			return err
 		}
@@ -287,25 +300,25 @@ func syncVault(ctx context.Context, log *slog.Logger, idx *index.Index, sched *s
 	}
 }
 
-// newMirror sets up pushing the history to the configured repository.
-func newMirror(cfg config.Config, data *store.DataDir, repo *history.Repo, limit int64, log *slog.Logger) (*history.Mirror, error) {
+// mirrorOptions say how to reach the configured repository.
+func mirrorOptions(cfg config.Config, data *store.DataDir, limit int64, log *slog.Logger) (history.MirrorOptions, error) {
 	known := cfg.Repo.KnownHosts
 	if known == "" {
 		known = filepath.Join(data.State, "known_hosts")
 		if err := os.WriteFile(known, []byte(history.GitHubHostKeys), 0o600); err != nil {
-			return nil, err
+			return history.MirrorOptions{}, err
 		}
 	}
 	var public func(context.Context) (bool, error)
 	if cfg.Repo.GitHub != "" {
 		public = history.GitHubPublic(cfg.Repo.GitHub)
 	}
-	return history.NewMirror(repo, history.MirrorOptions{
+	return history.MirrorOptions{
 		URL:        cfg.Repo.URL,
 		Key:        cfg.Repo.Key,
 		KnownHosts: known,
 		Limit:      limit,
 		Public:     public,
 		Logger:     log,
-	})
+	}, nil
 }

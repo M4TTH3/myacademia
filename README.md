@@ -49,7 +49,7 @@ Claude can fill it in from a syllabus and sync it to your calendar.
 
 Every change is a commit, with who made it: you or Claude. Look back at any
 version, restore it, and automatically push the whole thing to a private repo as
-a backup.
+a backup. A new server with an empty vault restores itself from it.
 
 ![The versions of a note, and what Claude changed in one](docs/images/history.png)
 

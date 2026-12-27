@@ -260,6 +260,12 @@ type request struct {
 // appended, so they override the defaults below.
 func startServer(t *testing.T, extra ...string) *harness {
 	t.Helper()
+	return startServerWith(t, nil, extra...)
+}
+
+// startServerWith adds env to the server's environment, or replaces it there.
+func startServerWith(t *testing.T, env []string, extra ...string) *harness {
+	t.Helper()
 	frontend, err := filepath.Abs(filepath.Join("..", "..", "testdata", "frontend"))
 	if err != nil {
 		t.Fatal(err)
@@ -290,12 +296,19 @@ func startServer(t *testing.T, extra ...string) *harness {
 		t.Fatal("write the repository key")
 	}
 
+	// The server does not start with an empty vault and that repository.
+	if env == nil {
+		if err := os.MkdirAll(filepath.Join(h.dataDir, "vault", ".trash"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// A short sync interval, so timed commits happen while the test runs.
 	args := append([]string{"-listen", "127.0.0.1:0", "-data", h.dataDir, "-frontend", frontend,
 		"-sync-interval", "1s", "-max-upload-mb", "2"}, extra...)
 	cmd := exec.Command(os.Args[0], args...)
 	// A clean environment: a developer's real credentials must not leak in.
-	cmd.Env = []string{
+	cmd.Env = append([]string{
 		runMainEnv + "=1",
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + t.TempDir(),
@@ -304,7 +317,7 @@ func startServer(t *testing.T, extra ...string) *harness {
 		"ACADEMIA_REPO_URL=ssh://git@127.0.0.1:1/canary/vault.git",
 		"ACADEMIA_REPO_KEY=" + keyFile,
 		"ACADEMIA_REPO_KNOWN_HOSTS=" + hostsFile,
-	}
+	}, env...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

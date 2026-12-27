@@ -182,20 +182,8 @@ func (m *Mirror) push(ctx context.Context) {
 			return
 		}
 	}
-	if err := m.setup(ctx); err != nil {
-		m.fail(ctx, "could not set up pushing: "+err.Error())
-		return
-	}
-	// jj's record of main in the repository is stale after a push cut off
-	// late, and jj git push then refuses, so it is fetched first.
-	if err := m.remote(ctx, "jj git fetch", "git", "fetch", "--remote", remoteName, "--branch", bookmark); err != nil {
+	if err := m.fetch(ctx); err != nil {
 		m.fail(ctx, err.Error())
-		return
-	}
-	// jj refuses to push to a main it did not push or track, as when an
-	// earlier version pushed with git. It does nothing once tracked.
-	if _, err := m.repo.read(ctx, nil, "bookmark", "track", bookmark+"@"+remoteName); err != nil {
-		m.fail(ctx, "could not track the repository's main: "+err.Error())
 		return
 	}
 	theirs, ok, err := m.remoteMain(ctx, tip)
@@ -234,6 +222,24 @@ func (m *Mirror) push(ctx context.Context) {
 	m.state = MirrorState{URL: m.opts.URL, Commit: tip, PushedAt: time.Now().UTC()}
 	m.mu.Unlock()
 	m.opts.Logger.Info("pushed the history", "commit", tip)
+}
+
+// fetch gets main from the repository, if it has one, and tracks it.
+func (m *Mirror) fetch(ctx context.Context) error {
+	if err := m.setup(ctx); err != nil {
+		return fmt.Errorf("could not set up the remote: %w", err)
+	}
+	// jj's record of main in the repository is stale after a push cut off
+	// late, and jj git push then refuses, so it is fetched first.
+	if err := m.remote(ctx, "jj git fetch", "git", "fetch", "--remote", remoteName, "--branch", bookmark); err != nil {
+		return err
+	}
+	// jj refuses to push to a main it did not push or track, as when an
+	// earlier version pushed with git. It does nothing once tracked.
+	if _, err := m.repo.read(ctx, nil, "bookmark", "track", bookmark+"@"+remoteName); err != nil {
+		return fmt.Errorf("could not track the repository's main: %w", err)
+	}
+	return nil
 }
 
 // setup points the jj remote at the URL and finds jj's git store, once. A

@@ -34,7 +34,8 @@ Obsidian syntax are not converted: ask Claude to fix them. See
 Settings, Download backup is a zip of the vault, trash included, without
 history. To restore, stop the server and unzip it into the data directory.
 To keep history too, copy `data/vault` with `.jj` while the server is
-stopped.
+stopped, or push it to a repository. A new server with an empty vault
+[restores itself](configuration.md#restoring-from-it) from there.
 
 ## Claude
 

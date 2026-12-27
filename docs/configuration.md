@@ -40,7 +40,7 @@ Without Nix:
 | `ACADEMIA_USERNAME` | sign-in name |
 | `ACADEMIA_PASSWORD` | password |
 | `TZ` | time zone for deadline dates, such as `America/New_York` |
-| `ACADEMIA_REPO_URL` | an SSH address to push the history to, such as `git@github.com:you/vault.git` |
+| `ACADEMIA_REPO_URL` | an SSH address to push the history to, and restore an empty vault from, such as `git@github.com:you/vault.git` |
 | `ACADEMIA_REPO_KEY` | the deploy key's private key file |
 | `ACADEMIA_REPO_KNOWN_HOSTS` | a known_hosts file, for a host other than GitHub |
 
@@ -118,3 +118,24 @@ The server never pushes:
 
 The first push sends the whole history, and GitHub takes at most 2 GiB in
 one push.
+
+### Restoring from it
+
+A server that starts with an empty `data/vault` and `ACADEMIA_REPO_URL` set
+gets the vault from the repository's `main`, history included, then goes on
+pushing to it. So on a new machine, set the same address and a key, and
+start it. A repository with no `main` gives a new vault.
+
+- Only an empty vault is restored. If the server already made a new one
+  there, stop it, move `data/vault` away and start it again.
+- If the repository cannot be reached, the server stops and says why, rather
+  than start a new vault whose history does not match. Unset
+  `ACADEMIA_REPO_URL` to start without it.
+- The vault appears whole or not at all. A restore that was cut off starts
+  over at the next start.
+- `data/vault` must be a plain folder in the data directory, not a mount or
+  link of its own.
+
+The repository holds the vault only. API keys, the tabs saved with each
+session and the record of what is on your calendar are in `academia.db`, so
+make a new key and connect Claude again. Empty folders are not kept either.
